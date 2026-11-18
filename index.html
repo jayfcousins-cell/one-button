@@ -61,6 +61,25 @@
   .listening .ring{animation:pulse 2.4s ease-out infinite}
   .listening .ring.r2{animation-delay:.5s}
   @keyframes pulse{0%{transform:scale(.85);opacity:.8}70%{opacity:0}100%{transform:scale(1.25);opacity:0}}
+  /* Recording: three watercolour blooms (Agnes's pink, yellow and blue) spread from the button and
+     fade, one after another, for as long as it listens. Nobody can miss that it is on. */
+  .bloom{position:absolute;inset:18px;border-radius:47% 53% 44% 56%/52% 45% 55% 48%;opacity:0;pointer-events:none;filter:blur(1.5px)}
+  .bloom.b1{background:radial-gradient(circle,rgba(255,46,136,0) 38%,rgba(255,46,136,.55) 58%,rgba(255,46,136,.9) 68%,rgba(255,46,136,0) 74%)}
+  .bloom.b2{background:radial-gradient(circle,rgba(255,214,0,0) 38%,rgba(255,214,0,.6) 58%,rgba(255,214,0,.95) 68%,rgba(255,214,0,0) 74%);border-radius:55% 45% 52% 48%/46% 56% 44% 54%}
+  .bloom.b3{background:radial-gradient(circle,rgba(59,169,224,0) 38%,rgba(59,169,224,.5) 58%,rgba(59,169,224,.85) 68%,rgba(59,169,224,0) 74%);border-radius:44% 56% 49% 51%/55% 47% 53% 45%}
+  .listening .bloom{animation:bloom 2.7s ease-out infinite}
+  .listening .bloom.b2{animation-delay:.9s}
+  .listening .bloom.b3{animation-delay:1.8s}
+  /* The lock-screen button carries the same rings, behind it (the skin turns its shadows off). */
+  .lk-orb{position:relative}
+  .lk-orb .bloom{inset:-4px;z-index:-1}
+  .lock.rec .lk-orb .bloom{animation:bloom 2.7s ease-out infinite}
+  .lock.rec .lk-orb .bloom.b2{animation-delay:.9s}
+  .lock.rec .lk-orb .bloom.b3{animation-delay:1.8s}
+  @keyframes bloom{0%{transform:scale(.9) rotate(0deg);opacity:0}10%{opacity:1}100%{transform:scale(2.2) rotate(40deg);opacity:0}}
+  .lock.rec .lk-orb{animation:lkbloom 1.8s ease-out infinite !important}
+  @keyframes lkbloom{0%{box-shadow:0 0 0 0 rgba(255,46,136,.55),0 0 0 0 rgba(230,255,0,.7),0 0 0 0 rgba(59,169,224,.45)}100%{box-shadow:0 0 0 24px rgba(255,46,136,0),0 0 0 42px rgba(230,255,0,0),0 0 0 60px rgba(59,169,224,0)}}
+  @media (prefers-reduced-motion:reduce){.lock.rec .lk-orb .bloom{animation:none;opacity:.8;transform:scale(1.5)}.listening .bloom{animation:none;opacity:.7;transform:scale(1.3)}.lock.rec .lk-orb{animation:none !important;box-shadow:0 0 0 10px rgba(255,46,136,.35),0 0 0 22px rgba(230,255,0,.4)}}
   .orb{width:168px;height:168px;border-radius:50%;cursor:pointer;border:none;position:relative;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;touch-action:manipulation;
     background:radial-gradient(circle at 38% 32%, #3a3a3a 0%, #1A1A1A 55%, #000000 100%);
     box-shadow:0 18px 50px rgba(0,0,0,.30), inset 0 2px 10px rgba(255,255,255,.14), inset 0 -14px 30px rgba(0,0,0,.30);
@@ -199,6 +218,10 @@
   .lk-tick{flex:none;width:48px;height:48px;border:1px solid rgba(255,255,255,.3);background:transparent;color:#FFFFFF;display:grid;place-items:center;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
   .lk-tick:active{background:var(--spark);color:#1A1A1A;border-color:var(--spark)}
   .lk-empty{padding:28px 0;color:#B8B8B8;font-size:16px;line-height:1.5}
+  .msg-bar{display:flex;align-items:center;gap:10px;width:100%;margin:10px 0 0;padding:10px 12px;background:var(--paper,#fff);color:var(--ink,#1A1A1A);border:2px solid var(--ink,#1A1A1A);border-radius:0;font:600 13px "Inter",sans-serif;text-align:left;cursor:pointer}
+  .msg-bar[hidden]{display:none}
+  .msg-bar .msg-dot{flex:none;width:12px;height:12px;border-radius:50%;background:#E8457A;box-shadow:0 0 0 3px rgba(232,69,122,.25);animation:msgPulse 1.6s ease-in-out infinite}
+  @keyframes msgPulse{50%{box-shadow:0 0 0 7px rgba(232,69,122,0)}}
   .lk-upd{display:block;width:100%;margin:14px 0 0;padding:10px 12px;background:var(--spark);color:#1A1A1A;border:0;border-radius:0;font:600 13px "Inter",sans-serif;text-align:left;cursor:pointer}
   .lk-upd[hidden]{display:none}
   /* Today's wins: the same yellow bar when no update is waiting. The count opens the list. */
@@ -332,11 +355,13 @@
   </div>
   <div class="stage" id="stage">
     <button class="lk-upd" id="main-upd" hidden style="margin:0"></button>
+    <button class="msg-bar" id="main-msg" hidden></button>
     <div class="win-bar" hidden style="margin:0"><button class="win-say">Today's wins</button><button class="win-n" hidden></button></div>
     <div class="status" id="status">tap to speak</div>
     <div class="orb-shell" id="shell">
       <div class="ring r1"></div>
       <div class="ring r2"></div>
+      <span class="bloom b1" aria-hidden="true"></span><span class="bloom b2" aria-hidden="true"></span><span class="bloom b3" aria-hidden="true"></span>
       <button class="orb" id="orb"><span class="orb-dot"></span></button>
     </div>
     <div class="levels" id="levels"></div>
@@ -421,6 +446,17 @@
   </div>
 </div>
 
+<div class="sheet" id="sheet-map">
+  <div class="sheet-bar"><h2 id="map-title">Pin a place</h2><button class="sheet-x" data-close>&times;</button></div>
+  <div class="sheet-body">
+    <div class="iv-row" style="margin-bottom:8px"><input class="nd-when" id="map-q" placeholder="Search a shop or an address" aria-label="Search the map" style="flex:1"><button class="tbtn" id="map-find">Find</button><button class="tbtn" id="map-me">Where I am</button></div>
+    <div id="map-box" style="height:48vh;border:2px solid var(--ink,#1A1A1A);background:#f4f1ea"></div>
+    <p class="note" id="map-note">Tap the map where the place is.</p>
+    <div class="addrow"><input id="map-name" class="full" placeholder="Name, e.g. the market, Lidl" aria-label="Place name"><select id="map-kind" aria-label="Kind of place" style="min-height:44px"></select></div>
+    <label class="nmeta" style="display:flex;align-items:center;gap:6px;margin:8px 0">Remind me within <input type="number" id="map-r" min="100" max="2000" step="10" value="150" aria-label="Radius in metres" style="width:80px;padding:6px;border:1px solid var(--line);font:inherit"> metres</label>
+    <div class="iv-row"><button class="save" id="map-save">Save place</button></div>
+  </div>
+</div>
 <div class="sheet" id="sheet-settings">
   <div class="sheet-bar"><h2>Settings</h2><button class="sheet-x" data-close>&times;</button></div>
   <div class="sheet-body">
@@ -430,6 +466,7 @@
       <input id="set-key" type="password" autocomplete="off" placeholder="paste the One Button key" />
     </div>
     <label class="chk"><input type="checkbox" id="set-lockfull" /> Show the full list on the lock screen</label>
+    <label class="chk"><input type="checkbox" id="set-wizlive" /> Waste Wizard listens in on long recordings and flags ideas</label>
     <div class="field">
       <label for="set-words">Words to listen for</label>
       <input id="set-words" autocomplete="off" placeholder="e.g. Maya, the shed, seed library" />
@@ -444,8 +481,17 @@
     <div id="places-list"></div>
     <div class="addrow"><input id="pl-name" class="full" placeholder="A place, e.g. Home, the kids' house" />
       <select id="pl-kind" aria-label="Kind of place" style="min-height:44px"></select>
-      <button id="pl-add-here">Add, I am here</button><button id="pl-add" class="tbtn">Add</button></div>
-    <p class="note">Locations stay on this phone. When you are at a place, its tasks come first on the lock screen. Tasks for other places stay hidden until you get there.</p>
+      <button id="pl-add-here">Add, I am here</button><button id="pl-add" class="tbtn">Add</button><button id="pl-map" class="tbtn">Pin on the map</button></div>
+    <div id="pl-always"></div>
+    <p class="note">Locations stay on this phone. When you are at a place, its tasks come first on the lock screen. Tasks for other places stay hidden until you get there. A shop reminds you of your shopping list when you pass it, even with the app closed.</p>
+    <div style="height:26px"></div>
+    <label class="set-h">Claude on your phone</label>
+    <p class="note">The Claude app can read your One Button and send answers back here. Your key never leaves One Button: Claude signs in with its own pass, which you approve with a code and can remove here at any time.</p>
+    <p class="note">1. In the Claude app: Settings, Connectors, Add custom connector, with this address: <button class="tbtn" id="cc-copy">Copy the address</button></p>
+    <p class="note">2. When Claude shows a six-letter code, type it here:</p>
+    <div class="addrow"><input id="cc-code" class="full" placeholder="Code from Claude" aria-label="Code from Claude" autocomplete="off" autocapitalize="characters" maxlength="8"><button id="cc-go">Connect</button></div>
+    <div id="cc-list"></div>
+    <p class="note">Then say "ask Claude on my phone" and your question. The answer comes back to the yellow bar.</p>
     <div style="height:26px"></div>
     <label class="set-h">My daily rhythm</label>
     <div id="rhythm-list"></div>
@@ -487,6 +533,7 @@
     <div id="iv-qout"></div>
     <div id="sp-wrap" style="display:none"><div class="iv-h" style="margin-top:0">Shared spaces</div><div id="sp-list"></div><div class="iv-h">Recordings</div></div>
     <div id="iv-webrec" class="iv-row" style="display:none;margin:0 0 12px"><button class="save" id="iv-recgo">Record a conversation</button><span class="nmeta" id="iv-recsay"></span></div>
+    <div id="iv-live"></div>
     <div id="iv-list"></div>
     <p class="note">Kept privately inside One Button until you share or process one. Processed interviews go to your vault, Interviews folder, by themselves when the laptop is on.</p>
   </div>
@@ -535,13 +582,14 @@
   </div>
   <div id="alarms-lock" class="alarms"></div>
   <button class="lk-upd hidden" id="lk-upd" hidden></button>
+  <button class="msg-bar" id="lk-msg" hidden></button>
   <div class="win-bar" hidden><button class="win-say">Today's wins</button><button class="win-n" hidden></button></div>
   <div class="lk-head"><span>To do</span><span id="lk-count"></span></div>
   <div class="lk-list" id="lk-list"></div>
   <div class="lk-foot">
     <div class="lk-status" id="lk-status" aria-live="polite">hold to speak and let go, tap to start and stop, double tap for the camera</div>
     <div class="lk-row">
-      <button class="lk-orb" id="lk-orb" aria-label="Record a task"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+      <button class="lk-orb" id="lk-orb" aria-label="Record a task"><span class="bloom b1" aria-hidden="true"></span><span class="bloom b2" aria-hidden="true"></span><span class="bloom b3" aria-hidden="true"></span><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
     </div>
   </div>
 </div>
@@ -589,7 +637,7 @@ const bars=[...levels.children];
 let NOTICE=null,NOTICE_T=null;
 function barNotice(text,go,ms){NOTICE={text,go:go||null,until:ms?Date.now()+ms:0};clearTimeout(NOTICE_T);if(ms)NOTICE_T=setTimeout(()=>{if(NOTICE&&NOTICE.until&&Date.now()>=NOTICE.until){NOTICE=null;renderBar();}},ms+50);renderBar();}
 function showToast(m){barNotice(m,null,4500);}
-function save(){ LS.set('ob-notes',notes); queueSync(); syncAlarms(); }
+function save(){ LS.set('ob-notes',notes); queueSync(); syncAlarms(); try{syncPlaces();}catch(e){} }
 
 /* Sync (stage 1): the server keeps the master copy so phone and browser agree. Per task, the
  * latest change wins. Coordinates never go up: they live in WHERE, on this device only. */
@@ -716,7 +764,8 @@ function recognize({onLive,onStart,onEnd,onLong}){
       fr.readAsDataURL(blob);
     };
     mr.start();const began=Date.now();
-    handle.stop=()=>{try{mr.stop();}catch{}};
+    const sense=onLong&&!intOn&&wizLiveOn()?wizSenseLoop(stream,mime):null;
+    handle.stop=()=>{try{sense&&sense.stop();mr.stop();}catch{}};
     if(stopEarly){handle.stop();return;}
     onStart&&onStart();
   }).catch(()=>{ onEnd&&onEnd('','not-allowed'); });
@@ -829,6 +878,22 @@ function listenFrame(){try{const f=$('#sp-frame').contentWindow;return $('#sheet
  * shared space already in it, plus the film, ready to send. With no name, whoever opens it names
  * themselves. */
 const SHARE_RE=/^\s*(?:hey\s+)?(?:please\s+)?(?:share|send)\s+(?:the\s+|my\s+)?one[\s-]*button(?:\s+app)?(?:\s+(?:with|to)\s+(.+?))?[.?!\s]*$/i;
+/* Claude on the phone: "ask Claude on my phone what to bring to Simon tomorrow" keeps the question
+ * here (the laptop leaves it alone) and opens the Claude app with it and the moments that bear on
+ * it. Claude answers through the One Button connector, and the answer arrives like any other. */
+const CC_URL='https://us-central1-canopy-website-ef7a8.cloudfunctions.net/oneButton/mcp';
+const CLAUDE_PHONE_RE=/^\s*(?:hey\s+)?(?:(?:ask|tell)\s+)?claude\s+(?:on\s+(?:my|the)\s+phone|app|in\s+the\s+app)[,:]?\s+(.+?)\s*$/i;
+async function askClaudePhone(text){
+  try{const r=await fetch(API+'/api/ask/phone',{method:'POST',headers:obHeaders(),body:JSON.stringify({text})});
+    const d=await r.json();if(!r.ok)throw new Error(d.error||r.status);
+    if(NATIVE&&NATIVE.askClaudeApp)NATIVE.askClaudeApp(d.prompt);else ivShareText(d.prompt);
+    showToast('Sent to Claude. The answer comes back here');setTimeout(()=>{try{ivRefresh();}catch(e){}},1500);return 'sent to Claude';
+  }catch(e){showToast('Could not hand it to Claude: '+e.message);return 'could not hand it to Claude';}}
+async function ccList(){const box=$('#cc-list');if(!box||!obKey())return;
+  try{const r=await fetch(API+'/api/connect/list',{method:'POST',headers:obHeaders(),body:'{}'});const d=await r.json();
+    box.innerHTML=(d.connections||[]).map(c=>`<div class="note-item"><div class="ntext">${escapeHtml(c.name)}<div class="nmeta">connected ${new Date(c.since).toLocaleDateString('en-GB',{day:'numeric',month:'short'})}</div></div><button class="tbtn" data-ccrm="${escapeHtml(c.grant)}">Remove</button></div>`).join('');
+    box.querySelectorAll('[data-ccrm]').forEach(b=>b.onclick=async()=>{await fetch(API+'/api/connect/revoke',{method:'POST',headers:obHeaders(),body:JSON.stringify({grant:b.dataset.ccrm})});showToast('Removed. Claude can no longer reach One Button');ccList();});
+  }catch(e){}}
 const FILM_URL='https://one-button-jay.web.app/film.mp4';
 async function obShareApp(name){
   try{const r=await fetch(API+'/api/person/invite',{method:'POST',headers:obHeaders(),body:JSON.stringify(name?{name}:{})});
@@ -841,7 +906,8 @@ The short film about it: ${FILM_URL}`;
     showToast('One Button link ready'+(name?' for '+name:''));return 'link ready';
   }catch(e){showToast('Could not make the link: '+e.message);return 'could not make the link';}
 }
-function listenTake(text){const sh=text.match(SHARE_RE);if(sh){obShareApp(sh[1]?sh[1].trim():'');return 'sharing';}
+function listenTake(text){const cp=text.match(CLAUDE_PHONE_RE);if(cp){askClaudePhone(cp[1]);return 'claude';}
+  const sh=text.match(SHARE_RE);if(sh){obShareApp(sh[1]?sh[1].trim():'');return 'sharing';}
   const m=text.match(LISTEN_RE)||text.match(LISTEN_RE2);
   if(m){openListen(m[1].trim());return 'listening';}
   const f=window.OB_LISTEN&&listenFrame();if(f&&f.obListenSaid(text))return 'done';return false;}
@@ -851,10 +917,11 @@ window.obListenComment=(text,w)=>{const at=w&&w.at?Math.floor(w.at/60)+':'+Strin
   const note={id:Date.now(),text:text+' (comment on '+where+')',cat:'check',done:false,ts:Date.now(),subs:[],due:'',place:''};
   notes.unshift(note);save();renderNotes();showToast('Comment kept: '+text.slice(0,60));};
 async function route(text){
-  {const l=listenTake(text);if(l){mainLive||(statusEl.textContent=l==='listening'?'gathering the key ideas…':l==='sharing'?'making your One Button link…':'tap to speak');return;}}
+  {const l=listenTake(text);if(l){mainLive||(statusEl.textContent=l==='listening'?'gathering the key ideas…':l==='sharing'?'making your One Button link…':l==='claude'?'handing it to Claude…':'tap to speak');return;}}
   if(viewSaid(text)){mainLive||(statusEl.textContent='tap to speak');return;}
   {const s=await spendSaid(text);if(s){mainLive||(statusEl.textContent=s);return;}}
   {const said=await toClaude(text);if(said){mainLive||(statusEl.textContent=said);return;}}
+  if(wizSaid(text)){mainLive||(statusEl.textContent='the wizard is looking...');return;}
   if(RECIPE_RE.test(text)){mainLive||(statusEl.textContent='tap to speak');await suggestRecipes(text);return;}
   {const r=rhythmFrom(text);if(r){const n=addRoutine(r.text,r.every);mainLive||(statusEl.textContent='tap to speak');
     result.classList.add('show');rActs.innerHTML='';rLabel.textContent='added to your rhythm . '+everyWord(n.every);rBody.textContent=n.text;
@@ -1613,9 +1680,41 @@ function eventAlarms(now){const out=[];
  * they are, kept on this phone only. A task can belong to a place, including one he has no tie to
  * but saw something worth doing there. When the phone is at a place, its tasks come first on the
  * lock screen. Tasks for any other place stay out of sight until the phone gets there. */
-const PLACE_KINDS=[['home','My home'],['family','Family'],['work','Work'],['community','Community'],['other','Other']];
+const PLACE_KINDS=[['home','My home'],['family','Family'],['work','Work'],['community','Community'],['other','Other'],['shop','A shop']];
 let PLACES=LS.get('ob-places',[]), HERE=null;
-const savePlaces=()=>LS.set('ob-places',PLACES);
+const savePlaces=()=>{LS.set('ob-places',PLACES);syncPlaces();};
+// What a place has waiting: tasks kept for it and, at a shop, the shopping list (items for that shop
+// or for no shop in particular).
+function placeItems(p){const open=n=>!n.done&&!n.deleted&&!n.routine;
+  const own=notes.filter(n=>open(n)&&placeOf(n)&&placeOf(n).id===p.id);
+  const buy=p.kind==='shop'?notes.filter(n=>open(n)&&n.cat==='buy'&&(!n.store||String(n.store).toLowerCase()===p.name.toLowerCase())&&!own.includes(n)):[];
+  return {own,buy};}
+function placeText(p){const {own,buy}=placeItems(p),list=a=>a.slice(0,6).map(n=>n.text).join(', ')+(a.length>6?' and '+(a.length-6)+' more':'');
+  return [buy.length?'Shopping: '+list(buy):'',own.length?'To do here: '+list(own):''].filter(Boolean).join('. ');}
+// The phone app keeps each pinned place with its words and reminds on arrival, app closed or not.
+function syncPlaces(){const N=window.OBNative;if(!(N&&N.syncPlaces))return;
+  try{N.syncPlaces(JSON.stringify(PLACES.filter(p=>p.lat!=null).map(p=>({id:String(p.id),name:p.name,lat:p.lat,lng:p.lng,r:Math.max(100,p.r||200),text:placeText(p)}))));}catch(e){}}
+// The map: pin a new place or move one, by tapping, searching or using where you are.
+let MAP=null,MAP_PIN=null,MAP_RING=null,MAP_AT=null,MAP_EDIT=-1;
+function leaflet(){return window.L?Promise.resolve():new Promise((ok,bad)=>{const c=document.createElement('link');c.rel='stylesheet';c.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';document.head.appendChild(c);
+  const j=document.createElement('script');j.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';j.onload=ok;j.onerror=bad;document.head.appendChild(j);});}
+function mapPut(lat,lng){MAP_AT={lat:+lat.toFixed(5),lng:+lng.toFixed(5)};const r=Math.max(100,Number($('#map-r').value)||150);
+  if(MAP_PIN){MAP_PIN.setLatLng([lat,lng]);MAP_RING.setLatLng([lat,lng]).setRadius(r);}
+  else{MAP_PIN=L.circleMarker([lat,lng],{radius:8,color:'#1A1A1A',weight:2,fillColor:'#E8457A',fillOpacity:1}).addTo(MAP);MAP_RING=L.circle([lat,lng],{radius:r,color:'#1A1A1A',weight:1,fillColor:'#E6FF00',fillOpacity:.18}).addTo(MAP);}
+  $('#map-note').textContent='Pinned. Tap again to move it.';}
+async function openMap(i){MAP_EDIT=i==null?-1:i;const p=MAP_EDIT>=0?PLACES[MAP_EDIT]:null;
+  openSheet('#sheet-map');$('#map-title').textContent=p?'Move '+p.name:'Pin a place';
+  $('#map-kind').innerHTML=PLACE_KINDS.map(([k,l])=>'<option value="'+k+'">'+l+'</option>').join('');
+  $('#map-name').value=p?p.name:($('#pl-name').value||'');$('#map-kind').value=p?p.kind||'other':'shop';$('#map-r').value=p&&p.r?p.r:150;
+  try{await leaflet();}catch(e){$('#map-note').textContent='The map could not load. Check the connection and try again.';return;}
+  const start=p&&p.lat!=null?p:(LAST_FIX||await fixNow()||{lat:28.4936,lng:34.5136});
+  if(!MAP){MAP=L.map('map-box',{zoomControl:true}).setView([start.lat,start.lng],16);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(MAP);
+    MAP.on('click',e=>mapPut(e.latlng.lat,e.latlng.lng));}
+  else MAP.setView([start.lat,start.lng],16);
+  if(MAP_PIN){MAP.removeLayer(MAP_PIN);MAP.removeLayer(MAP_RING);MAP_PIN=MAP_RING=null;}MAP_AT=null;
+  if(p&&p.lat!=null)mapPut(p.lat,p.lng);else $('#map-note').textContent='Tap the map where the place is.';
+  setTimeout(()=>MAP.invalidateSize(),250);}
 const metres=(a,b)=>{const R=6371e3,r=x=>x*Math.PI/180,dl=r(b.lat-a.lat),dn=r(b.lng-a.lng);
   const h=Math.sin(dl/2)**2+Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h));};
 // Which of Jay's places the phone is at now, if any (within the place's radius, 200 m unless set).
@@ -1629,9 +1728,9 @@ function whereNow(f){const go=fix=>{if(!fix&&LAST_FIX&&Date.now()-LAST_FIX.ts<5*
   if((HERE&&HERE.id)!==was){renderNotes();if(HERE)arrived(HERE);}
   if($('#sheet-settings').classList.contains('open'))renderPlaces();};
   f?go(f):fixNow(60000).then(go);}
-function arrived(p){const ts=notes.filter(n=>!n.done&&!n.deleted&&!n.routine&&placeOf(n)&&placeOf(n).id===p.id);if(!ts.length)return;
+function arrived(p){const it=placeItems(p),ts=[...it.own,...it.buy];if(!ts.length)return;
   try{navigator.vibrate&&navigator.vibrate([200,100,200,100,400]);}catch{}
-  showToast(`You're at ${p.name}: ${ts.length} thing${ts.length>1?'s':''} to do here`);
+  showToast(`You're at ${p.name}: ${it.buy.length?it.buy.length+' on your shopping list':''}${it.buy.length&&it.own.length?', ':''}${it.own.length?it.own.length+' thing'+(it.own.length>1?'s':'')+' to do here':''}`);
   if(document.hidden===false&&!lock.classList.contains('on'))showLock();}
 let whereWatch=null,whereTimer=null;
 function startWhereWatch(){if(!navigator.geolocation||whereWatch!=null)return;
@@ -1652,13 +1751,17 @@ function renderPlaces(){const box=$('#places-list');if(!box)return;
   box.innerHTML=(FAKE&&Date.now()<FAKE.until?`<p class="note">Pretending you are at ${escapeHtml(FAKE.name||'a place')}. <button class="tbtn" id="pl-real">Back to real position</button></p>`:'')
     +PLACES.map((p,i)=>`<div class="note-item" style="flex-wrap:wrap"><div class="ntext" style="flex:1 1 100%">${escapeHtml(p.name)}<div class="nmeta">${escapeHtml((PLACE_KINDS.find(k=>k[0]===p.kind)||PLACE_KINDS[4])[1])}${p.lat!=null?' . location set':' . no location yet'}${dist(p)?' . '+dist(p):''}${HERE&&HERE.id===p.id?' . you are here':''}</div></div>
     <label class="nmeta" style="display:flex;align-items:center;gap:6px;flex:1 1 100%;margin:4px 0">Within <input type="number" min="30" max="2000" step="10" value="${p.r||200}" data-pl-r="${i}" aria-label="Radius in metres" style="width:80px;padding:6px;border:1px solid var(--line);font:inherit"> metres</label>
-    <button class="tbtn" data-pl-here="${i}">Set to here</button>${p.lat!=null?`<button class="tbtn" data-pl-fake="${i}">Pretend I'm here</button>`:''}<button class="tbtn" data-pl-del="${i}" aria-label="Remove ${escapeHtml(p.name)}">&times;</button></div>`).join('')
+    <button class="tbtn" data-pl-here="${i}">Set to here</button><button class="tbtn" data-pl-map="${i}">On the map</button>${p.lat!=null?`<button class="tbtn" data-pl-fake="${i}">Pretend I'm here</button>`:''}<button class="tbtn" data-pl-del="${i}" aria-label="Remove ${escapeHtml(p.name)}">&times;</button></div>`).join('')
     +`<input class="nd-when" id="pl-new" placeholder="New place, saves where you are now" aria-label="New place" style="width:100%;margin-top:8px">
     <p class="note">Places work while One Button is open or on the lock screen. ${LAST_FIX?'Last position '+(LAST_FIX.fake?'is pretend':'was '+age(LAST_FIX.ts))+'.':'No position yet.'}</p>`;
   box.querySelectorAll('[data-pl-here]').forEach(b=>b.onclick=async()=>{b.textContent='Finding…';const f=await fixNow();
     if(!f){showToast('Could not get your location');b.textContent='Set to here';return;}
     Object.assign(PLACES[+b.dataset.plHere],{lat:f.lat,lng:f.lng});savePlaces();renderPlaces();whereNow();showToast('Saved where it is');});
   box.querySelectorAll('[data-pl-r]').forEach(x=>x.onchange=()=>{PLACES[+x.dataset.plR].r=Math.max(30,Math.min(2000,Number(x.value)||200));savePlaces();HERE=null;whereNow();});
+  box.querySelectorAll('[data-pl-map]').forEach(b=>b.onclick=()=>openMap(+b.dataset.plMap));
+  {const N=window.OBNative,a=$('#pl-always');if(a){const need=N&&N.placesAlways&&!N.placesAlways()&&PLACES.some(p=>p.lat!=null);
+    a.innerHTML=need?'<p class="note">For reminders with the app closed, let One Button use your location all the time. <button class="tbtn" id="pl-always-go">Allow</button></p>':'';
+    if(need)$('#pl-always-go').onclick=()=>N.askPlacesAlways();}}
   box.querySelectorAll('[data-pl-fake]').forEach(b=>b.onclick=()=>pretendAt(PLACES[+b.dataset.plFake]));
   const real=$('#pl-real');if(real)real.onclick=()=>pretendAt(null);
   $('#pl-new').onchange=e=>addPlace(e.target.value,'other',true);
@@ -1744,8 +1847,14 @@ function openNote(id){
   $('#nd-cats').innerHTML=Object.keys(CAT).map(k=>`<button class="chip${k===n.cat?' on':''}" data-setcat="${k}">${CAT[k].label}</button>`).join('');
   $('#nd-cats').querySelectorAll('[data-setcat]').forEach(b=>b.onclick=()=>{n.cat=b.dataset.setcat;save();renderNotes();openNote(id);});
   $('#nd-every').innerHTML='<span class="nmeta" style="margin-right:6px">Repeats</span>'+EVERY.map(([d,l])=>`<button class="chip${(n.every||0)===d?' on':''}" data-every="${d}">${l}</button>`).join('')
-    +(n.every&&!EVERY.some(([d])=>d===n.every)?`<button class="chip on">every ${n.every} days</button>`:'');
+    +(n.every&&!EVERY.some(([d])=>d===n.every)?`<button class="chip on">every ${n.every} days</button>`:'')
+    +`<button class="chip${n.routine?' on':''}" data-rh-tog>${n.routine?'In my rhythm':'+ Add to my rhythm'}</button>`;
   $('#nd-every').querySelectorAll('[data-every]').forEach(b=>b.onclick=()=>{n.every=Number(b.dataset.every);n.everyBy='you';save();renderNotes();openNote(id);});
+  // This task itself goes into My rhythm (daily unless it already repeats), or back out on a second tap.
+  $('#nd-every').querySelector('[data-rh-tog]').onclick=()=>{
+    if(n.routine){n.routine=false;showToast('Taken out of your rhythm');}
+    else{Object.assign(n,{routine:true,every:n.every||1,everyBy:'you',done:false});delete n.doneAt;showToast('Added to your rhythm');}
+    save();renderNotes();renderRhythm();openNote(id);};
   const h=(n.hist||[]).length;
   $('#nd-every-x').textContent=n.every?(n.everyBy==='learned'?`Learned from ${h} times you've done this. `:'')+`Comes back ${n.every===1?'the next day':'after '+n.every+' days'} once ticked off.`:(h>1?`Done ${h} times so far.`:'');
   renderShop(n);
@@ -1985,9 +2094,84 @@ function addMissing(list){let added=0,there=0;
   save();renderNotes();
   showToast(added?added+' added to Buy'+(there?', '+there+' already there':''):'All of that is on your Buy list already');}
 
+/* The Waste Wizard: any waste toward play and more life. Three ways in, all on the one button:
+ * say "wizard, ..." for an answer; it sweeps open tasks that mention waste; and while a long
+ * conversation records it listens in short windows and flags only when it has a real idea.
+ * Knowledge pool = /wizard-pool.json (copied from ~/waste-wizards/data/knowledge-pool.json). */
+const WIZ_URL='https://claude.ai/artifact/FVY64p7nevaC6FpUb3vLAN';
+const WIZ_RE=/^\s*(?:hey\s+|ok\s+)?(?:the\s+)?(?:waste\s+)?wizard[,:!.]?\s+(.+)$/i;
+const WIZ_RE2=/\b(?:what (?:can|could|should) (?:i|we) (?:make|do|build|grow) (?:with|from|out of)|how (?:can|do|could) (?:i|we) (?:upcycle|reuse|repurpose|compost))\s+(.+)$/i;
+const WASTE_RE=/\b(?:waste|trash|rubbish|garbage|scraps?|leftovers?|landfill|plastic|bottles?|cans|cardboard|packaging|compost\w*|offcuts?|sawdust|pallets?|old clothes|broken|throw(?:ing|n)? (?:it |them |this |that )?(?:away|out)|upcycl\w*|recycl\w*|peels?|coffee grounds|tyres?|tires?|e-?waste|scrap)\b/i;
+let WIZ_POOL=null;
+async function wizPool(){if(WIZ_POOL)return WIZ_POOL;
+  try{const d=await (await fetch('/wizard-pool.json')).json();WIZ_POOL=d;}catch(e){WIZ_POOL={pools:[],streams:[],jay:[]};}return WIZ_POOL;}
+function wizContext(p,text){const t=(text||'').toLowerCase(),words=t.split(/\W+/).filter(w=>w.length>3);
+  const hit=s=>words.some(w=>(s.name+' '+s.id+' '+(s.aka||[]).join(' ')).toLowerCase().includes(w.replace(/s$/,'')));
+  const st=(p.streams||[]).filter(hit).slice(0,3);
+  const ids=new Set(st.flatMap(s=>s.pools||[]));
+  const pools=(p.pools||[]).filter(x=>ids.has(x.id)).slice(0,10);
+  const own=new Set(st.flatMap(s=>s.jay||[])),aka=st.flatMap(s=>s.aka||[]).join(' ').toLowerCase().split(/\W+/).filter(w=>w.length>3);
+  const jay=[...(p.jay||[]).filter(j=>own.has(j.code)),...(p.jay||[]).filter(j=>!own.has(j.code)&&[...words,...aka].some(w=>(j.cap||'').toLowerCase().includes(w.replace(/s$/,''))))].slice(0,8);
+  return JSON.stringify({streams:st.map(s=>({name:s.name,identify:s.identify,properties:s.properties,transforms:s.transforms,ladder:s.ladder,hazards:s.hazards,inspiration:s.inspiration})),
+    pools:(pools.length?pools:(p.pools||[]).slice(0,12)).map(x=>({t:x.name,u:x.url})),jay:jay.map(j=>({t:j.cap.slice(0,80),u:'https://www.instagram.com/p/'+j.code+'/'}))});}
+const WIZ_SYS=`You are the Waste Wizard: you see no waste, only not-yet-food and not-yet-toys. Gunter Pauli's cascades plus a maker's hands. Lean first toward educational toys, play and learning, and toward systems that grow more life (soil, food, fungi, habitat, water). Plain warm English, no em-dashes, no acronyms.
+Method: read the material by its properties (waterproof, reflective, insulating, light, strong in tension, heat-sealable, absorbent, edible to fungi...) and what its existing form already does with them, then what it becomes when cut, folded, tied, joined, ironed, melted or broken down. Priority: the least change that gives the most play or life. Jay's own ideas (CONTEXT jay posts and ladder items with a jay code) come first; build on them.
+Reply ONLY JSON: {"waste":"the waste, short","identify":"one sentence: what it really is materially","has":"its 3 or 4 key properties and what it already does as it is","hazard":"one short safety note, or empty","play":"the lowest-change play idea, Jay's first if he has one, and what a child learns","life":"the lowest-change way it grows more life","today":"one thing to do today with what is at hand, no cutting or heating if it can be avoided","links":[{"t":"title","u":"url"}]}
+Links: 2 to 4, ONLY urls from the CONTEXT given, Jay's own posts first. Never invent a url.`;
+const WIZ_RT=`You are the Waste Wizard listening in on a live conversation. Speak up ONLY if waste, leftovers, scraps, packaging, broken things or a material surplus comes up AND you have one concrete play or grow-life idea. Reply ONLY JSON: {"flag":true,"waste":"...","idea":"one sentence","link":"one url from CONTEXT"} or {"flag":false}. No em-dashes.`;
+function wizShow(o){result.classList.add('show');rActs.innerHTML='';hint.style.display='none';
+  rLabel.textContent='waste wizard . '+(o.waste||'');
+  const row=(k,v)=>v?`<div class="nmeta" style="margin-top:6px"><b>${k}</b></div><div class="note">${escapeHtml(v)}</div>`:'';
+  rBody.innerHTML=row('What it is',o.identify)+row('What it already does',o.has)+row('Careful',o.hazard)+row('Play',o.play)+row('Grow life',o.life||o.idea)+row('Today',o.today)
+    +((o.links||[]).length||o.link?`<div class="nmeta" style="margin-top:8px">${[...(o.links||[]),...(o.link?[{t:'Look here',u:o.link}]:[])].filter(l=>/^https:\/\//.test(l.u||'')).map(l=>`<a href="${escapeHtml(l.u)}" target="_blank" rel="noopener">${escapeHtml(l.t||l.u)}</a>`).join(' . ')}</div>`:'');
+  addAct('Open the Wizard','go',()=>window.open(WIZ_URL+'#w-'+String(o.waste||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60),'_blank'));
+  addAct('Keep as a task','go',()=>{notes.unshift({id:Date.now(),text:'Wizard: '+(o.waste||'')+', '+(o.today||o.play||o.idea||''),cat:'do',done:false,ts:Date.now(),subs:[],due:'',place:''});save();renderNotes();showToast('Kept');});}
+async function wizAsk(waste){orb.classList.add('busy');hint.style.display='none';
+  try{const p=await wizPool();const o=parseJSON(await ask([{role:'system',content:WIZ_SYS},{role:'user',content:'CONTEXT: '+wizContext(p,waste)+'\n\nWASTE: '+waste}]));
+    if(!o)throw new Error('the wizard went quiet');wizShow(o);}
+  catch(err){result.classList.add('show');rActs.innerHTML='';rLabel.textContent='waste wizard';rBody.textContent='Could not reach the Wizard: '+(err.message||err);}
+  finally{orb.classList.remove('busy');mainLive||(statusEl.textContent='tap to speak');}}
+function wizSaid(text){const m=text.match(WIZ_RE)||text.match(WIZ_RE2);if(!m)return false;wizAsk(m[1].replace(/[.?!]+$/,'').trim());return true;}
+// Background sweep: open tasks that mention waste get one Wizard idea each, kept as a "check" task.
+async function wizSweep(){if(!obKey()||Date.now()-LS.get('ob-wiz-last',0)<6*3600e3)return;
+  const seen=new Set(LS.get('ob-wiz-seen',[]));
+  const c=notes.filter(n=>!n.done&&!n.deleted&&!seen.has(n.id)&&!/^(?:Wizard|Waste Wizard)\b/.test(n.text)&&WASTE_RE.test(n.text)).slice(0,5);
+  LS.set('ob-wiz-last',Date.now());if(!c.length)return;
+  try{const p=await wizPool();
+    const arr=parseJSON(await ask([{role:'system',content:WIZ_SYS.replace(/Reply ONLY JSON:[\s\S]*?\n/,'Reply ONLY a JSON array, one item per task that has real waste in it, skip the rest: [{"id":task id,"waste":"...","idea":"one play or grow-life idea","link":"one url from CONTEXT"}]\n')},
+      {role:'user',content:'CONTEXT: '+wizContext(p,c.map(n=>n.text).join(' '))+'\n\nTASKS:\n'+c.map(n=>n.id+': '+n.text).join('\n')}]));
+    c.forEach(n=>seen.add(n.id));LS.set('ob-wiz-seen',[...seen].slice(-400));
+    let k=0;for(const o of (Array.isArray(arr)?arr:[])){if(!o||!o.idea)continue;
+      notes.unshift({id:Date.now()+(k++),text:'Waste Wizard on "'+String(o.waste||'').slice(0,40)+'": '+o.idea+(/^https:\/\//.test(o.link||'')?' '+o.link:''),cat:'check',done:false,ts:Date.now(),subs:[],due:'',place:''});}
+    if(k){save();renderNotes();showToast('The Waste Wizard left '+k+' idea'+(k>1?'s':''));}
+  }catch(e){}}
+// Real-time: during a recording, from 30 s on, 40 s windows are heard; a flag only when it counts.
+const wizLiveOn=()=>LS.get('ob-wiz-live',true)&&!!obKey();
+function wizSenseLoop(stream,mime){let alive=true,side=null,t=null;
+  const next=()=>{if(!alive)return;const ch=[];
+    try{side=mime?new MediaRecorder(stream,{mimeType:mime}):new MediaRecorder(stream);}catch(e){return;}
+    side.ondataavailable=e=>{if(e.data.size)ch.push(e.data);};
+    side.onstop=()=>{wizSense(new Blob(ch,{type:side.mimeType||mime||'audio/webm'}));next();};
+    side.start();t=setTimeout(()=>{try{side.stop();}catch(e){}},40000);};
+  t=setTimeout(next,30000);
+  return {stop(){alive=false;clearTimeout(t);try{if(side&&side.state!=='inactive')side.stop();}catch(e){}}};}
+async function wizSense(blob){if(blob.size<15000)return;
+  try{const b64=await new Promise(ok=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result).split(',')[1]);fr.readAsDataURL(blob);});
+    const r=await fetch(API+'/api/transcribe',{method:'POST',headers:obHeaders(),body:JSON.stringify({audio:b64,mimeType:blob.type})});
+    if(!r.ok)return;const text=((await r.json()).text||'').trim();if(!WASTE_RE.test(text))return;
+    const p=await wizPool();
+    const o=parseJSON(await ask([{role:'system',content:WIZ_RT},{role:'user',content:'CONTEXT: '+wizContext(p,text)+'\n\nCONVERSATION: '+text}]));
+    if(!o||!o.flag)return;
+    const flags=LS.get('ob-wiz-flags',[]);flags.unshift({...o,ts:Date.now()});LS.set('ob-wiz-flags',flags.slice(0,30));
+    try{navigator.vibrate&&navigator.vibrate([60,40,60]);}catch(e){}
+    barNotice('Waste Wizard has an idea: '+(o.waste||'tap'),()=>wizShow(o),30000);
+  }catch(e){}}
+setTimeout(wizSweep,8000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(wizSweep,3000);});
+
 // The key, or the whole personal link pasted as it is: the key is taken from it.
 $('#set-save').onclick=()=>{let k=$('#set-key').value.trim();const m=k.match(/[?&]key=([\w-]{16,80})/);if(m)k=m[1]; if(k) LS.set('ob-key',k);
-  LS.set('ob-lockfull',$('#set-lockfull').checked);
+  LS.set('ob-lockfull',$('#set-lockfull').checked);LS.set('ob-wiz-live',$('#set-wizlive').checked);
   LS.set('ob-words',$('#set-words').value.split(',').map(s=>s.trim()).filter(Boolean));showToast('Saved');closeSheets();statusEl.textContent='tap to speak';};
 
 // The phone's back gesture closes whatever sheet is open. Each open sheet holds one history
@@ -2000,8 +2184,8 @@ window.addEventListener('popstate',()=>{if(sheetOpen()){SP_FROM='';spFrame('abou
 let SP_FROM='';
 function openSheet(sel){ closeSheets(true); $(sel).classList.add('open');
   try{if(!(history.state&&history.state.obSheet))history.pushState({obSheet:1},'');}catch(e){}
-  if(sel==='#sheet-settings'){$('#set-key').value='';$('#key-field').style.display=NATIVE?'none':'';
-    $('#set-lockfull').checked=LS.get('ob-lockfull',true);$('#set-words').value=LS.get('ob-words',[]).join(', ');renderContacts();renderApps();$('#upd').style.display=NATIVE?'block':'none';renderPlaces();whereNow();}
+  if(sel==='#sheet-settings'){try{ccList();}catch(e){}$('#set-key').value='';$('#key-field').style.display=NATIVE?'none':'';
+    $('#set-lockfull').checked=LS.get('ob-lockfull',true);$('#set-wizlive').checked=LS.get('ob-wiz-live',true);$('#set-words').value=LS.get('ob-words',[]).join(', ');renderContacts();renderApps();$('#upd').style.display=NATIVE?'block':'none';renderPlaces();whereNow();}
   if(sel==='#sheet-ivs'){renderSpaces();renderInterviews();ivRefresh();spRefresh();}}
 function closeSheets(keepStep){document.querySelectorAll('.sheet').forEach(s=>s.classList.remove('open'));
   if(!keepStep)setTimeout(()=>{try{if(!sheetOpen()&&history.state&&history.state.obSheet)history.back();}catch(e){}},0);}
@@ -2175,7 +2359,7 @@ async function lockText(t){
       {const s=await spendSaid(t);if(s){lock.classList.remove('busy');lkSay(s);return;}}
       // "Call Simon", "ring Simon on WhatsApp": from the lock screen too, recorder first, then the call.
       if(viewSaid(t)){lock.classList.remove('busy');return;}
-      {const l=listenTake(t);if(l){lock.classList.remove('busy');lkSay(l==='listening'?'gathering the key ideas':l==='sharing'?'making your One Button link':'done');return;}}
+      {const l=listenTake(t);if(l){lock.classList.remove('busy');lkSay(l==='listening'?'gathering the key ideas':l==='sharing'?'making your One Button link':l==='claude'?'handing it to Claude':'done');return;}}
       {const m=t.match(new RegExp('^'+FILLER+/(?:call|ring|phone)\s+(.+?)(?:\s+on\s+(whatsapp|signal|telegram|the phone|phone))?[.!]?$/.source,'i'));
         if(m){lock.classList.remove('busy');
           const svc=/whatsapp/i.test(m[2]||'')?'whatsapp':/signal/i.test(m[2]||'')?'signal':/telegram/i.test(m[2]||'')?'telegram':/phone/i.test(m[2]||'')?'phone':'';
@@ -2291,6 +2475,11 @@ async function ivRefresh(){
     for(const iv of d.interviews||[]){const mine=IVS[iv.id]||{};
       if(mine.status==='working'&&iv.status!=='done'&&iv.status!=='error')continue;
       IVS[iv.id]={...mine,...iv};}
+    // A conversation just written up that connects with earlier ones: said once, on the front page
+    // and the lock screen, and one tap opens its card with the moments.
+    {const told=LS.get('ob-rel-told',[]),fresh=(d.interviews||[]).filter(v=>v.status==='done'&&(v.related||[]).length&&!told.includes(v.id)&&Date.now()-(v.processed||v.created||0)<12*3600e3);
+      if(fresh.length){const v=fresh[0];LS.set('ob-rel-told',[...told,...fresh.map(x=>x.id)].slice(-200));try{navigator.vibrate&&navigator.vibrate([60,60,60]);}catch{}
+        barNotice(`"${v.title||'Your conversation'}" is written up and connects with ${v.related.length} earlier conversation${v.related.length>1?'s':''}${fresh.length>1?' (and '+(fresh.length-1)+' more)':''}. Tap to see`,()=>{if(lock.classList.contains('on'))hideLock();openIv(v.id+'.m4a',false);},0);}}
     const was=new Set(ASKS.filter(a=>a.status==='done').map(a=>a.id));
     if(d.helperSeen){HELPER_SEEN=d.helperSeen;LS.set('ob-helper-seen',HELPER_SEEN);}
     // When Claude reaches a step that needs Jay, the phone buzzes and says so.
@@ -2361,6 +2550,8 @@ function renderIv(){
       <div class="iv-row"><button class="save" id="iv-shareto">Share with ticked</button></div>
       <p class="note">Each person has one private space with your conversations, notes and transcripts. Sharing puts this conversation there. Someone who has not joined yet needs the link once.</p>`;
   }
+  if(s.status==='done'&&(s.related||[]).length){
+    h+=`<div class="iv-h">Connects with earlier conversations</div><p class="note">Moments from your spaces, and spaces shared with you, that bear on this one.</p>`+s.related.map((m,i)=>momentHtml(m,i,'rel')).join('');}
   if(s.status==='working') h+=`<p class="note">Turning it into a note. This takes about a minute; you can close this and come back.</p>`;
   else if(s.status==='error') h+=`<p class="note">${escapeHtml(s.error||'That did not work.')}</p><div class="iv-row"><button class="tbtn" id="iv-proc">Try again</button></div>`;
   else if(s.status!=='done') h+=`<p class="note">Waiting for a connection to turn it into a note.</p>`;
@@ -2396,6 +2587,15 @@ function renderIv(){
   {const sh=$('#iv-share');if(sh)sh.onclick=()=>NATIVE&&NATIVE.shareInterview(name);}
   b.querySelectorAll('[data-spopen]').forEach(x=>x.onclick=e=>{e.preventDefault();spOpen(spOf(x.dataset.spopen));});
   b.querySelectorAll('[data-spsend]').forEach(x=>x.onclick=e=>{e.preventDefault();spSendPerson(x.dataset.spsend,id,x);});
+  b.querySelectorAll('[data-rel]').forEach(x=>x.onclick=()=>openMoment(s.related[+x.dataset.rel]));
+  // Connect: this conversation bears on something said with that person, so it is offered to the
+  // space with them (ticked in Share into a space); nothing goes until Share with ticked.
+  const connect=person=>{const box=[...b.querySelectorAll('[data-spwith]')].find(c=>c.dataset.spwith.toLowerCase()===String(person).toLowerCase());
+    if(box&&!box.disabled)box.checked=true;else if(!box){const n=$('#iv-spnew');if(n)n.value=person;}
+    const x=$('#iv-sharebox');if(x)x.scrollIntoView({behavior:'smooth',block:'start'});
+    showToast(box&&box.disabled?'Already in your space with '+person:'Ticked '+person+'. Share with ticked puts it in your space with them');};
+  b.querySelectorAll('[data-relcon]').forEach(x=>x.onclick=()=>connect(s.related[+x.dataset.relcon].person));
+  if(s.status==='done'&&LIVE&&LIVE.stopped&&(LIVE.connect||[]).length){const c=LIVE.connect;LIVE.connect=[];c.forEach(connect);}
   const ts2=$('#iv-toshare'); if(ts2) ts2.onclick=()=>{const x=$('#iv-sharebox');if(x)x.scrollIntoView({behavior:'smooth',block:'start'});};
   const st2=$('#iv-shareto'); if(st2) st2.onclick=async()=>{
     const names=[...b.querySelectorAll('[data-spwith]:checked')].map(c=>c.dataset.spwith);
@@ -2467,9 +2667,26 @@ async function spRefresh(){
   if(!obKey())return;
   try{const r=await fetch(API+'/api/space/list',{method:'POST',headers:obHeaders(),body:'{}'});
     if(!r.ok)return; const d=await r.json(); SPACES=d.spaces||[]; WITH_ME=d.withMe||[]; LS.set('ob-spaces',SPACES); LS.set('ob-withme',WITH_ME); renderSpaces();
+    renderMsgs();
     {const w=LS.get('ob-open-space','');if(w){LS.set('ob-open-space','');const sp=WITH_ME.find(x=>x.slug===w);if(sp)spOpen(sp);}} try{renderProjBoard();}catch{} if(ivOpen)renderIv();
   }catch{}
 }
+// Someone put something in a shared space (or the host shared with you): a standing signal on the
+// front page and the lock screen, not a notice that scrolls away. One tap opens that space.
+function renderMsgs(){
+  const who=sp=>(sp.freshBy&&sp.freshBy.length?sp.freshBy.map(n=>n[0].toUpperCase()+n.slice(1)).join(' and '):sp.name);
+  const items=[...WITH_ME.filter(sp=>sp.fresh>0).map(sp=>({sp,text:`${sp.name} shared ${sp.fresh===1?'something new':sp.fresh+' new things'} with you`})),
+    ...SPACES.filter(sp=>sp.fresh>0).map(sp=>({sp,text:`${who(sp)} added ${sp.fresh===1?'something':sp.fresh+' things'} to your space`}))];
+  for(const b of [$('#main-msg'),$('#lk-msg')]){if(!b)continue;b.hidden=!items.length;if(!items.length){b.innerHTML='';continue;}
+    const first=items[0];
+    b.innerHTML=`<span class="msg-dot"></span><span style="flex:1">${escapeHtml(first.text)}${items.length>1?` <span style="font-weight:400">and ${items.length-1} more</span>`:''}</span><span aria-hidden="true">&rsaquo;</span>`;
+    b.onclick=()=>{if(lock.classList.contains('on'))hideLock();
+      if(items.length>1){openSheet('#sheet-ivs');return;}
+      first.sp.fresh=0;renderMsgs();spOpen(first.sp);};}
+}
+setInterval(()=>{if(!document.hidden){spRefresh();ivRefresh();}},120000);
+setTimeout(()=>{try{renderMsgs();}catch(e){}spRefresh();ivRefresh();},1500);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)spRefresh();});
 function renderSpaces(){
   // Also on the main list, above the tasks, so each space is one tap away. Spaces someone else
   // opened with this person come first: the conversations, projects and tasks both generated.
@@ -2533,6 +2750,41 @@ async function spCode(sp,btn){
 
 // Recording a conversation without the phone app (iPhone): until Stop, always written up as a
 // conversation however short, with the screen kept awake (a locked iPhone stops the recording).
+/* Active listening. While a conversation records here, a 25-second sample every 75 seconds is
+ * written up and held against the conversations in your spaces (and spaces shared with you). A real
+ * connection shows at once, as a notice and in the list under the recording, with a link that opens
+ * that moment to hear or read it. The finished conversation's card keeps them, found again from the
+ * whole conversation. */
+const mmss=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+let LIVE=null;
+function openMoment(m){if(lock.classList.contains('on'))hideLock();openSheet('#sheet-space');$('#sp-title').textContent=m.space||'Space';
+  spFrame('/space.html?s='+encodeURIComponent(m.slug)+'&c='+encodeURIComponent(m.conv)+'&t='+(+m.at||0));}
+function momentHtml(m,i,attr){return `<div class="note-item" style="flex-wrap:wrap"><div class="ntext" style="flex:1 1 100%"><b>${escapeHtml(m.title)}</b>
+  <div class="nmeta">${escapeHtml(m.space||'')}${m.date?' . '+escapeHtml(m.date):''}${m.at?' . at '+mmss(m.at):''}</div>
+  ${m.why?`<div>${escapeHtml(m.why)}</div>`:''}${m.quote?`<div class="nmeta" style="font-style:italic">"${escapeHtml(m.quote)}"</div>`:''}</div>
+  <button class="tbtn" data-${attr}="${i}">${m.audio?'Hear that moment':'Read that moment'}</button>
+  ${/^you and /.test(m.space||'')&&m.person?`<button class="tbtn" data-${attr}con="${i}">Connect ${escapeHtml(m.person)}</button>`:''}</div>`;}
+function renderLive(){const box=$('#iv-live');if(!box)return;const f=LIVE?LIVE.found:[];
+  box.innerHTML=f.length?`<div class="iv-h">Heard a connection</div>`+f.map((m,i)=>momentHtml(m,i,'live')).join(''):(LIVE&&!LIVE.stopped?'<p class="note">Listening for connections with your earlier conversations.</p>':'');
+  box.querySelectorAll('[data-live]').forEach(b=>b.onclick=()=>openMoment(f[+b.dataset.live]));
+  box.querySelectorAll('[data-livecon]').forEach(b=>b.onclick=()=>{const m=f[+b.dataset.livecon];LIVE.connect=[...new Set([...(LIVE.connect||[]),m.person])];showToast('When this conversation is written up, '+m.person+' will be ticked to share it with');});}
+function liveFlag(m){try{navigator.vibrate&&navigator.vibrate([60,60,60]);}catch(e){}
+  barNotice(`Connects with "${m.title}" (${m.space}). Tap to hear that moment`,()=>openMoment(m),0);renderLive();}
+async function liveSample(stream){if(!LIVE||LIVE.busy||LIVE.stopped)return;LIVE.busy=true;
+  try{const mime=pickMime(),mr=mime?new MediaRecorder(stream,{mimeType:mime}):new MediaRecorder(stream),ch=[];
+    mr.ondataavailable=e=>{if(e.data.size)ch.push(e.data);};
+    const done=new Promise(ok=>mr.onstop=ok);mr.start();
+    await new Promise(ok=>setTimeout(ok,25000));if(mr.state!=='inactive')mr.stop();await done;
+    if(!ch.length)return;const blob=new Blob(ch,{type:mr.mimeType||mime||'audio/mp4'});
+    const b64=await new Promise(ok=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result).split(',')[1]||'');fr.readAsDataURL(blob);});
+    const t=await sendAudio(b64,blob.type);if(!LIVE)return;LIVE.text=(LIVE.text+' '+((t&&t.text)||'')).slice(-6000);
+    const r=await fetch(API+'/api/live/match',{method:'POST',headers:obHeaders(),body:JSON.stringify({text:LIVE.text,skip:LIVE.seen})});
+    const d=await r.json();
+    for(const m of d.moments||[]){const k=m.slug+'/'+m.conv;if(LIVE.seen.includes(k))continue;LIVE.seen.push(k);LIVE.found.push(m);liveFlag(m);}
+  }catch(e){}finally{if(LIVE)LIVE.busy=false;}}
+function liveStart(stream){LIVE={text:'',seen:[],found:[],busy:false,stopped:false};renderLive();
+  setTimeout(()=>liveSample(stream),20000);LIVE.t=setInterval(()=>liveSample(stream),75000);}
+function liveStop(){if(LIVE){clearInterval(LIVE.t);LIVE.stopped=true;renderLive();}}
 let WEBREC=null;
 async function webConversation(){const go=$('#iv-recgo'),say=$('#iv-recsay');
   if(WEBREC){WEBREC.stop();return;}
@@ -2540,10 +2792,10 @@ async function webConversation(){const go=$('#iv-recgo'),say=$('#iv-recsay');
   const mime=pickMime(),mr=mime?new MediaRecorder(stream,{mimeType:mime}):new MediaRecorder(stream),chunks=[],began=Date.now();
   let lock=null;try{lock=await navigator.wakeLock.request('screen');}catch(e){}
   mr.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
-  mr.onstop=()=>{stream.getTracks().forEach(x=>x.stop());try{lock&&lock.release();}catch(e){}clearInterval(WEBREC&&WEBREC.tick);WEBREC=null;go.textContent='Record a conversation';
+  mr.onstop=()=>{liveStop();stream.getTracks().forEach(x=>x.stop());try{lock&&lock.release();}catch(e){}clearInterval(WEBREC&&WEBREC.tick);WEBREC=null;go.textContent='Record a conversation';
     const blob=new Blob(chunks,{type:mr.mimeType||mime||'audio/mp4'});say.textContent='Sending it to be written up…';
     ivUploadWeb(blob,began).then(ok=>{say.textContent=ok?'':'Not sent yet: tap the yellow bar to try again.';renderInterviews();});};
-  mr.start(1000);go.textContent='Stop and write it up';
+  mr.start(1000);go.textContent='Stop and write it up';liveStart(stream);
   WEBREC={stop:()=>{try{mr.stop();}catch(e){}},tick:setInterval(()=>{const s=Math.round((Date.now()-began)/1000);say.textContent='Recording '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+'. Keep this screen open.';},1000)};}
 document.addEventListener('click',e=>{if(e.target&&e.target.id==='iv-recgo')webConversation();});
 // A long recording made with the button (not the phone's interview recorder) goes up as it is.
@@ -2695,12 +2947,14 @@ function tapOrDouble(el,single,double,busy){let tm=0;
     if(tm){clearTimeout(tm);tm=0;try{navigator.vibrate&&navigator.vibrate([15,40,15]);}catch{}double();return;}
     tm=setTimeout(()=>{tm=0;single();},280);});}
 // The choice, over everything (the lock screen too): one tap, then the camera.
-function pickPhotoKind(){let box=$('#pk');
+function pickPhotoKind(){if(PLANT_MODE()){takePhoto('plant');return;}let box=$('#pk');
   if(!box){box=document.createElement('div');box.id='pk';box.className='vf pick';
-    box.innerHTML=`<div class="pick-t">What is the photo of?</div><button class="pk-b go" id="pk-task">A receipt, a sketch or a thing to do</button><button class="pk-b" id="pk-have">The fridge or a cupboard: stock the pantry</button><button class="pk-b" id="pk-x" style="border-color:transparent">Cancel</button>`;
+    box.innerHTML=`<div class="pick-t">What is the photo of?</div><button class="pk-b go" id="pk-task">A receipt, a sketch or a thing to do</button><button class="pk-b" id="pk-have">The fridge or a cupboard: stock the pantry</button><button class="pk-b" id="pk-plant">A plant: Plant Scout with Maja and Mojo</button><button class="pk-b" id="pk-plants">Plant collection</button><button class="pk-b" id="pk-x" style="border-color:transparent">Cancel</button>`;
     document.body.appendChild(box);
     $('#pk-task').onclick=()=>{box.classList.remove('on');takePhoto('task');};
     $('#pk-have').onclick=()=>{box.classList.remove('on');takePhoto('pantry');};
+    $('#pk-plant').onclick=()=>{box.classList.remove('on');takePhoto('plant');};
+    $('#pk-plants').onclick=()=>{box.classList.remove('on');plantCollection();};
     $('#pk-x').onclick=()=>box.classList.remove('on');}
   box.classList.add('on');}
 const camSay=s=>{showToast(s);if(lock.classList.contains('on'))lkSay(s);};
@@ -2711,6 +2965,7 @@ let PHOTO_INTO=null;
 window.obPhotoInto=(slug,topic)=>{PHOTO_INTO={slug,topic:topic||''};takePhoto('task');};
 async function sendPhoto(blob){camBusy=true;
   if(camKind==='pantry'){await sendPantryPhoto(blob);camBusy=false;return;}
+  if(camKind==='plant'){await sendPlantPhoto(blob);camBusy=false;return;}
   camSay('Reading the photo...');
   const into=PHOTO_INTO;PHOTO_INTO=null;
   try{const r=await fetch(API+'/api/photo?mime=image/jpeg'+(into?'&space='+encodeURIComponent(into.slug)+'&topic='+encodeURIComponent(into.topic):''),{method:'POST',headers:{'Content-Type':'image/jpeg','x-ob-key':obKey()},body:blob});
@@ -2718,6 +2973,163 @@ async function sendPhoto(blob){camBusy=true;
     camSay(d.text||'Saved');PHOTOS=null;syncNow();ivRefresh();}
   catch(e){camSay('Could not send the photo: '+(e.message||'try again'));}
   camBusy=false;}
+/* Plant Scout: Maja and Mojo look at a plant photo through the lens of permaculture. Double tap,
+ * pick "A plant" (or switch on "straight to Plant Scout" and skip the choice), shoot. The server
+ * keeps one record per species with every photo and a profile that grows; this sheet shows the
+ * talk, the profiles, the collection, a page with the photos and a CSV. */
+const PLANT_MODE=()=>{try{return localStorage.getItem('ob-plant-mode')==='1';}catch{return false;}};
+const plantPlace=()=>{try{return localStorage.getItem('ob-plant-place')||'Dahab, South Sinai, Egypt';}catch{return 'Dahab, South Sinai, Egypt';}};
+let PLANT_LAST=[],PLANT_CUR=null,PLANT_TALK=[];
+const plantEsc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function plantInl(t){return plantEsc(t).replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/\*([^*\s][^*]*)\*/g,'<i>$1</i>');}
+function plantMd(md){let out='',list=false;
+  for(const raw of String(md||'').split('\n')){const l=raw.trim();
+    if(/^[-*]\s+/.test(l)){if(!list){out+='<ul>';list=true;}out+='<li>'+plantInl(l.replace(/^[-*]\s+/,''))+'</li>';continue;}
+    if(list){out+='</ul>';list=false;}
+    if(!l)continue;const h=l.match(/^(#{1,3})\s+(.*)$/);
+    out+=h?`<h${h[1].length+1}>${plantInl(h[2])}</h${h[1].length+1}>`:'<p>'+plantInl(l)+'</p>';}
+  return out+(list?'</ul>':'');}
+function plantSheet(){let v=$('#plantv');if(v)return v;
+  const st=document.createElement('style');st.textContent=`
+#plantv{position:fixed;inset:0;z-index:99990;background:#fff;color:#141414;display:none;overflow:auto;font-family:'Source Sans 3',system-ui,sans-serif;font-size:17px;line-height:1.45}
+#plantv.on{display:block}#plantv .pv-in{max-width:680px;margin:0 auto;padding:14px 16px 40px}
+#plantv .pv-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+#plantv .pv-top b{font-family:Unbounded,system-ui,sans-serif;font-size:18px}
+#plantv button{font:inherit;font-size:15px;background:#fff;color:#141414;border:1.6px solid #141414;border-radius:9px 12px 8px 11px;padding:7px 11px;margin:3px}
+#plantv button.go{background:#FFE014}#plantv .pv-bar{display:flex;flex-wrap:wrap;margin:10px -3px}
+#plantv .pv-line{margin:0 0 12px}#plantv .pv-line b{font-family:Unbounded,system-ui,sans-serif;font-size:14px;margin-right:4px}
+#plantv .pv-warn{background:#FF2E88;color:#fff;padding:8px 10px;border-radius:10px 7px 11px 8px;margin:8px 0}
+#plantv .pv-meta{font-size:14px;opacity:.75;margin:6px 0 14px}
+#plantv .pv-say{display:flex;gap:6px;margin-top:6px}#plantv .pv-say input{flex:1;font:inherit;border:1.6px solid #141414;border-radius:10px;padding:7px 10px}
+#plantv .pv-mode{display:flex;gap:8px;align-items:center;font-size:14px;margin:6px 0}#plantv .pv-mode input[type=text]{flex:1;font:inherit;border:1px solid #141414;border-radius:8px;padding:4px 8px}
+#plantv h2,#plantv h3,#plantv h4{font-family:Unbounded,system-ui,sans-serif;font-weight:500;margin:16px 0 6px}#plantv h2{font-size:20px}#plantv h3{font-size:15px}
+#plantv .pv-prof{border-top:1.6px solid #141414;padding-top:4px;margin-top:14px}#plantv a{color:#141414}
+#plantv .pv-pick{display:block;width:100%;text-align:left}`;
+  document.head.appendChild(st);
+  v=document.createElement('div');v.id='plantv';
+  v.innerHTML=`<div class="pv-in"><div class="pv-top"><b>Plant Scout</b><button id="pv-x">Close</button></div>
+<div id="pv-body"></div>
+<div class="pv-say"><input id="pv-in" placeholder="Tell Maja and Mojo (or say it with the keyboard mic)"><button id="pv-send">Send</button></div>
+<div class="pv-bar"><button id="pv-cam" class="go">Next plant</button><button id="pv-hear">Hear it</button><button id="pv-prof">Profile</button><button id="pv-col">Collection</button><button id="pv-page">Collection as page</button><button id="pv-csv">Save collection</button></div>
+<label class="pv-mode"><input type="checkbox" id="pv-mode"> Double tap goes straight to Plant Scout</label>
+<label class="pv-mode">Place <input type="text" id="pv-place"></label></div>`;
+  document.body.appendChild(v);
+  $('#pv-x').onclick=()=>{try{speechSynthesis.cancel();}catch{}v.classList.remove('on');};
+  $('#pv-cam').onclick=()=>takePhoto('plant');
+  $('#pv-hear').onclick=()=>plantHear(PLANT_TALK);
+  $('#pv-prof').onclick=()=>plantShowProfiles(PLANT_LAST);
+  $('#pv-col').onclick=plantCollection;
+  $('#pv-page').onclick=plantPage;
+  $('#pv-csv').onclick=plantCsv;
+  $('#pv-send').onclick=plantSayIt;$('#pv-in').onkeydown=e=>{if(e.key==='Enter')plantSayIt();};
+  const m=$('#pv-mode');m.checked=PLANT_MODE();m.onchange=()=>{try{localStorage.setItem('ob-plant-mode',m.checked?'1':'0');}catch{}};
+  const p=$('#pv-place');p.value=plantPlace();p.onchange=()=>{try{localStorage.setItem('ob-plant-place',p.value.trim());}catch{}};
+  return v;}
+function plantOpen(html){const v=plantSheet();$('#pv-body').innerHTML=html;v.classList.add('on');v.scrollTop=0;}
+function plantTalkHtml(talk,pl,isNew){
+  let h=(talk||[]).filter(t=>t.who!=='me').map(t=>`<p class="pv-line"><b>${plantEsc(t.who)}:</b>${plantInl(t.text)}</p>`).join('');
+  if(pl){
+    if(pl.poison)h=`<div class="pv-warn">Poisonous: ${plantEsc(pl.poison)}</div>`+h;
+    const bits=[(isNew===false?'Again: ':'')+plantEsc(pl.name)+(pl.botanical?' · <i>'+plantEsc(pl.botanical)+'</i>':''),pl.value,pl.protected?'Protected: '+plantEsc(pl.protected):'',pl.certain===false?'Still open: '+plantEsc(pl.settles):''].filter(Boolean);
+    h+=`<div class="pv-meta">${bits.join(' · ')}</div>`;}
+  return h;}
+async function sendPlantPhoto(blob){
+  const say=($('#pv-in')&&$('#pv-in').value.trim())||'';if($('#pv-in'))$('#pv-in').value='';
+  plantOpen('<p class="pv-line">Maja and Mojo are looking at the plant and checking the floras. This takes up to a minute.</p>');
+  camSay('Plant Scout is looking...');
+  try{const r=await fetch(API+'/api/photo/plant?mime=image/jpeg&place='+encodeURIComponent(plantPlace())+(say?'&say='+encodeURIComponent(say):''),{method:'POST',headers:{'Content-Type':'image/jpeg','x-ob-key':obKey()},body:blob});
+    if(r.status===404)throw new Error('the server does not know Plant Scout yet');
+    const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.text||d.error||'failed');
+    PLANT_TALK=d.talk||[];PLANT_LAST=d.plant?[d.plant]:[];PLANT_CUR=d.plant||PLANT_CUR;
+    plantOpen(plantTalkHtml(PLANT_TALK,d.plant,d.isNew));camSay(d.text||'Seen');PHOTOS=null;}
+  catch(e){plantOpen('<p class="pv-line">Could not read the plant: '+plantEsc(e.message||'try again')+'</p>');}}
+async function plantSayIt(){const box=$('#pv-in'),t=box.value.trim();if(!t)return;
+  if(!PLANT_CUR){showToast('Take a plant photo first, or pick one in Collection');return;}
+  box.value='';const before=$('#pv-body').innerHTML;
+  $('#pv-body').innerHTML=before+`<p class="pv-line"><b>You:</b>${plantEsc(t)}</p><p class="pv-line">...</p>`;
+  try{const r=await fetch(API+'/api/photo/plantsay',{method:'POST',headers:obHeaders(),body:JSON.stringify({id:PLANT_CUR.id,text:t})});
+    const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'failed');
+    PLANT_TALK=d.talk||[];PLANT_CUR=d.plant||PLANT_CUR;PLANT_LAST=[PLANT_CUR];
+    $('#pv-body').innerHTML=before+`<p class="pv-line"><b>You:</b>${plantEsc(t)}</p>`+plantTalkHtml(PLANT_TALK,null);}
+  catch(e){$('#pv-body').innerHTML=before+'<p class="pv-line">Could not send: '+plantEsc(e.message)+'</p>';}}
+// Two voices from the phone itself: Maja a little higher, Mojo a little lower.
+function plantHear(talk){try{const s=speechSynthesis;s.cancel();
+  const vs=s.getVoices().filter(v=>/^en/i.test(v.lang));const f=vs.find(v=>/female|samantha|karen|zira|serena|fiona|google uk english female/i.test(v.name))||vs[0];
+  const m=vs.find(v=>/male|daniel|david|alex|google uk english male/i.test(v.name)&&v!==f)||vs[1]||f;
+  (talk||[]).filter(t=>t.who!=='me').forEach(t=>{const u=new SpeechSynthesisUtterance(t.text.replace(/\*+/g,''));const mo=t.who==='Mojo';u.voice=(mo?m:f)||null;u.pitch=mo?.85:1.15;u.rate=1;s.speak(u);});}
+  catch{showToast('This phone cannot read aloud here');}}
+function plantShowProfiles(list){if(!list||!list.length){plantOpen('<p class="pv-line">No plant in the last answer. Try Collection.</p>');return;}
+  plantOpen(list.map(p=>`<div class="pv-prof">${plantMd(p.profile||'# '+p.name)}</div>`).join(''));}
+async function plantFetch(){const r=await fetch(API+'/api/photo/plants',{method:'POST',headers:obHeaders(),body:'{}'});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'failed');return d.plants||[];}
+async function plantCollection(){plantOpen('<p class="pv-line">Loading the collection...</p>');
+  let ps;try{ps=await plantFetch();}catch(e){plantOpen('<p class="pv-line">Could not load: '+plantEsc(e.message)+'</p>');return;}
+  if(!ps.length){plantOpen('<p class="pv-line">No plants yet. Tap Next plant.</p>');return;}
+  const sure=ps.filter(p=>p.certain!==false),open=ps.filter(p=>p.certain===false);
+  const pick=p=>`<button class="pv-pick" data-id="${plantEsc(p.id)}">${plantEsc(p.name)} · <i>${plantEsc(p.botanical)}</i> · ${plantEsc(p.value)}</button>`;
+  plantOpen(`<h2>Collection (${ps.length})</h2>`+sure.map(pick).join('')+(open.length?'<h3>Still open</h3>'+open.map(p=>pick(p)+`<p class="pv-meta">Settles it: ${plantEsc(p.settles)}</p>`).join(''):'')
+    +sure.concat(open).map(p=>`<div class="pv-prof">${plantMd(p.profile)}</div>`).join(''));
+  document.querySelectorAll('#plantv .pv-pick').forEach(b=>b.onclick=()=>{PLANT_CUR=ps.find(p=>p.id===b.dataset.id);PLANT_LAST=[PLANT_CUR];plantShowProfiles(PLANT_LAST);$('#pv-in').focus();});}
+function plantDownload(name,type,text){const blob=new Blob([text],{type});
+  try{const f=new File([blob],name,{type});if(navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],title:name}).catch(()=>{});return;}}catch{}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},4000);}
+async function plantCsv(){let ps;try{ps=await plantFetch();}catch(e){showToast('Could not load the plants');return;}
+  const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+  const head=['name','botanical','local_names','value','garden','certain','settles','protected','poison','wins','spots','photos','first_seen','profile'];
+  const rows=ps.map(p=>[p.name,p.botanical,p.local,p.value,p.garden,p.certain!==false,p.settles,p.protected,p.poison,(p.wins||[]).join('; '),[...new Set((p.photos||[]).map(x=>x.spot).filter(Boolean))].join('; '),(p.photos||[]).length,new Date(p.created).toISOString().slice(0,10),p.profile].map(q).join(','));
+  plantDownload('plant-collection.csv','text/csv',[head.join(','),...rows].join('\n'));}
+// A photo as a small data URL for the page.
+async function plantPhotoData(id){try{const r=await fetch(API+'/api/photo/get',{method:'POST',headers:obHeaders(),body:JSON.stringify({id})});if(!r.ok)return '';
+  const small=await shrinkImage(await r.blob(),900,.8);return await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=()=>res('');fr.readAsDataURL(small);});}catch{return '';}}
+const PLANT_WIN_CARD=[['Water stays',['Catch rain','Hold water in the soil']],['Soil lives',['Build humus','Cover the soil','Fix nitrogen','Bring up nutrients from deep down']],['Diversity moves in',['Feed pollinators','Shelter beneficial insects and birds']],['Good microclimate',['Slow the wind','Provide shade','Store heat']],['Healthy food',['Harvest']],['Community grows',['Learning and play','Gather and celebrate','Rest and shelter']],['The spark spreads',['Close the loop','Share the surplus','Grow building material','Pass on seeds and knowledge']]];
+async function plantPage(){plantOpen('<p class="pv-line">Building the page with your photos...</p>');
+  let ps;try{ps=await plantFetch();}catch(e){plantOpen('<p class="pv-line">Could not load the plants.</p>');return;}
+  if(!ps.length){plantOpen('<p class="pv-line">No plants yet.</p>');return;}
+  for(const p of ps){p.imgs=[];for(const s of (p.photos||[]).slice(0,3)){const d=await plantPhotoData(s.id);if(d)p.imgs.push(d);}}
+  plantDownload('plant-collection.html','text/html',plantPageHtml(ps));
+  plantOpen('<p class="pv-line">The page is ready. It opens in any browser, with your photos inside.</p>');}
+function plantPageHtml(ps){
+  const E=plantEsc;let seed=7;const rnd=()=>{seed=(seed*9301+49297)%233280;return seed/233280;};
+  // A hand-drawn ink frame: the same wobbly outline twice, thin and thick, so the line swells.
+  const frame=()=>{const pts=[];const n=9;const j=a=>(rnd()-.5)*a;
+    for(let i=0;i<=n;i++)pts.push([i/n*100+j(.6),.8+j(.7)]);for(let i=1;i<=n;i++)pts.push([99.2+j(.7),i/n*100+j(.6)]);
+    for(let i=n-1;i>=0;i--)pts.push([i/n*100+j(.6),99.2+j(.7)]);for(let i=n-1;i>0;i--)pts.push([.8+j(.7),i/n*100+j(.6)]);
+    const d='M'+pts.map(p=>p[0].toFixed(2)+' '+p[1].toFixed(2)).join(' L')+'Z';
+    return `<svg class="fr" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" stroke-width="1" vector-effect="non-scaling-stroke"/><path d="${d}" stroke-width="2.5" vector-effect="non-scaling-stroke" opacity=".55" transform="translate(.15 .2)"/></svg>`;};
+  // A watercolour mark: two or three colours flowing wet in wet, a darker frayed rim, ink over it.
+  let wid=0;const wash=(cols,w,h)=>{const i=++wid;const blob=(cx,cy,r,c)=>{let d='';for(let k=0;k<=24;k++){const a=k/24*Math.PI*2,rr=r*(.82+rnd()*.3);d+=(k?'L':'M')+(cx+Math.cos(a)*rr).toFixed(1)+' '+(cy+Math.sin(a)*rr*.75).toFixed(1);}return `<path d="${d}Z" fill="url(#g${i}${c})"/>`;};
+    const grads=cols.map((c,k)=>`<radialGradient id="g${i}${k}"><stop offset="0" stop-color="${c}" stop-opacity=".35"/><stop offset=".78" stop-color="${c}" stop-opacity=".55"/><stop offset="1" stop-color="${c}" stop-opacity=".9"/></radialGradient>`).join('');
+    const lines=Array.from({length:6},(_,k)=>`<path d="M${10+k*4} ${h*.3+k*7} C ${w*.3} ${h*.1+k*9}, ${w*.6} ${h*.6+k*5}, ${w-12} ${h*.35+k*8}" fill="none" stroke="#141414" stroke-width=".7"/>`).join('');
+    const dots=Array.from({length:40},()=>`<circle cx="${(w*.15+rnd()*w*.7).toFixed(1)}" cy="${(h*.2+rnd()*h*.6).toFixed(1)}" r="${(.6+rnd()*.9).toFixed(1)}" fill="#141414"/>`).join('');
+    const drops=Array.from({length:7},()=>`<circle cx="${(rnd()*w).toFixed(1)}" cy="${(h*.85+rnd()*h*.15).toFixed(1)}" r="${(1+rnd()*2.5).toFixed(1)}" fill="${cols[0]}" opacity=".7"/>`).join('');
+    return `<svg class="wash" viewBox="0 0 ${w} ${h}" aria-hidden="true"><defs>${grads}<filter id="f${i}"><feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="4" seed="${i*3}"/><feDisplacementMap in="SourceGraphic" scale="16"/></filter><filter id="n${i}"><feTurbulence baseFrequency=".9" numOctaves="2"/><feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -.6 .55"/><feComposite in2="SourceGraphic" operator="in"/></filter></defs><g filter="url(#f${i})">${cols.map((c,k)=>blob(w*(.35+k*.17),h*(.5+(k%2?-.08:.07)),Math.min(w,h)*.42,k)).join('')}${drops}</g><g opacity=".75">${lines}${dots}</g></svg>`;};
+  const spots=[...new Set(ps.flatMap(p=>(p.photos||[]).map(x=>x.spot).filter(Boolean)))];
+  let n=0;const winBoxes=PLANT_WIN_CARD.map(([g,ws])=>`<div class="box">${frame()}<h3>${E(g)}</h3>${ws.map(w=>{const by=ps.filter(p=>(p.wins||[]).includes(w));n++;
+    return `<div class="win ${by.length?'has':''}"><span class="node">${by.length?n:''}</span><span><b>${E(w)}</b>${by.length?'<br><small>'+by.map(p=>E(p.name)).join(', ')+'</small>':''}</span></div>`;}).join('')}</div>`).join('');
+  const bar=spots.length>1?`<div class="bar"><div class="stick"></div>${spots.map((s,i)=>`<button class="spot" data-s="${E(s)}"><span class="node">${i+1}</span><small>${E(s)}</small></button>`).join('')}</div>`:'';
+  const cards=ps.map(p=>`<article class="box plant" data-spots="${E((p.photos||[]).map(x=>x.spot).join('|'))}">${frame()}<div class="imgs">${p.imgs.map(src=>`<div class="ph">${frame()}<img src="${src}" alt="${E(p.name)}"></div>`).join('')}</div><div class="tag ${E(p.value)}">${E(p.value)}${p.certain===false?' · still open':''}</div>${plantMd(p.profile)}</article>`).join('');
+  const open=ps.filter(p=>p.certain===false);
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Plant collection · ${E(plantPlace())}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@400;600&family=Source+Sans+3:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<style>body{margin:0;background:#fff;color:#141414;font:17px/1.5 'Source Sans 3',system-ui,sans-serif}main{max-width:900px;margin:0 auto;padding:28px 18px 0}
+h1,h2,h3{font-family:Unbounded,system-ui,sans-serif;font-weight:600;margin:.2em 0 .4em}h1{font-size:30px}h2{font-size:22px}h3{font-size:16px}
+header{position:relative;min-height:170px}header .wash{position:absolute;right:-30px;top:-20px;width:300px;height:200px;z-index:0}header h1,header p{position:relative;z-index:1}
+.box{position:relative;padding:16px 18px;margin:16px 0;background:#fff}.box>.fr,.ph>.fr{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}.fr path{fill:none;stroke:#141414}
+.wins{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:4px 16px}.wins .box{margin:6px 0}
+.win{display:flex;gap:10px;align-items:flex-start;margin:7px 0}.node{flex:none;width:28px;height:28px;border-radius:50%;border:1.8px solid #141414;display:grid;place-items:center;font:600 13px Unbounded,sans-serif;background:#fff}
+.win.has .node,.spot .node{background:#FFE014}.spot.on .node{background:#FF2E88;color:#fff}
+.bar{position:relative;display:flex;gap:18px;flex-wrap:wrap;padding:18px 6px;margin:10px 0 20px}.stick{position:absolute;left:0;right:0;top:32px;height:5px;border-radius:3px;background:linear-gradient(90deg,#E9D79A,#D9A441,#C8641B)}
+.spot{position:relative;background:none;border:0;display:flex;flex-direction:column;align-items:center;gap:4px;font:inherit;cursor:pointer;color:#141414}.spot small{background:#fff;padding:0 4px}
+.imgs{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px}.ph{position:relative;padding:6px;flex:1 1 220px;max-width:100%}.ph img{display:block;width:100%;border-radius:14px 9px 16px 11px}
+.tag{display:inline-block;padding:2px 10px;border-radius:8px 11px 9px 12px;font-size:14px}.tag.valuable{background:#2EE06E33}.tag.questionable{background:#FF2E88;color:#fff}.tag.mixed{background:#FFE01455}
+.plant.hide{display:none}a{color:#141414}footer{position:relative;margin-top:40px;min-height:160px;text-align:center}footer .wash{width:100%;height:160px;display:block}footer p{position:relative;margin-top:-70px;padding-bottom:30px}
+</style></head><body><main>
+<header>${wash(['#FFE014','#2EE06E','#2BD4C8'],300,200)}<h1>Plant collection</h1><p>${E(plantPlace())} · ${ps.length} plants · ${new Date().toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})}</p></header>
+<h2>What these plants do here</h2><div class="wins">${winBoxes}</div>
+${bar}${cards}
+${open.length?`<div class="box">${frame()}<h2>Still open</h2>${open.map(p=>`<p><b>${E(p.name)}</b>: ${E(p.settles)}</p>`).join('')}</div>`:''}
+</main><footer>${wash(['#FF8A2E','#FF2E88','#FFE014'],900,160)}<p><a href="https://infinitewin.world">Agnesiv Theme by Agnes Friedrich, Solarpunk NOW</a></p></footer>
+<script>document.querySelectorAll('.spot').forEach(b=>b.onclick=()=>{const on=!b.classList.contains('on');document.querySelectorAll('.spot').forEach(x=>x.classList.remove('on'));if(on)b.classList.add('on');
+document.querySelectorAll('.plant').forEach(p=>p.classList.toggle('hide',on&&!p.dataset.spots.split('|').includes(b.dataset.s)));});<\/script></body></html>`;}
 /* A photo of the fridge or a cupboard. The server names the food it can see and sends the names
  * back; nothing goes into Have until Jay has looked the list over. Several photos in a row pile
  * into the same list. What the server must do for POST /api/photo/pantry (JPEG body, the usual
@@ -3009,6 +3421,22 @@ function boot(){
   whereNow();startWhereWatch();renderPlaces();renderRhythm();
   $('#pl-kind').innerHTML=PLACE_KINDS.map(([k,l])=>'<option value="'+k+'">'+l+'</option>').join('');
   $('#pl-add-here').onclick=async()=>{await addPlace($('#pl-name').value,$('#pl-kind').value,true);$('#pl-name').value='';};
+  $('#pl-map').onclick=()=>openMap(null);
+  $('#cc-copy').onclick=()=>{navigator.clipboard.writeText(CC_URL).then(()=>showToast('Address copied'),()=>ivShareText(CC_URL));};
+  $('#cc-go').onclick=async()=>{const code=$('#cc-code').value.trim();if(!code)return;$('#cc-go').disabled=true;
+    try{const r=await fetch(API+'/api/connect/approve',{method:'POST',headers:obHeaders(),body:JSON.stringify({code})});const d=await r.json();
+      if(!r.ok)throw new Error(d.error||r.status);$('#cc-code').value='';showToast(d.client+' is connected. Go back to the Claude app');setTimeout(ccList,4000);}
+    catch(e){showToast(e.message);}$('#cc-go').disabled=false;};
+  $('#map-me').onclick=async()=>{const f=await fixNow(60000);if(!f){showToast('Could not get your location');return;}MAP.setView([f.lat,f.lng],17);mapPut(f.lat,f.lng);};
+  $('#map-r').oninput=()=>{if(MAP_RING)MAP_RING.setRadius(Math.max(100,Number($('#map-r').value)||150));};
+  $('#map-find').onclick=async()=>{const q=$('#map-q').value.trim();if(!q||!MAP)return;
+    try{const c=MAP.getCenter(),r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent(q)+'&viewbox='+(c.lng-.3)+','+(c.lat+.3)+','+(c.lng+.3)+','+(c.lat-.3));
+      const d=await r.json();if(!d.length){showToast('Nothing found by that name');return;}MAP.setView([+d[0].lat,+d[0].lon],17);mapPut(+d[0].lat,+d[0].lon);
+      if(!$('#map-name').value)$('#map-name').value=String(d[0].display_name||'').split(',')[0];}catch(e){showToast('Search did not work, tap the map instead');}};
+  $('#map-save').onclick=()=>{if(!MAP_AT){showToast('Tap the map where it is first');return;}const name=$('#map-name').value.trim();if(!name){showToast('Give it a name');return;}
+    const r=Math.max(100,Math.min(2000,Number($('#map-r').value)||150)),kind=$('#map-kind').value;
+    if(MAP_EDIT>=0)Object.assign(PLACES[MAP_EDIT],{name,kind,r,...MAP_AT});else PLACES.push({id:'pl'+Date.now().toString(36),name,kind,r,...MAP_AT});
+    savePlaces();HERE=null;whereNow();showToast('Saved '+name);openSheet('#sheet-settings');renderPlaces();};
   $('#pl-add').onclick=async()=>{await addPlace($('#pl-name').value,$('#pl-kind').value,false);$('#pl-name').value='';};
   $('#rh-add').onclick=()=>{addRoutine($('#rh-text').value,+$('#rh-every').value);$('#rh-text').value='';};
   $('#ap-job').innerHTML=JOBS.map(([k,l])=>'<option value="'+k+'">'+l+'</option>').join('');
