@@ -1247,6 +1247,9 @@ function dragRow(row,n,group){row.dataset.drag=group;row.dataset.id=n.id;
       const rs=mates(),i=rs.indexOf(row);
       // Looked up again by id, in case a sync swapped the list while the row was held.
       if(i!==from){const find=r=>r&&notes.find(x=>String(x.id)===r.dataset.id),a=find(rs[i-1]),b=find(rs[i+1]),m=find(row);
+        // To-dos said in one go share a rank; spread the ones below a hair apart so there is room between.
+        if(m&&a&&b&&rankOf(a)===rankOf(b)){const r=rankOf(a);let k=1;
+          for(const x of rs.slice(i+1).map(find)){if(!x||rankOf(x)!==r)break;x.rank=r-k++*0.01;x.updated=Date.now();}}
         if(m){m.rank=a&&b?(rankOf(a)+rankOf(b))/2:a?rankOf(a)-1:b?rankOf(b)+1:rankOf(m);m.updated=Date.now();save();}}
       renderNotes();};};
 }
