@@ -88,6 +88,8 @@
   .orb.busy{background:radial-gradient(circle at 38% 32%, #d98a3f 0%, #C84B31 55%, #a23a25 100%)}
   .orb-dot{width:13px;height:13px;border-radius:50%;background:var(--spark);box-shadow:0 0 18px rgba(230,255,0,.8)}
   .listening .orb .orb-dot{animation:beat 1s ease-in-out infinite}
+  .orb-ic{width:46px;height:46px;color:var(--spark);filter:drop-shadow(0 0 10px rgba(230,255,0,.6))}
+  .listening .orb .orb-ic{animation:beat 1s ease-in-out infinite}
   @keyframes beat{0%,100%{transform:scale(1);opacity:.85}50%{transform:scale(1.55);opacity:1}}
   .levels{display:flex;gap:5px;align-items:flex-end;height:26px}
   .levels i{width:4px;background:var(--spark);border-radius:2px;height:6px;transition:height .08s}
@@ -366,7 +368,7 @@
       <div class="ring r1"></div>
       <div class="ring r2"></div>
       <span class="bloom b1" aria-hidden="true"></span><span class="bloom b2" aria-hidden="true"></span><span class="bloom b3" aria-hidden="true"></span>
-      <button class="orb" id="orb"><span class="orb-dot"></span></button>
+      <button class="orb" id="orb" aria-label="Record a task"><svg class="orb-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
     </div>
     <div class="levels" id="levels"></div>
     <div class="heard" id="heard"></div>
@@ -591,7 +593,7 @@
   <div class="lk-head"><span>To do</span><span id="lk-count"></span></div>
   <div class="lk-list" id="lk-list"></div>
   <div class="lk-foot">
-    <div class="lk-status" id="lk-status" aria-live="polite">hold to speak and let go, tap to start and stop, double tap for the camera</div>
+    <div class="lk-status" id="lk-status" aria-live="polite">hold to speak and let go, tap to start and stop, hold the phone upright for the camera</div>
     <div class="lk-row">
       <button class="lk-orb" id="lk-orb" aria-label="Record a task"><span class="bloom b1" aria-hidden="true"></span><span class="bloom b2" aria-hidden="true"></span><span class="bloom b3" aria-hidden="true"></span><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
     </div>
@@ -799,7 +801,7 @@ function listen(){
       mainLive||(statusEl.textContent='a conversation: writing it up...');ivUploadWeb(blob,began).then(ok=>{mainLive||(statusEl.textContent=ok?'tap to speak':'could not send it, tap to try again');});}
   });
 }
-setTimeout(()=>tapOrDouble(orb,()=>{ if(mainLive){try{mainRec.stop()}catch{}} else listen(); },()=>takePhoto(),()=>mainLive),0);
+setTimeout(()=>tapOrTilt(orb,()=>{ if(mainLive){try{mainRec.stop()}catch{}} else listen(); },()=>mainLive),0);
 
 async function ask(messages){
   const res=await fetch(CHAT_ENDPOINT,{
@@ -2447,10 +2449,10 @@ async function nativeShort(name){const id=ivId(name);IVS[id]={status:'task'};LS.
   NATIVE.deleteInterview(name);delete IVS[id];LS.set('ob-ivs',IVS);lockText(t);}
 
 // One button: tap to speak, tap to stop. Short is tasks, long is a conversation written up.
-tapOrDouble($('#lk-orb'),()=>{
+tapOrTilt($('#lk-orb'),()=>{
   if(NATIVE&&NATIVE.readInterview&&!lkLive){intOn?NATIVE.stopInterview():NATIVE.startInterview();return;}
   lockRecord();
-},()=>takePhoto(),()=>lkLive||intOn);
+},()=>lkLive||intOn);
 
 /* Interviews (stage 7). Nothing leaves the phone until Jay taps Share or Process. A processed
    interview's note lives on the server until the laptop helper files it into the vault; Ask
@@ -2965,8 +2967,8 @@ function holdFor(el,fn){let tm=0;
   ['pointerup','pointerleave','pointercancel'].forEach(e=>el.addEventListener(e,()=>clearTimeout(tm)));
   el.oncontextmenu=e=>e.preventDefault();}
 // Hold the button, speak, let go: it goes. A quick tap still starts a recording that the next tap
-// stops (and on the lock screen in the phone app, a tap starts a long recording). A double tap is
-// the camera.
+// stops (and on the lock screen in the phone app, a tap starts a long recording). Holding works
+// whichever way the phone is tilted.
 function holdToTalk(el,start,stop,live){let tm=0,talking=false;
   el.addEventListener('pointerdown',()=>{el.held=false;talking=false;clearTimeout(tm);
     tm=setTimeout(()=>{if(live())return;el.held=true;talking=true;try{navigator.vibrate&&navigator.vibrate(20);}catch{}start();},260);});
@@ -2975,13 +2977,26 @@ function holdToTalk(el,start,stop,live){let tm=0,talking=false;
   el.oncontextmenu=e=>e.preventDefault();}
 holdToTalk(orb,()=>listen(),()=>{if(mainLive&&mainRec)mainRec.stop();},()=>mainLive);
 holdToTalk($('#lk-orb'),()=>lockRecord(),()=>{if(lkLive&&lkRec)lkRec.stop();},()=>lkLive);
-// One button: a double tap is the camera. A single tap waits a moment for a second one, unless a
-// recording is running, when it stops it at once.
-function tapOrDouble(el,single,double,busy){let tm=0;
-  el.addEventListener('click',()=>{if(el.held){el.held=false;return;}
-    if(busy()){clearTimeout(tm);tm=0;single();return;}
-    if(tm){clearTimeout(tm);tm=0;try{navigator.vibrate&&navigator.vibrate([15,40,15]);}catch{}double();return;}
-    tm=setTimeout(()=>{tm=0;single();},280);});}
+// Tilt picks what a tap does: lying flat or turned sideways it is the mic, held upright it is the
+// camera. The icon follows, with a small buzz. On iPhone, Safari asks once, on the first tap; until
+// then the button stays the mic. Upright switches on past 60 degrees and back under 40, so it
+// does not flicker in between.
+const ICON_MIC='<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>';
+const ICON_CAM='<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/>';
+let upright=false,tiltAsked=false;
+function showTilt(){[orb,$('#lk-orb')].forEach(el=>{const s=el.querySelector('svg');if(s)s.innerHTML=upright?ICON_CAM:ICON_MIC;
+    el.setAttribute('aria-label',upright?'Take a photo':'Record a task');});
+  if(!mainLive&&/^tap (to speak|for the camera)$/.test(statusEl.textContent))statusEl.textContent=upright?'tap for the camera':'tap to speak';}
+window.addEventListener('deviceorientation',e=>{if(e.beta==null)return;const b=Math.abs(e.beta);
+  const up=upright?(b>40&&b<140):(b>60&&b<120);if(up===upright)return;
+  upright=up;try{navigator.vibrate&&navigator.vibrate(12);}catch{}showTilt();});
+function askTilt(){if(tiltAsked)return;tiltAsked=true;const D=window.DeviceOrientationEvent;
+  if(D&&D.requestPermission)D.requestPermission().catch(()=>{});}
+// One button: a tap speaks, or with the phone upright it opens the camera. A tap while a recording
+// runs stops it, whatever the tilt.
+function tapOrTilt(el,single,busy){
+  el.addEventListener('click',()=>{askTilt();if(el.held){el.held=false;return;}
+    if(!busy()&&upright){takePhoto();return;}single();});}
 // The choice, over everything (the lock screen too): one tap, then the camera.
 function pickPhotoKind(){if(PLANT_MODE()){takePhoto('plant');return;}let box=$('#pk');
   if(!box){box=document.createElement('div');box.id='pk';box.className='vf pick';
@@ -3009,7 +3024,7 @@ async function sendPhoto(blob){camBusy=true;
     camSay(d.text||'Saved');PHOTOS=null;syncNow();ivRefresh();}
   catch(e){camSay('Could not send the photo: '+(e.message||'try again'));}
   camBusy=false;}
-/* Plant Scout: Maja and Mojo look at a plant photo through the lens of permaculture. Double tap,
+/* Plant Scout: Maja and Mojo look at a plant photo through the lens of permaculture. Tap upright,
  * pick "A plant" (or switch on "straight to Plant Scout" and skip the choice), shoot. The server
  * keeps one record per species with every photo and a profile that grows; this sheet shows the
  * talk, the profiles, the collection, a page with the photos and a CSV. */
@@ -3047,7 +3062,7 @@ function plantSheet(){let v=$('#plantv');if(v)return v;
 <div id="pv-body"></div>
 <div class="pv-say"><input id="pv-in" placeholder="Tell Maja and Mojo (or say it with the keyboard mic)"><button id="pv-send">Send</button></div>
 <div class="pv-bar"><button id="pv-cam" class="go">Next plant</button><button id="pv-hear">Hear it</button><button id="pv-prof">Profile</button><button id="pv-col">Collection</button><button id="pv-page">Collection as page</button><button id="pv-csv">Save collection</button></div>
-<label class="pv-mode"><input type="checkbox" id="pv-mode"> Double tap goes straight to Plant Scout</label>
+<label class="pv-mode"><input type="checkbox" id="pv-mode"> The camera goes straight to Plant Scout</label>
 <label class="pv-mode">Place <input type="text" id="pv-place"></label></div>`;
   document.body.appendChild(v);
   $('#pv-x').onclick=()=>{try{speechSynthesis.cancel();}catch{}v.classList.remove('on');};
