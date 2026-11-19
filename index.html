@@ -2977,18 +2977,20 @@ function holdToTalk(el,start,stop,live){let tm=0,talking=false;
   el.oncontextmenu=e=>e.preventDefault();}
 holdToTalk(orb,()=>listen(),()=>{if(mainLive&&mainRec)mainRec.stop();},()=>mainLive);
 holdToTalk($('#lk-orb'),()=>lockRecord(),()=>{if(lkLive&&lkRec)lkRec.stop();},()=>lkLive);
-// Tilt picks what a tap does: lying flat or turned sideways it is the mic, held upright it is the
-// camera. The icon follows, with a small buzz. On iPhone, Safari asks once, on the first tap; until
-// then the button stays the mic. Upright switches on past 60 degrees and back under 40, so it
-// does not flicker in between.
+// Tilt picks what a tap does: lying flat, screen up, it is the mic; held up with the screen facing
+// you, upright or sideways, it is the camera. The icon follows, with a small buzz. On iPhone, Safari
+// asks once, on the first tap; until then the button stays the mic. The camera switches on once the
+// screen is more than 60 degrees from flat and back under 40, so it does not flicker in between.
 const ICON_MIC='<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>';
 const ICON_CAM='<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/>';
 let upright=false,tiltAsked=false;
 function showTilt(){[orb,$('#lk-orb')].forEach(el=>{const s=el.querySelector('svg');if(s)s.innerHTML=upright?ICON_CAM:ICON_MIC;
     el.setAttribute('aria-label',upright?'Take a photo':'Record a task');});
   if(!mainLive&&/^tap (to speak|for the camera)$/.test(statusEl.textContent))statusEl.textContent=upright?'tap for the camera':'tap to speak';}
-window.addEventListener('deviceorientation',e=>{if(e.beta==null)return;const b=Math.abs(e.beta);
-  const up=upright?(b>40&&b<140):(b>60&&b<120);if(up===upright)return;
+window.addEventListener('deviceorientation',e=>{if(e.beta==null)return;
+  // How far the screen is from lying flat, whichever way it is turned (front-back and side to side).
+  const r=Math.PI/180,tilt=Math.acos(Math.min(1,Math.abs(Math.cos(e.beta*r)*Math.cos((e.gamma||0)*r))))/r;
+  const up=upright?tilt>40:tilt>60;if(up===upright)return;
   upright=up;try{navigator.vibrate&&navigator.vibrate(12);}catch{}showTilt();});
 function askTilt(){if(tiltAsked)return;tiltAsked=true;const D=window.DeviceOrientationEvent;
   if(D&&D.requestPermission)D.requestPermission().catch(()=>{});}
