@@ -149,6 +149,9 @@
   .nmeta{font-family:"IBM Plex Mono",monospace;font-size:11px;color:var(--muted);margin-top:3px;display:flex;gap:8px;align-items:center}
   .subcount{background:var(--cream-2);border-radius:0;padding:1px 8px;color:var(--forest-2);font-weight:500}
   .ndone{flex:none;min-width:36px;min-height:36px;background:transparent;border:none;color:var(--muted);font-size:18px;cursor:pointer;align-self:center}
+  /* The grip: hold it and slide to move a to-do up or down. */
+  .ngrip{flex:none;width:28px;min-height:36px;background:transparent;border:none;color:var(--muted);font-size:18px;line-height:1;cursor:grab;align-self:center;touch-action:none;user-select:none;-webkit-user-select:none;padding:0}
+  .dragging{position:relative;z-index:5;opacity:.85;transition:none!important}
   .empty{text-align:center;color:var(--muted);padding:50px 20px;font-size:14.5px;line-height:1.6}
   .contact-item{display:flex;gap:10px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line)}
   .contact-item .cn{flex:1;font-weight:500}
@@ -217,6 +220,7 @@
   .lk-text{flex:1;font-size:18px;line-height:1.4}
   .lk-tick{flex:none;width:48px;height:48px;border:1px solid rgba(255,255,255,.3);background:transparent;color:#FFFFFF;display:grid;place-items:center;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
   .lk-tick:active{background:var(--spark);color:#1A1A1A;border-color:var(--spark)}
+  .lk-item .ngrip{color:rgba(255,255,255,.6);min-height:48px}
   .lk-empty{padding:28px 0;color:#B8B8B8;font-size:16px;line-height:1.5}
   .msg-bar{display:flex;align-items:center;gap:10px;width:100%;margin:10px 0 0;padding:10px 12px;background:var(--paper,#fff);color:var(--ink,#1A1A1A);border:2px solid var(--ink,#1A1A1A);border-radius:0;font:600 13px "Inter",sans-serif;text-align:left;cursor:pointer}
   .msg-bar[hidden]{display:none}
@@ -641,7 +645,7 @@ function save(){ LS.set('ob-notes',notes); queueSync(); syncAlarms(); try{syncPl
 
 /* Sync (stage 1): the server keeps the master copy so phone and browser agree. Per task, the
  * latest change wins. Coordinates never go up: they live in WHERE, on this device only. */
-const SYNC_FIELDS=['text','cat','done','ts','updated','subs','due','place','deleted','store','doneAt','every','everyBy','hist','aisle','noAlarm','alarmSeen','remind','snooze','project','from','routine','note','url','ask','hold','photo','by','win'];
+const SYNC_FIELDS=['text','cat','done','ts','updated','subs','due','place','deleted','store','doneAt','every','everyBy','hist','aisle','noAlarm','alarmSeen','remind','snooze','project','from','routine','note','url','ask','hold','photo','by','win','rank'];
 function syncShape(n){const o={id:String(n.id)};SYNC_FIELDS.forEach(k=>{if(n[k]!==undefined)o[k]=n[k];});return o;}
 function syncSig(n){return JSON.stringify(syncShape({...n,updated:0}));}
 let synced=LS.get('ob-synced',{}); // id -> what the server last agreed on
@@ -1141,10 +1145,11 @@ function gcal(o){
 
 let filter='all', haveView='buy'; // Buy shows the shopping list or, toggled, what is in the house
 function renderNotes(){
+  if(DRAG)return; // a to-do is being moved: redraw once it is let go
   renderLock();renderProjBoard();renderWins();
   const list=$('#notes-list');
   // The pantry is not a to-do: Have items show under their own chip only.
-  let items=notes.filter(n=>!n.done && !n.deleted && onList(n) && (filter==='all'?n.cat!=='have':n.cat===filter));
+  let items=notes.filter(n=>!n.done && !n.deleted && onList(n) && (filter==='all'?n.cat!=='have':n.cat===filter)).sort(byRank);
   // Tasks for a place the phone is not at wait out of sight; a line at the foot says how many.
   const away=items.filter(n=>!atHere(n)).length;items=items.filter(atHere);
   const awayNote=()=>{if(!away)return;const p=document.createElement('p');p.className='note';
@@ -1195,7 +1200,7 @@ function renderNotes(){
     const hd=document.createElement('button');hd.className='pj-h';
     hd.innerHTML=`<span>${escapeHtml(p.name)}</span><small>${escapeHtml(p.status)}${mine.length?' . '+mine.length+' to do':''}</small>`;
     hd.onclick=()=>openProject(p);list.appendChild(hd);
-    for(const n of mine)list.appendChild(noteRow(n));}
+    for(const n of mine)list.appendChild(noteRow(n,'p'+p.id));}
   items=items.filter(n=>!inTop.has(n.id)&&!(document.documentElement.classList.contains('backend')&&inPr(n)));
   if(top.length&&items.length){const hd=document.createElement('div');hd.className='iv-h';hd.style.marginTop='18px';hd.textContent='Everything else';list.appendChild(hd);}
   if(!items.length&&!top.length){list.innerHTML=`<div class="empty">Nothing here yet.<br>Speak something you noticed and it lands here.</div>`;awayNote();return;}
@@ -1204,21 +1209,46 @@ function renderNotes(){
   if(buyView)items=items.slice().sort((a,b)=>(shopOf(a).shop||'~').localeCompare(shopOf(b).shop||'~')||aisleOf(a).localeCompare(aisleOf(b)));
   for(const n of items){
     if(buyView){const s=shopOf(n).shop||'Shop not set yet';if(s!==lastShop){lastShop=s;const hd=document.createElement('div');hd.className='iv-h';hd.textContent=s;list.appendChild(hd);}}
-    list.appendChild(noteRow(n));
+    list.appendChild(noteRow(n,buyView?'':'main'));
   }
   awayNote();
 }
-function noteRow(n){
+function noteRow(n,drag){
     const sh=n.cat==='buy'?shopOf(n):null;
     const open=(n.subs||[]).filter(s=>!s.done).length, total=(n.subs||[]).length;
     const row=document.createElement('div');row.className='note-item';
     row.innerHTML=`<span class="ndot" style="background:${CAT[n.cat].c}"></span>
       <div class="ntext">${escapeHtml(n.text)}<div class="nmeta">${whenOf(n)?`<b>${whenOf(n)}</b> . `:''}${n.every?(n.every===1?'daily':n.every===7?'weekly':n.every===30?'monthly':'every '+n.every+' days')+' . ':''}${n.place?'at '+escapeHtml(n.place)+' . ':''}${sh?escapeHtml(aisleOf(n))+(sh.shop&&filter!=='buy'?' . '+(sh.guess?'usually ':'at ')+escapeHtml(sh.shop):''):n.cat==='have'?escapeHtml(aisleOf(n)):CAT[n.cat].label} . ${n.cat==='have'?haveAge(n.ts):age(n.ts)}${total?`<span class="subcount">${open}/${total}</span>`:''}</div></div>
       <button class="ndone" title="${n.cat==='have'?'run out':'done'}">&#10003;</button>`;
+    if(drag)dragRow(row,n,drag);
     row.querySelector('.ntext').onclick=()=>openNote(n.id);
     row.querySelector('.ndot').onclick=()=>openNote(n.id);
     row.querySelector('.ndone').onclick=(e)=>{e.stopPropagation();if(n.cat==='have'){usedUp(n);return;}tick(n);noteWhere(n.id,'done',fixNow());save();renderNotes();};
     return row;
+}
+/* Jay's own order: newest first until he moves one. Moving a to-do only changes its own rank,
+ * set between the two it lands between, so the order syncs like any other edit. */
+let DRAG=null;
+const rankOf=n=>n.rank!=null?n.rank:(n.ts||0);
+const byRank=(a,b)=>rankOf(b)-rankOf(a)||(b.ts||0)-(a.ts||0);
+// Adds the grip to a row. Hold it and slide; the row moves among the rows of the same group.
+function dragRow(row,n,group){row.dataset.drag=group;row.dataset.id=n.id;
+  const g=document.createElement('button');g.className='ngrip';g.setAttribute('aria-label','Hold and slide to move');g.innerHTML='&#8801;';row.appendChild(g);
+  const mates=()=>[...row.parentNode.children].filter(r=>r.dataset.drag===group);
+  g.onclick=e=>e.stopPropagation();
+  g.onpointerdown=e=>{e.preventDefault();e.stopPropagation();try{g.setPointerCapture(e.pointerId);}catch{}
+    DRAG=row;row.classList.add('dragging');const from=mates().indexOf(row);
+    g.onpointermove=ev=>{if(DRAG!==row)return;
+      for(const r of mates()){if(r===row)continue;const b=r.getBoundingClientRect(),mid=b.top+b.height/2;
+        const below=row.compareDocumentPosition(r)&Node.DOCUMENT_POSITION_FOLLOWING;
+        if(below&&ev.clientY>mid){r.after(row);break;}
+        if(!below&&ev.clientY<mid){r.before(row);break;}}};
+    g.onpointerup=g.onpointercancel=()=>{if(DRAG!==row)return;DRAG=null;g.onpointermove=null;row.classList.remove('dragging');
+      const rs=mates(),i=rs.indexOf(row);
+      // Looked up again by id, in case a sync swapped the list while the row was held.
+      if(i!==from){const find=r=>r&&notes.find(x=>String(x.id)===r.dataset.id),a=find(rs[i-1]),b=find(rs[i+1]),m=find(row);
+        if(m){m.rank=a&&b?(rankOf(a)+rankOf(b))/2:a?rankOf(a)-1:b?rankOf(b)+1:rankOf(m);m.updated=Date.now();save();}}
+      renderNotes();};};
 }
 /* Shopping in Dahab: each thing to buy has a kind (its aisle) and a shop. Set a shop once and
  * the app remembers it for that item, and guesses it for other things of the same kind. */
@@ -2230,8 +2260,9 @@ function lockClock(){const d=new Date();
   $('#lk-time').textContent=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
   $('#lk-date').textContent=d.toLocaleDateString([],{weekday:'long',day:'numeric',month:'long'});}
 function renderLock(){
-  if(!lock.classList.contains('on'))return;
-  const items=notes.filter(n=>!n.done&&!n.deleted&&n.cat!=='have'&&onList(n)&&atHere(n));
+  if(!lock.classList.contains('on')||DRAG)return;
+  // In Jay's own order, so each section below follows it too.
+  const items=notes.filter(n=>!n.done&&!n.deleted&&n.cat!=='have'&&onList(n)&&atHere(n)).sort(byRank);
   {const n=items.filter(x=>!x.hold).length;$('#lk-count').textContent=n?n+' open':'';}
   const lkPrs=lockProjects(),lkNeeds=!window.OB_BUILDS?[]:ASKS.filter(a=>a.kind==='app'&&['plan','preview'].includes(askStage(a)));
   if(!items.length&&!lkPrs.length){lkList.innerHTML='<div class="lk-empty">Nothing open. Tap the button and say what needs doing.</div>';return;}
@@ -2292,6 +2323,8 @@ function renderLock(){
       // Tap the words to open the task and edit it; the tick is the only other thing on the row.
       row.querySelector('.lk-text').onclick=()=>openNote(n.id);
       row.querySelector('.lk-tick').onclick=()=>{tick(n);noteWhere(n.id,'done',fixNow());save();row.classList.add('gone');setTimeout(renderNotes,220);};
+      // Today keeps time order and Buy keeps shop order; every other section can be moved by hand.
+      if(key!=='today'&&key!=='buy')dragRow(row,n,'lk'+key);
       lkList.appendChild(row);
     }
   }
