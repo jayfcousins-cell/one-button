@@ -543,10 +543,12 @@ if(!window.__handWired){window.__handWired=true;document.addEventListener('click
   actCall('handoff',{slug:SLUG,text:b.dataset.hand,conv:b.dataset.conv||''}).then(r=>{b.textContent=r.sent?'Claude is on it':'Sent to Jay to say yes';}).catch(err=>{b.disabled=false;b.textContent='Give to Claude';say(err.message);});});}
 document.querySelectorAll('[data-release]').forEach(b=>b.onclick=()=>{b.disabled=true;actCall('release',{slug:SLUG,id:b.dataset.release}).then(()=>{say('Shared with the space.');if(REFRESH)REFRESH().then(x=>show(x)).catch(()=>{});}).catch(e=>{b.disabled=false;say(e.message);});});
 
+// Claude's follow-ups from a conversation arrive held: Jay checks who was in it, then shares.
+const heldBtn=x=>ACT&&ACT.key&&x.held?`<div class="row"><button data-release="${esc(x.id)}">Share with ${esc((D.people||[]).filter(p=>p.id!=='jay').map(p=>p.name).join(' and ')||'the space')}</button></div>`:'';
 const groups=[['both','Together'],[D.viewer,'You said you would'],['jay','Jay is doing']];
 $('#tasks').innerHTML=groups.map(([who,label])=>{const ts=D.tasks.filter(t=>t.who===who&&!t.project); if(!ts.length)return '';
   return `<div class="who"><span class="tag">${label}</span>${ts.map(t=>`<label class="task"><input type="checkbox" ${t.done?'checked':''} ${who==='jay'?'disabled':''}>
-    <span>${t.done?'<s>':''}${esc(t.text)}${t.done?'</s>':''}<span class="tag">${t.due?esc(t.due):''}${fromTag(t.from)}${byTag(t)}</span>${provLine(t)}${handBtn(t)}</span></label>`).join('')}</div>`;}).join('');
+    <span>${t.done?'<s>':''}${esc(t.text)}${t.done?'</s>':''}<span class="tag">${t.due?esc(t.due):''}${fromTag(t.from)}${byTag(t)}${t.held?' . held, only you see this':''}</span>${provLine(t)}${handBtn(t)}${heldBtn(t)}</span></label>`).join('')}</div>`;}).join('');
 
 $('#convs').innerHTML=D.convs.map(c=>`<div class="box conv" id="conv-${esc(c.id)}">
   <span class="tag">${ACT?`<input type="checkbox" data-hl="${esc(c.id)}" style="width:18px;height:18px;vertical-align:middle;margin-right:8px" aria-label="Use in a highlight">`:''}${esc(c.date)}${c.mins?' . '+c.mins+' min':''}${byTag(c)}</span><h3>${esc(c.title)}</h3>${vibeOf(c.id).map(m=>`<div class="vibe"><button class="link" data-prov="${esc(c.id)}" data-at="${m.at}">${m.ahead?'Vision of the future':'Peak moment'}${m.at?' at '+spClock(m.at):''}</button> <span class="tag" style="text-transform:none;letter-spacing:0">${esc(m.by)}</span><div style="font-style:italic">"${esc(m.quote)}"</div></div>`).join('')}<div>${esc(c.summary)}</div>
@@ -832,9 +834,10 @@ if(sels.length&&ACT&&ACT.key){post('list',{},headers()).then(l=>{const opts=(l.s
       .catch(e=>{am.disabled=false;$('#marianne-say').textContent=e.message;});};
   wireProv();}
 $('#distilled').innerHTML=
-  D.docs.filter(d=>!KINDS.includes(d.kind)).map(d=>`<details class="box"><summary>${esc(d.title)}</summary><span class="tag">${esc(d.kind||'Drafted')} ${esc(d.when||'')}${fromTag(d.from)}${byTag(d)}</span>${d.note?`<p class="next">${esc(d.note)}</p>`:''}<div class="tr">${esc(d.body)}</div>${provLine(d)}</details>`).join('')+
+  D.docs.filter(d=>!KINDS.includes(d.kind)).map(d=>`<details class="box"><summary>${esc(d.title)}</summary><span class="tag">${esc(d.kind||'Drafted')} ${esc(d.when||'')}${fromTag(d.from)}${byTag(d)}${d.held?' . held, only you see this':''}</span>${d.kind==='Draft'?'<p class="next">Draft: nothing is sent unless Jay sends it.</p>':''}${d.note?`<p class="next">${esc(d.note)}</p>`:''}<div class="tr">${esc(d.body)}</div>${provLine(d)}${heldBtn(d)}</details>`).join('')+
   `<details class="box" open><summary>Key points</summary><ul class="pts">${D.convs.flatMap(c=>c.points).map(p=>`<li>${esc(p)}</li>`).join('')}</ul></details>`+
   `<details class="box"><summary>Words worth keeping</summary>${D.convs.flatMap(c=>c.quotes.map(q=>`<div class="quote">${esc(q)}<br><span class="tag">${esc(c.title)}</span></div>`)).join('')}</details>`;
+document.querySelectorAll('#tasks [data-release],#distilled [data-release]').forEach(b=>b.onclick=e=>{e.preventDefault();b.disabled=true;actCall('release',{slug:SLUG,id:b.dataset.release}).then(()=>{say('Shared with the space.');if(REFRESH)REFRESH().then(x=>show(x)).catch(()=>{});}).catch(err=>{b.disabled=false;say(err.message);});});
 
 $('#mail').innerHTML=`<div class="tag">${esc(D.update.date)} . from One Button, on behalf of Jay</div>
   <b>What grew from your conversations with Jay today</b><ul class="pts">${D.update.lines.map(l=>`<li>${esc(l)}</li>`).join('')}</ul>

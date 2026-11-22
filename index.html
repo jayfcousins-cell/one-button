@@ -3614,11 +3614,12 @@ setInterval(()=>{if(!document.hidden&&ASKS.some(a=>askActive(a)&&askStage(a)!=='
 const triageQueue=()=>{const later=LS.get('ob-proj-later',[]);const q=PROJ.proposed.filter(p=>p.source!=='claude');
   return [...q.filter(p=>!later.includes(p.name)),...q.filter(p=>later.includes(p.name))];};
 /* Triage (22 Nov 2026): one row on the front page and the lock screen. Tapping it goes through what
- * needs a decision one thing at a time: hand-offs people in a space asked Claude for, booking
+ * needs a decision one thing at a time: hand-offs people in a space asked Claude for, Claude's
+ * held follow-ups from a conversation (answers, drafts, tasks for others) waiting to be shared, booking
  * requests, Claude waiting on a plan or a preview, offers, pages not yet shared, then tasks that
  * came out of a conversation, a photo or a Claude answer and have no place yet. Each answer
  * says what happened and moves on to the next. */
-const TRI_LATER=new Set();let HANDOFFS=[],TRI_BACK=false,TRI_ONE='';
+const TRI_LATER=new Set();let HANDOFFS=[],FOLLOWS=[],TRI_BACK=false,TRI_ONE='';
 // A task tied to a Claude request that has finished (answered, gone live, declined) is not for sorting.
 function triDone(n){if(!n.ask)return false;const a=ASKS.find(x=>x.id===n.ask);if(!a)return true;
   return a.kind==='app'?!['plan','preview','waiting','picked','planning','building','checking','publishing'].includes(askStage(a)):a.status==='done';}
@@ -3627,6 +3628,7 @@ function triTasks(){const old=Date.now()-3*864e5;
   return notes.filter(n=>!n.done&&!n.deleted&&n.cat!=='have'&&onList(n)&&n.by!=='book'&&!triDone(n)&&(n.hold||(!n.triaged&&!n.every&&(triConv(n)||n.ask||n.photo)&&(n.ts||0)>old))).sort(byRank);}
 function triQueue(){const back=document.documentElement.classList.contains('backend');
   const q=[...HANDOFFS.map(h=>({k:'hand',id:'h'+h.id,h})),
+    ...FOLLOWS.map(f=>({k:'follow',id:'f'+f.id,f})),
     ...notes.filter(n=>!n.done&&!n.deleted&&n.by==='book'&&/^https:\/\//.test(n.url||'')).map(n=>({k:'book',id:'b'+n.id,n})),
     ...(window.OB_BUILDS?ASKS.filter(a=>a.kind==='app'&&['plan','preview'].includes(askStage(a))):[]).map(a=>({k:'ask',id:'a'+a.id,a})),
     ...offersForMe().map((o,i)=>({k:'offer',id:'o'+(o.id||i),o})),
@@ -3645,11 +3647,16 @@ function triRow(){const n=triQueue().length;if(!n)return null;const box=document
 function openTriage(){TRI_ONE='';openSheet('#sheet-tri');renderTri();}
 async function loadHandoffs(){if(!obKey())return;
   try{const r=await fetch(API+'/api/interview/handoffs',{method:'POST',headers:obHeaders(),body:'{}'});if(!r.ok)return;
-    const h=(await r.json()).handoffs||[];if(h.map(x=>x.id).join()!==HANDOFFS.map(x=>x.id).join()){HANDOFFS=h;renderNotes();}}catch(e){}}
+    const h=(await r.json()).handoffs||[];if(h.map(x=>x.id).join()!==HANDOFFS.map(x=>x.id).join()){HANDOFFS=h;renderNotes();}}catch(e){}
+  // After a conversation Claude answers, drafts and writes tasks for the others; they wait held
+  // (only Jay sees them) until he checks who was really in it, since names are sometimes misheard.
+  try{const r=await fetch(API+'/api/interview/followups',{method:'POST',headers:obHeaders(),body:'{}'});if(!r.ok)return;
+    const f=(await r.json()).followups||[];if(f.map(x=>x.id).join()!==FOLLOWS.map(x=>x.id).join()){FOLLOWS=f;renderNotes();}}catch(e){}}
+const folWho=f=>(f.people||[]).join(' and ')||'the people in it';
 // The list: each thing by its title, Done right there; tap a task for its own screen (Done brings
 // you back here), anything else for its card with its own buttons.
-const triTitle=x=>x.k==='task'||x.k==='book'?x.n.text:x.k==='hand'?x.h.by+' asks Claude: '+x.h.text:x.k==='share'?'Share '+(x.l.title||x.p.name):x.k==='ask'?'Claude: '+askWords(x.a):'An offer';
-const triMeta=x=>x.k==='task'?triSource(x.n):x.k==='hand'?'Wants Claude, needs your yes':x.k==='book'?'Booking request':x.k==='share'?'Page not shared yet':x.k==='ask'?(STAGE_LABEL[askStage(x.a)]||'Claude'):'Offer';
+const triTitle=x=>x.k==='task'||x.k==='book'?x.n.text:x.k==='hand'?x.h.by+' asks Claude: '+x.h.text:x.k==='follow'?"Share Claude's follow-ups with "+folWho(x.f):x.k==='share'?'Share '+(x.l.title||x.p.name):x.k==='ask'?'Claude: '+askWords(x.a):'An offer';
+const triMeta=x=>x.k==='task'?triSource(x.n):x.k==='hand'?'Wants Claude, needs your yes':x.k==='follow'?'Held, only you see them':x.k==='book'?'Booking request':x.k==='share'?'Page not shared yet':x.k==='ask'?(STAGE_LABEL[askStage(x.a)]||'Claude'):'Offer';
 function triList(box,q,said){
   if(!q.length){box.innerHTML=`<p class="tri-text" aria-live="polite">${said?escapeHtml(said)+'. ':''}All sorted.</p><button class="save" id="tri-close">Close</button>`;
     $('#tri-close').onclick=()=>{closeSheets();renderNotes();};return;}
@@ -3670,6 +3677,11 @@ function renderTri(said){const box=$('#tri-body');if(!box)return;const q=triQueu
       +`<button class="tbtn" data-t="later">Later</button><button class="tbtn" data-t="drop">Drop</button>`;}
   else if(x.k==='hand'){body=`<div class="nmeta">${escapeHtml(x.h.by)}, in your space with ${escapeHtml(x.h.space)}, asks Claude to</div><div class="tri-text">${escapeHtml(x.h.text)}</div>`;
     acts=`<button class="save" data-t="yes">Yes, give it to Claude</button><button class="tbtn" data-t="no">No</button><button class="tbtn" data-t="later">Later</button>`;}
+  else if(x.k==='follow'){const f=x.f;
+    body=`<div class="nmeta">Conversation . ${escapeHtml(f.title||'A conversation')}</div><div class="tri-text">Claude followed it up. Check who was really in it, then share.</div>`
+      +(f.items||[]).map(i=>`<p class="note">${i.kind==='draft'?'<b>Draft, not sent:</b> ':i.kind==='answer'?'Answer: ':'Task'+(i.who?' for '+escapeHtml(i.who):'')+': '}${escapeHtml(i.text)}</p>`).join('')
+      +`<div class="nmeta">One Button heard</div>`+(f.people||[]).map((p,i)=>`<label class="iv-act"><input type="checkbox" data-fp="${i}" checked><span>${escapeHtml(p)}</span></label>`).join('');
+    acts=`<button class="save" data-t="fshare">Share with the ticked</button><button class="tbtn" data-t="fkeep">Keep them just mine</button><button class="tbtn" data-t="later">Later</button>`;}
   else if(x.k==='book'){body=`<div class="nmeta">A booking request</div><div class="tri-text">${escapeHtml(x.n.text)}</div>`;
     acts=`<a class="save" href="${escapeHtml(x.n.url)}" target="_blank" rel="noopener" style="text-decoration:none;text-align:center">Answer</a><button class="tbtn" data-t="done">Answered</button><button class="tbtn" data-t="later">Later</button>`;}
   else if(x.k==='share'){body=`<div class="nmeta">A page not shared yet</div><div class="tri-text">Share with ${escapeHtml((x.p.people||[]).join(', '))}: ${escapeHtml(x.l.title||x.p.name)}</div><p><a href="${escapeHtml(x.l.url)}" target="_blank" rel="noopener">Open the page</a></p>`;
@@ -3693,6 +3705,12 @@ function renderTri(said){const box=$('#tri-body');if(!box)return;const q=triQueu
         HANDOFFS=HANDOFFS.filter(h=>h.id!==x.h.id);renderNotes();next(no?'Said no':'Claude is on it');}
       catch{e.target.disabled=false;showToast('Could not reach the server');}};
     on('yes',go(false));on('no',go(true));}
+  if(x.k==='follow'){const go=no=>async e=>{const people=no?[]:[...box.querySelectorAll('[data-fp]')].filter(c=>c.checked).map(c=>x.f.people[+c.dataset.fp]);
+      if(!no&&!people.length){showToast('Tick who was in it first');return;}e.target.disabled=true;
+      try{const r=await fetch(API+'/api/interview/followupok',{method:'POST',headers:obHeaders(),body:JSON.stringify({id:x.f.id,people,no})});if(!r.ok)throw 0;
+        FOLLOWS=FOLLOWS.filter(f=>f.id!==x.f.id);renderNotes();spRefresh();next(no?'Kept just yours':'Shared with '+people.join(' and '));}
+      catch{e.target.disabled=false;showToast('Could not reach the server');}};
+    on('fshare',go(false));on('fkeep',go(true));}
   if(x.k==='book')on('done',()=>{tick(x.n);noteWhere(x.n.id,'done',fixNow());save();renderNotes();next('Answered');});
   if(x.k==='share')on('shared',()=>{x.l.shared=true;projSave(x.p);next('Marked shared');});
   // Claude's plans and previews, and offers, keep their own buttons; once answered they leave the queue.
