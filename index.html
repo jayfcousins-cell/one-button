@@ -73,6 +73,15 @@
   /* The lock-screen button carries the same rings, behind it (the skin turns its shadows off). */
   .lk-orb{position:relative}
   .lk-orb .bloom{inset:-4px;z-index:-1}
+  /* A podcast is on: the button breathes in Agnes's colours and becomes its remote (tap pause,
+     swipe up expand, left and right skip, double tap add your voice). Paused, it rests; recording, it quickens. */
+  .orb.pod-on,.lk-orb.pod-on{touch-action:none;animation:podbreath 2.4s ease-in-out infinite}
+  .orb.pod-on.pod-paused,.lk-orb.pod-on.pod-paused{animation-duration:5s;opacity:.8}
+  .orb.pod-on.pod-rec,.lk-orb.pod-on.pod-rec{animation:podrec .9s ease-in-out infinite}
+  @keyframes podbreath{0%,100%{box-shadow:0 0 0 0 rgba(255,46,136,.45),0 0 0 0 rgba(59,169,224,.3)}50%{box-shadow:0 0 0 14px rgba(255,214,0,.35),0 0 0 28px rgba(59,169,224,0)}}
+  @keyframes podrec{0%,100%{box-shadow:0 0 0 0 rgba(255,46,136,.7)}50%{box-shadow:0 0 0 18px rgba(255,46,136,0)}}
+  .pod-hint{font:500 13px "IBM Plex Mono",monospace;letter-spacing:.3px;text-align:center;margin:8px auto 0;max-width:300px;opacity:.85}
+  @media (prefers-reduced-motion:reduce){.orb.pod-on,.lk-orb.pod-on{animation:none;box-shadow:0 0 0 6px rgba(255,214,0,.5)}}
   .lock.rec .lk-orb .bloom{animation:bloom 2.7s ease-out infinite}
   .lock.rec .lk-orb .bloom.b2{animation-delay:.9s}
   .lock.rec .lk-orb .bloom.b3{animation-delay:1.8s}
@@ -2506,9 +2515,36 @@ $('#set-save').onclick=()=>{let k=$('#set-key').value.trim();const m=k.match(/[?
 // step; closing a sheet any other way gives that step back. A space page in the frame is loaded
 // with replace, so it never adds steps of its own that back would have to walk through first.
 window.obNativeEvent=(k,id,txt)=>{if(k==='toast'){showToast(txt);return;}const send=w=>{for(let n=0;n<w.frames.length;n++){try{w.frames[n].postMessage({obNative:[k,id,txt]},'*');send(w.frames[n]);}catch(e){}}};send(window);};
-function spFrame(url){const f=$('#sp-frame');try{f.contentWindow.location.replace(new URL(url,location.href).href);}catch(e){f.src=url;}}
+/* The One Button as the podcast's remote. The episode plays in the space frame (or the phone's own
+ * player, which the frame drives); the frame says when one is on. While it is: tap pauses or plays,
+ * double tap records your voice into that moment (tap again to send), swipe up expands it (and shows
+ * the answer), swipe right or left skips forward or back. When the episode ends, the button is the
+ * button again. */
+var POD={on:false,playing:false,rec:false,title:''};
+window.addEventListener('message',e=>{const s=e.data&&e.data.obPod;if(!s)return;POD=s;podLook();});
+function podLook(){[$('#orb'),$('#lk-orb')].forEach(el=>{if(!el)return;el.classList.toggle('pod-on',!!POD.on);el.classList.toggle('pod-paused',!!POD.on&&!POD.playing&&!POD.rec);el.classList.toggle('pod-rec',!!POD.on&&!!POD.rec);
+    let h=el.parentNode.querySelector(':scope > .pod-hint');
+    if(POD.on){if(!h){h=document.createElement('div');h.className='pod-hint';el.after(h);}
+      h.textContent=POD.rec?'Recording your voice. Tap to send it.':(POD.playing?'Playing':'Paused')+(POD.title?': '+POD.title:'')+'. Tap pause, swipe up expand, swipe left or right skip, double tap add your voice.';}
+    else if(h)h.remove();});}
+function podCmd(c){const f=$('#sp-frame');try{f.contentWindow.postMessage({obPodCmd:c},'*');}catch(e){}
+  // Expanding has something to read: show the podcast view (it goes over the lock screen and back).
+  if(c==='expand'&&!$('#sheet-space').classList.contains('open'))openSheet('#sheet-space');}
+function podPad(el){if(!el)return;let x0=0,y0=0,down=false,tapT=0;
+  el.addEventListener('pointerdown',e=>{if(!POD.on)return;e.stopImmediatePropagation();e.preventDefault();down=true;x0=e.clientX;y0=e.clientY;try{el.setPointerCapture(e.pointerId);}catch(e2){}},true);
+  el.addEventListener('pointerup',e=>{if(!POD.on||!down)return;e.stopImmediatePropagation();e.preventDefault();down=false;
+    const dx=e.clientX-x0,dy=e.clientY-y0;try{navigator.vibrate&&navigator.vibrate(12);}catch(e2){}
+    if(dy<-40&&Math.abs(dy)>Math.abs(dx)){podCmd('expand');return;}
+    if(Math.abs(dx)>40){podCmd(dx>0?'next':'prev');return;}
+    if(POD.rec){podCmd('voice');return;}
+    if(tapT){clearTimeout(tapT);tapT=0;podCmd('voice');return;}
+    tapT=setTimeout(()=>{tapT=0;podCmd('toggle');},280);},true);
+  el.addEventListener('pointercancel',e=>{if(POD.on){e.stopImmediatePropagation();down=false;}},true);
+  ['click','contextmenu'].forEach(t=>el.addEventListener(t,e=>{if(POD.on){e.stopImmediatePropagation();e.preventDefault();}},true));}
+setTimeout(()=>{podPad($('#orb'));podPad($('#lk-orb'));},0);
+function spFrame(url){const f=$('#sp-frame');if(POD.on){POD={on:false,playing:false,rec:false,title:''};podLook();}try{f.contentWindow.location.replace(new URL(url,location.href).href);}catch(e){f.src=url;}}
 const sheetOpen=()=>!!document.querySelector('.sheet.open');
-window.addEventListener('popstate',()=>{if(sheetOpen()){SP_FROM='';spFrame('about:blank');closeSheets(true);quietReload();}});
+window.addEventListener('popstate',()=>{if(sheetOpen()){SP_FROM='';if(!POD.on)spFrame('about:blank');closeSheets(true);quietReload();}});
 let SP_FROM='';
 function openSheet(sel){ closeSheets(true);
   if(lock.classList.contains('on')||Date.now()-LOCK_LEFT<1500){SHEET_FROM_LOCK=true;if(lock.classList.contains('on'))hideLock();}
@@ -2527,7 +2563,8 @@ document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{
   const noteOpen=$('#sheet-note').classList.contains('open');
   const spaceOpen=$('#sheet-space').classList.contains('open');
   const ivBack=($('#sheet-iv').classList.contains('open')&&ivFromList)||(spaceOpen&&SP_FROM==='#sheet-ivs'); ivOpen=null;SP_FROM='';
-  spFrame('about:blank');
+  // A podcast that is on keeps playing behind the lock screen; the button is its remote.
+  if(!POD.on)spFrame('about:blank');
   closeSheets(); if(noteOpen) renderNotes();
   if(noteOpen&&TRI_BACK){TRI_BACK=false;openTriage();}
   if(ivBack) openSheet('#sheet-ivs');
