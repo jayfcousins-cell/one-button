@@ -154,6 +154,11 @@ async function transcribe(body) {
   return transcribeBuffer(Buffer.from(String(body.audio), "base64"), String(body.mimeType || "audio/webm"));
 }
 
+// Names in Jay's world the speech model mishears. The hint steers it; the fixes catch what slips
+// through (NAOMS comes out as NOMS or NAMS, never a real word, so the swap is safe).
+const HEARD_HINT = "NAOMS, Project Weave, Canopy, Dahab, One Button, Agnes, Denny, Simon, Muhammad Radwan, Holosphere, Metamyth, Lotus Rising, Flash Garden, flow funding, symbioscene.";
+const HEARD_FIX = [[/\b(?:NOMS|NAMS|N\.A\.O\.M\.S\.?)\b/g, "NAOMS"]];
+const heardFix = (t) => HEARD_FIX.reduce((x, [re, to]) => x.replace(re, to), String(t || ""));
 async function transcribeBuffer(buf, type) {
   const ext = type.includes("mp4") ? "m4a" : type.includes("ogg") ? "ogg" : "webm";
   const form = new FormData();
@@ -162,14 +167,15 @@ async function transcribeBuffer(buf, type) {
   // Segments with their start second come back too, so a task or a quote can point at the
   // moment in the recording it rests on (provenance).
   form.append("response_format", "verbose_json");
+  form.append("prompt", HEARD_HINT);
   const r = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
     method: "POST",
     headers: { Authorization: "Bearer " + GROQ_KEY.value() },
     body: form,
   });
   const d = await r.json().catch(() => ({}));
-  const segments = Array.isArray(d.segments) ? d.segments.map((s) => [Math.max(0, Math.round(Number(s.start) || 0)), String(s.text || "").trim()]).filter((s) => s[1]).slice(0, 4000) : [];
-  return { status: r.ok ? 200 : r.status, json: r.ok ? { text: d.text || "", segments } : d };
+  const segments = Array.isArray(d.segments) ? d.segments.map((s) => [Math.max(0, Math.round(Number(s.start) || 0)), heardFix(s.text).trim()]).filter((s) => s[1]).slice(0, 4000) : [];
+  return { status: r.ok ? 200 : r.status, json: r.ok ? { text: heardFix(d.text), segments } : d };
 }
 
 /* Provenance. Every record that came out of a conversation says which one, the second it rests
@@ -499,7 +505,7 @@ const audioFile = (id) => admin.storage().bucket().file(`onebutton/interviews/${
 const ID_RE = /^[\w-]{1,80}$/;
 const GROQ_MAX = 25 * 1024 * 1024;
 
-const IV_SYS = `You turn an interview transcript into a note for Jay, who recorded it. Reply with JSON only, no other text:
+const IV_SYS = `You turn an interview transcript into a note for Jay, who recorded it. The transcript is machine-heard: NOMS, NAMS or Nouns, when it is an organisation or ecosystem, is NAOMS; write NAOMS. Reply with JSON only, no other text:
 {"title": "short descriptive title, at most 8 words",
  "people": ["first names of the people actually in the conversation with Jay: someone who speaks, is spoken to by name, or is clearly present. NEVER someone who is only talked about, used as an example, or quoted. Empty if Jay is alone or you cannot tell who it is; an empty list is far better than a guess"],
  "mentioned": ["first names of other people who are only talked about"],
