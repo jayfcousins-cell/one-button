@@ -578,6 +578,23 @@ async function ivProcess(req) {
 // an Ask Claude, or a change to the app); a long recording is written up as a conversation.
 const CLIP_SYS = `The user speaks to a to-do app from their phone's lock screen. Pull out every task they mention. Return ONLY a raw JSON array, no markdown: [{"text":"short clean task","category":"fix"|"check"|"buy"|"do","due":"ISO 8601 date-time if they gave a time or day, else empty","place":"a place they named (home, the market), else empty","every":"days between repeats if they say it repeats (every day 1, every week 7, every month 30) or it is plainly a routine chore, else 0"}]. One item per separate task. Keep their meaning and any time, place or person they name. If there is no task, return [].`;
 const CLAUDE_RE = /^(?:hey |ok |okay )?(?:claude|cloud|clawed)\b[,.:]?\s*/i;
+// "Set an alarm for half an hour", "remind me in 20 minutes", "in an hour and a half": the time is
+// worked out here, never by the model (it slips on clock sums, 12:25 for 12:52). Only when the words
+// ask for an alarm, a reminder or a timer, or say "in <time>", so "meditate for 20 minutes" stays a task.
+const REL_N={a:1,an:1,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,fifteen:15,twenty:20,'twenty five':25,thirty:30,forty:40,'forty five':45,fifty:50,ninety:90};
+function relMins(s){s=String(s||'').toLowerCase().replace(/-/g,' ');
+  const num='(\\d+(?:\\.\\d+)?|'+Object.keys(REL_N).sort((a,b)=>b.length-a.length).join('|')+')',val=x=>REL_N[x]!=null?REL_N[x]:parseFloat(x);
+  const ask=/\b(alarm|timer|remind|reminder|wake me)\b/.test(s),lead=ask?'':'\\bin\\s+';let m;
+  if((m=s.match(new RegExp(lead+'(?:an?\\s+|one\\s+)?hour and a half\\b'))))return 90;
+  if((m=s.match(new RegExp(lead+num+'\\s+and a half hours?\\b'))))return val(m[1])*60+30;
+  if((m=s.match(new RegExp(lead+'(?:a\\s+)?half(?: an)? hour\\b'))))return 30;
+  if((m=s.match(new RegExp(lead+'(?:a\\s+)?quarter(?: of an)? hour\\b'))))return 15;
+  if((m=s.match(new RegExp(lead+num+'\\s+(?:hours?|hrs?)(?:\\s+and\\s+'+num+'\\s+(?:minutes?|mins?))?\\b'))))return val(m[1])*60+(m[2]?val(m[2]):0);
+  if((m=s.match(new RegExp(lead+'an?\\s+hour\\b'))))return 60;
+  if((m=s.match(new RegExp(lead+num+'\\s+(?:minutes?|mins?)\\b'))))return val(m[1]);
+  return 0;}
+// Dahab wall-clock time, as the phone reads a due time with no zone.
+const dahabISO = (t) => new Date(t).toLocaleString("sv-SE", { timeZone: "Africa/Cairo" }).replace(" ", "T").slice(0, 16);
 async function clip(req) {
   const buf = req.rawBody;
   if (!buf || !buf.length) return [400, { error: "no audio", text: "Heard nothing" }];
@@ -601,13 +618,14 @@ async function clip(req) {
   }
   let arr = null;
   try {
-    const out = JSON.parse((await chat({ messages: [{ role: "system", content: CLIP_SYS + " Today is " + new Date().toISOString() + "." }, { role: "user", content: t }] }, 800)).text);
+    const out = JSON.parse((await chat({ messages: [{ role: "system", content: CLIP_SYS + " It is now " + dahabISO(Date.now()) + " local time in Dahab." }, { role: "user", content: t }] }, 800)).text);
     const m = String(out.choices[0].message.content).match(/\[[\s\S]*\]/);
     arr = m ? JSON.parse(m[0]) : null;
   } catch {}
   if (!Array.isArray(arr) || !arr.length) arr = [{ text: t, category: "do" }]; // brain unreachable: keep the words as one task
-  const now = Date.now(), batch = admin.firestore().batch(), made = [];
+  const now = Date.now(), batch = admin.firestore().batch(), made = [], rm = arr.length === 1 ? relMins(t) : 0;
   arr.filter((x) => x && x.text).slice(0, 20).forEach((x, i) => {
+    if (rm) x.due = dahabISO(now + rm * 6e4);
     const task = cleanTask({ id: String(now + i), text: String(x.text), cat: ["fix", "check", "buy", "do"].includes(x.category) ? x.category : "do", done: false, ts: now + i, updated: now + i, subs: [], due: String(x.due || ""), place: x.category === "buy" ? "" : String(x.place || ""), from: "button" });
     const ev = Number(x.every) || 0; if (ev) { task.every = ev; task.everyBy = "guess"; }
     batch.set(listRef().collection("tasks").doc(task.id), task); made.push(task.text);
@@ -2696,6 +2714,8 @@ async function ivReaudio(req) {
   let segments = [];
   if (buf.length <= GROQ_MAX && req.query.retime === "1") { const tr = await transcribeBuffer(buf, mime); if (tr.status === 200) segments = tr.json.segments || []; }
   const ivDoc = listRef().collection("interviews").doc(id), ivData = (await ivDoc.get()).data(), ivTitle = ivData && ivData.title;
+  // The recording's own timings come along, so a space copy filed without them can be clipped again.
+  if (!segments.length && ivData && (ivData.segments || []).length) segments = ivData.segments;
   if (ivData) await ivDoc.update({ audioKept: true, ...(segments.length ? { segments } : {}) });
   let spaces = 0;
   for (const s of (await listRef().collection("spaces").get()).docs) {
@@ -3029,14 +3049,19 @@ async function makeEpisode(o) {
   for (const c of convs) {
     const w = o.wordsOf ? await o.wordsOf(c) : await wordsFor(o.slugOf(c), o.orig(c)), segs = (w.segments || []).filter((x) => x && x[1]);
     segsOf[c.id] = segs;
-    let lines = segs.map(([at, x]) => `[${c.id}@${Math.round(at)}] ${x}`);
+    // Words with no timings can still be summed up, but no moment can be cut from them.
+    if (!segs.length) hasAudio.delete(c.id);
+    let lines = segs.length ? segs.map(([at, x]) => `[${c.id}@${Math.round(at)}] ${x}`) : [String(w.transcript || "").slice(0, 20000)];
     if (words.length && lines.length > 200) { const hit = new Set(); segs.forEach(([, x], i) => { if (words.some((w2) => String(x).toLowerCase().includes(w2))) for (let j = i - 3; j <= i + 6; j++) hit.add(j); }); lines = lines.filter((_, i) => hit.has(i)); }
     const step = Math.max(1, Math.ceil(lines.length / 260));
     blocks.push(`## ${c.id}: ${c.title} (${c.date})${hasAudio.has(c.id) ? " has recording" : " no recording"}\nSummary: ${String(c.summary || "").slice(0, 700)}\n${lines.filter((_, i) => i % step === 0 || !hasAudio.has(c.id)).slice(0, 300).join("\n")}`);
   }
-  const out = await chat({ messages: [{ role: "system", content: PODCAST_SYS(names, o.tpName) }, { role: "user", content: blocks.join("\n\n").slice(0, 100000) }] }, 3500);
+  // Asked twice at most: a reply that is not the JSON asked for is asked again, more firmly.
   let ep = null;
-  try { ep = parseJSON(JSON.parse(out.text).choices[0].message.content); } catch {}
+  for (let n = 0; n < 2 && !(ep && ep.intro); n++) {
+    const out = await chat({ messages: [{ role: "system", content: PODCAST_SYS(names, o.tpName) + (n ? " Your last reply was not that JSON. Reply with the JSON object only." : "") }, { role: "user", content: blocks.join("\n\n").slice(0, 100000) }] }, 3500);
+    try { ep = parseJSON(JSON.parse(out.text).choices[0].message.content); } catch { ep = null; }
+  }
   if (!ep || !ep.intro) return null;
   const priv = o.priv;
   // Clip edges sit on transcript line boundaries and on whole sentences: back to where the thought
@@ -3102,6 +3127,9 @@ const vibeDayOf = (c) => { const m = String(c.iv || c.id || "").match(/(\d{4}-\d
   const t = Date.parse(c.date || ""); return Number.isFinite(t) ? new Date(t + 12 * 3600e3).toISOString().slice(0, 10) : ""; };
 async function vibeConvs(days) {
   const seen = new Set(), out = [];
+  // The day's own recordings: a space copy filed without its recording or timings is played from these.
+  const ivs = (await listRef().collection("interviews").orderBy("created", "desc").limit(60).get()).docs.map((d) => d.data()).filter((iv) => iv.status === "done" && !iv.imported && days.includes(vibeDayOf(iv)));
+  const ivByTitle = new Map(ivs.map((iv) => [iv.title, iv]));
   for (const snap of (await listRef().collection("spaces").get()).docs) {
     if (/^jay-obtest/.test(snap.id)) continue;
     const people = (((snap.data() || {}).data || {}).people || []).map((x) => x.name);
@@ -3109,15 +3137,17 @@ async function vibeConvs(days) {
       const day = vibeDayOf(c);
       if (c.held || c.lineage || !days.includes(day)) continue;
       const k = c.iv || c.title + "|" + c.date; if (seen.has(k)) continue; seen.add(k);
+      const own = !c.audio && ivByTitle.get(c.title);
+      if (own) { const [has] = await audioFile(own.id).exists().catch(() => [false]); out.push({ ...c, id: "v" + (out.length + 1), day, audio: has, src: { iv: own }, people }); seen.add(own.id); continue; }
       out.push({ ...c, id: "v" + (out.length + 1), day, src: { slug: snap.id, c }, people });
     }
   }
   // Recordings of that day in no space yet (a call not shared, a walk alone) are part of the day too:
   // played from the recording itself, while the server still has it.
   const titles = new Set(out.map((c) => c.title));
-  for (const iv of (await listRef().collection("interviews").orderBy("created", "desc").limit(60).get()).docs.map((d) => d.data())) {
+  for (const iv of ivs) {
     const day = vibeDayOf(iv);
-    if (iv.status !== "done" || iv.imported || !days.includes(day) || seen.has(iv.id) || titles.has(iv.title)) continue;
+    if (seen.has(iv.id) || titles.has(iv.title)) continue;
     if (String(iv.transcript || "").split(/\s+/).length < 150) continue;
     const [has] = await audioFile(iv.id).exists().catch(() => [false]);
     out.push({ id: "v" + (out.length + 1), title: iv.title || "A conversation", date: day, summary: iv.summary || "", points: iv.points || [], audio: has, day, src: { iv }, people: (iv.people || []).map(String) });

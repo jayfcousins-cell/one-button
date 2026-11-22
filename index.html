@@ -1122,7 +1122,7 @@ function handle(out,original){
     rLabel.innerHTML=`<span style="width:8px;height:8px;border-radius:50%;background:${CAT[cat].c};display:inline-block"></span> noticed . ${CAT[cat].label}`;
     rBody.textContent=out.text||original;
     // Shopping belongs to the shop it is ticked off in, never to the place it was said in.
-    const note={id:Date.now(),text:out.text||original,cat,done:false,ts:Date.now(),subs:[],due:out.due||'',place:(cat==='buy'||cat==='have')?'':(out.place||'')};
+    const note={id:Date.now(),text:out.text||original,cat,done:false,ts:Date.now(),subs:[],due:relDue(original)||out.due||'',place:(cat==='buy'||cat==='have')?'':(out.place||'')};
     noteWhere(note.id,'said',pendingFix);
     if(!absorb(note))notes.unshift(note); save(); renderNotes();
     if(isAlarm(note))rLabel.textContent='alarm set'+(whenOf(note)?' . '+whenOf(note):'');
@@ -1387,6 +1387,22 @@ async function findSource(n,refresh){const out=$('#nd-src');out.innerHTML='<div 
     $('#nd-src-again').onclick=()=>findSource(n,true);
   }catch(e){out.innerHTML=`<div class="nd-status">The search did not work: ${escapeHtml(String(e.message||e))}. Try again.</div>`;}}
 // A task's time, if it has one: "today 13:00", "tomorrow 13:00", "Fri 9 Nov 13:00". Date-only stays as said.
+// "Set an alarm for half an hour", "remind me in 20 minutes", "in an hour and a half": the time is
+// worked out here, never by the model (it slips on clock sums, 12:25 for 12:52). Only when the words
+// ask for an alarm, a reminder or a timer, or say "in <time>", so "meditate for 20 minutes" stays a task.
+const REL_N={a:1,an:1,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,fifteen:15,twenty:20,'twenty five':25,thirty:30,forty:40,'forty five':45,fifty:50,ninety:90};
+function relMins(s){s=String(s||'').toLowerCase().replace(/-/g,' ');
+  const num='(\\d+(?:\\.\\d+)?|'+Object.keys(REL_N).sort((a,b)=>b.length-a.length).join('|')+')',val=x=>REL_N[x]!=null?REL_N[x]:parseFloat(x);
+  const ask=/\b(alarm|timer|remind|reminder|wake me)\b/.test(s),lead=ask?'':'\\bin\\s+';let m;
+  if((m=s.match(new RegExp(lead+'(?:an?\\s+|one\\s+)?hour and a half\\b'))))return 90;
+  if((m=s.match(new RegExp(lead+num+'\\s+and a half hours?\\b'))))return val(m[1])*60+30;
+  if((m=s.match(new RegExp(lead+'(?:a\\s+)?half(?: an)? hour\\b'))))return 30;
+  if((m=s.match(new RegExp(lead+'(?:a\\s+)?quarter(?: of an)? hour\\b'))))return 15;
+  if((m=s.match(new RegExp(lead+num+'\\s+(?:hours?|hrs?)(?:\\s+and\\s+'+num+'\\s+(?:minutes?|mins?))?\\b'))))return val(m[1])*60+(m[2]?val(m[2]):0);
+  if((m=s.match(new RegExp(lead+'an?\\s+hour\\b'))))return 60;
+  if((m=s.match(new RegExp(lead+num+'\\s+(?:minutes?|mins?)\\b'))))return val(m[1]);
+  return 0;}
+const relDue=(said,now=Date.now())=>{const m=relMins(said);if(!m)return '';const d=new Date(now+m*6e4);return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,16);};
 function dueAt(n){const d=n&&n.due;if(!d||!/T\d/.test(d))return 0;const t=Date.parse(d);return isNaN(t)?0:t;}
 function whenOf(n){const t=dueAt(n);if(!t)return n&&n.due?escapeHtml(n.due):'';const d=new Date(t),hm=d.toTimeString().slice(0,5),day=new Date();day.setHours(0,0,0,0);
   const diff=Math.round((new Date(d).setHours(0,0,0,0)-day)/864e5);
@@ -2599,10 +2615,10 @@ function renderLock(){
       row.innerHTML=`<div class="lk-text">${escapeHtml(p.name)}<div style="font-size:13px;opacity:.75;margin-top:2px">${escapeHtml(p.status)}${open?' . '+open+' to do':''}${b?' . '+escapeHtml(STAGE_LABEL[askStage(b)]):''}</div></div>`;
       const po=LS.get('ob-lockproj',{});row.setAttribute('aria-expanded',!!po[p.id]);if(po[p.id])row.classList.add('open');
       row.querySelector('.lk-text').insertAdjacentHTML('afterend','<svg class="lk-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>');
-      row.onclick=()=>{if(p.id){hideLock();openProject(p);}else{po[p.id]=!po[p.id];LS.set('ob-lockproj',po);renderLock();}};if(p.id)holdToOpen(row,p,hideLock);lkList.appendChild(row);
-      // Priority: the grip moves the project among the others (a held row still opens it).
+      row.onclick=()=>{if(p.id){hideLock();openProject(p);}else{po[p.id]=!po[p.id];LS.set('ob-lockproj',po);renderLock();}};lkList.appendChild(row);
+      // Priority: hold the row (or its grip) and slide; a tap opens the project.
       if(p.id){row.dataset.pj=p.id;const g=document.createElement('span');g.className='ngrip';g.setAttribute('aria-label','Hold and slide to move');g.innerHTML='&#8801;';row.prepend(g);
-        holdDrag(row,()=>[...lkList.children].filter(x=>x.classList.contains('lk-proj')&&x.dataset.pj),moved=>{if(moved)projOrder([...lkList.children].filter(x=>x.dataset&&x.dataset.pj).map(x=>x.dataset.pj));else renderLock();},g);}
+        holdDrag(row,()=>[...lkList.children].filter(x=>x.classList.contains('lk-proj')&&x.dataset.pj),moved=>{if(moved)projOrder([...lkList.children].filter(x=>x.dataset&&x.dataset.pj).map(x=>x.dataset.pj));else renderLock();});}
       if(po[p.id])lkList.appendChild(lockProjectBody(p));}
     for(const n of group){
       const row=document.createElement('div');row.className='lk-item';
@@ -2700,8 +2716,8 @@ async function lockText(t){
       arr=arr.filter(x=>x&&x.text);
       // Nothing task-shaped in it: the main brain has a go (a question, an app, a person, the calendar).
       if(!arr.length){lock.classList.remove('busy');hideLock();route(t);return;}
-      const now=Date.now();
-      arr.slice().reverse().forEach((x,i)=>{const t={id:now+i,text:x.text,cat:CAT[x.category]?x.category:'do',done:false,ts:now,subs:[],due:x.due||'',place:x.place||''};const ev=Number(x.every)||0;if((t.cat==='buy'||t.cat==='have')&&x.aisle&&AISLES.some(([a])=>a===x.aisle))t.aisle=x.aisle;if(ev){t.every=ev;t.everyBy='guess';}if(absorb(t))return;notes.unshift(t);noteWhere(now+i,'said',pendingFix);});
+      const now=Date.now(),rel=arr.length===1?relDue(t,now):'';
+      arr.slice().reverse().forEach((x,i)=>{const t={id:now+i,text:x.text,cat:CAT[x.category]?x.category:'do',done:false,ts:now,subs:[],due:rel||x.due||'',place:x.place||''};const ev=Number(x.every)||0;if((t.cat==='buy'||t.cat==='have')&&x.aisle&&AISLES.some(([a])=>a===x.aisle))t.aisle=x.aisle;if(ev){t.every=ev;t.everyBy='guess';}if(absorb(t))return;notes.unshift(t);noteWhere(now+i,'said',pendingFix);});
       save();renderNotes();lock.classList.remove('busy');
       const have=arr.filter(x=>x.category==='have').length;
       lkSay(!arr.length?'no task heard, tap to try again':have===arr.length?'added '+have+' to Have':'added '+arr.length+(arr.length>1?' tasks':' task'));

@@ -161,6 +161,7 @@ window.__MOMENT=(q=>q.get('c')?{c:q.get('c'),t:+q.get('t')||0}:null)(new URLSear
     <div id="pod-now" class="pod-now"></div>
     <button class="pod-more" id="pod-more" disabled>More of this conversation</button>
     <ol id="pod-list" class="pod-list"></ol>
+    <div id="pod-days" class="hidden"><h3 style="margin:18px 0 6px">Other days</h3><div id="pod-days-list"></div></div>
     <button class="link" id="pod-fresh" style="font-size:13px">Make a fresh one</button>
     <audio id="pod-a" preload="none"></audio><audio id="pod-v" preload="none"></audio>
   </div>
@@ -1150,6 +1151,13 @@ function gatherOpen(topic,FULL){
   if(VB){$('#pod-title').textContent='Tonight\'s vibe';$('#pod-fresh').classList.add('hidden');}
   // A vibe belongs to no one space: Jay's app key opens its locked recordings.
   if(VB&&!ACT){try{const k=appKey();if(k)ACT={key:k};}catch(e){}}
+  // Every other day with a vibe, newest first: tap one to hear it instead.
+  if(VB){const {h}=auth();fetch(FN.replace(/space\/$/,'')+'vibe/list',{method:'POST',headers:h,body:'{}'}).then(r=>r.ok?r.json():{vibes:[]}).then(d=>{
+    const days=(d.vibes||[]).filter(v=>!v.none&&v.date!==VB);if(!days.length)return;
+    const nice=x=>new Date(x+'T12:00').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'});
+    $('#pod-days-list').innerHTML=days.map(v=>`<button class="link" data-day="${esc(v.date)}" style="display:block;font-size:17px;margin:8px 0;text-align:left">${esc(nice(v.date))}<span class="tag" style="display:block">${esc(v.title||'')}</span></button>`).join('');
+    document.querySelectorAll('[data-day]').forEach(b=>b.onclick=()=>{stopAll();location.replace(location.pathname+'?pod=1&vibe='+encodeURIComponent(b.dataset.day));});
+    $('#pod-days').classList.remove('hidden');}).catch(()=>{});}
   const A=$('#pod-a'),V=$('#pod-v');let EP=null,i=-1,playing=false,more=null,lastClip=null,waitT=0,stopAt=0,priv=[],seq=0;
   const mmss=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
   const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
