@@ -12,7 +12,7 @@
   /* Mycelial Minimalism, same as One Button: white paper, ink, spark accent, hairlines, square corners. */
   :root{--paper:#FFFFFF;--surface:#F5F5F5;--ink:#1A1A1A;--muted:#555555;--line:rgba(26,26,26,.15);--spark:#E6FF00}
   *{box-sizing:border-box}
-  body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 "Inter",system-ui,sans-serif;
+  body{margin:0;background:var(--paper);color:var(--ink);font:18px/1.55 "Inter",system-ui,sans-serif;
     padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
   .wrap{max-width:720px;margin:0 auto;padding:0 16px 64px}
   .pod{border-width:2px}
@@ -24,8 +24,29 @@
   .pic .cr{font-size:14px;line-height:1.45}
   .rcard{border-left:3px solid var(--spark);padding:6px 0 6px 12px;margin:12px 0}
   .rcard .ct{font:800 18px/1.15 "Inter Tight",sans-serif}
-  html.podonly .bar,html.podonly #body>*:not(#pod),html.podonly .wrap>*:not(#body):not(#gate),html.podonly body>*:not(.wrap){display:none!important}
+  /* Front page: a row of moments and one card for each mint; each opens on its own screen. */
+  .moments{display:flex;gap:12px;overflow-x:auto;padding:4px 0 10px;scroll-snap-type:x proximity}
+  .moments.grid{flex-wrap:wrap;overflow:visible}
+  .mo{flex:0 0 156px;width:156px;display:flex;flex-direction:column;padding:0;text-align:left;font:inherit;scroll-snap-align:start}
+  .mo img{width:100%;aspect-ratio:1;object-fit:cover;display:block;background:var(--surface)}
+  .mo-d{display:flex;align-items:flex-end;aspect-ratio:1;padding:12px;background:var(--surface);font:800 22px/1.1 "Inter Tight",sans-serif}
+  .mo-t{display:block;padding:8px 10px 10px;font:600 16px/1.3 "Inter",sans-serif;overflow-wrap:anywhere}
+  .mint{display:block;width:100%;text-align:left;border-width:2px;padding:16px;margin:12px 0;font:inherit}
+  .mint img{width:100%;max-height:200px;object-fit:cover;display:block;margin-bottom:10px}
+  .mint-t{display:block;font:800 24px/1.15 "Inter Tight",sans-serif}
+  .mint .tag{display:block;margin-top:6px}
+  .back-big{font-size:17px;margin:8px 0 16px}
+  .sc-img{width:100%;max-height:60vh;object-fit:cover;display:block;margin:12px 0}
+  .sc-say{font-size:20px;line-height:1.5;margin:12px 0}
+  .note{padding:12px 0;border-bottom:1px solid var(--line)}
+  /* More: everything else, one closed section each. */
+  #more{margin-top:48px;border-top:2px solid var(--ink)}
+  #more>summary{font:800 26px "Inter Tight",sans-serif;padding:16px 0}
+  .sec{border-bottom:1px solid var(--line);padding-bottom:4px}
+  .sec>summary{font:700 21px "Inter Tight",sans-serif;padding:14px 0;min-height:52px}
+  html.podonly .bar,html.podonly #body>*:not(#more),html.podonly #more>*:not(#pod-sec),html.podonly #pod-sec>summary,html.podonly .wrap>*:not(#body):not(#gate),html.podonly body>*:not(.wrap){display:none!important}
   html.podonly .wrap{padding-top:0}
+  html.podonly #more,html.podonly .sec{margin:0;border:0}
   html.podonly #pod{margin:0}
   .pod-ctl{display:flex;align-items:center;justify-content:center;gap:14px}
   .pod-big{font:700 18px "Inter",sans-serif;padding:14px 0;min-height:56px;flex:1;max-width:220px}
@@ -36,20 +57,20 @@
   .pod-cap{color:var(--muted);font-size:15px;margin-top:4px}
   .pod-list{margin:14px 0 6px;padding:0 0 0 22px}
   .pod-list li{margin:2px 0}
-  .pod-list button{border:0!important;background:none!important;box-shadow:none!important;padding:6px 0;min-height:36px;text-align:left;font:15px "Inter",sans-serif;color:var(--ink);cursor:pointer;width:100%;text-decoration:none;display:block;vertical-align:top}
+  .pod-list button{border:0!important;background:none!important;box-shadow:none!important;padding:6px 0;min-height:36px;text-align:left;font:17px "Inter",sans-serif;color:var(--ink);cursor:pointer;width:100%;text-decoration:none;display:block;vertical-align:top}
   .pod-list li.on button{font-weight:700}
   .pod-list li.done button{color:var(--muted)}
   .bar{display:flex;justify-content:space-between;align-items:baseline;padding:20px 0 8px;position:sticky;top:0;z-index:20;background:var(--paper,var(--cream,#FFFFFF))}
   .mark{font:700 18px "Inter Tight",sans-serif;letter-spacing:-.01em}
   .mark b{box-shadow:inset 0 -6px 0 var(--spark)}
-  .tag{font:500 11px "IBM Plex Mono",monospace;letter-spacing:.6px;text-transform:uppercase;color:var(--muted)}
-  .preview{background:var(--spark);padding:10px 12px;font-size:14px;margin:8px 0 20px}
-  h1{font:800 32px/1.1 "Inter Tight",sans-serif;letter-spacing:-.02em;margin:8px 0 6px}
-  h2{font:700 20px "Inter Tight",sans-serif;margin:40px 0 4px;letter-spacing:-.01em}
+  .tag{font:500 13px "IBM Plex Mono",monospace;letter-spacing:.6px;text-transform:uppercase;color:var(--muted)}
+  .preview{background:var(--spark);padding:10px 12px;font-size:16px;margin:8px 0 20px}
+  h1{font:800 clamp(32px,9vw,44px)/1.1 "Inter Tight",sans-serif;letter-spacing:-.02em;margin:8px 0 6px}
+  h2{font:700 24px "Inter Tight",sans-serif;margin:36px 0 8px;letter-spacing:-.01em}
   .lede{color:var(--muted);margin:0 0 4px}
   .box{border:1px solid var(--line);padding:14px 16px;margin:12px 0}
   .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-  button,.btn{font:600 14px "Inter",sans-serif;background:var(--paper);color:var(--ink);border:1px solid var(--ink);
+  button,.btn{font:600 16px "Inter",sans-serif;background:var(--paper);color:var(--ink);border:1px solid var(--ink);
     padding:10px 14px;min-height:44px;cursor:pointer;border-radius:0;transition:background .15s}
   button:hover{background:var(--surface)}
   a.btn{display:inline-flex;align-items:center;text-decoration:none}
@@ -69,19 +90,19 @@
   #map g{cursor:pointer}
   .legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:8px}
   /* lists */
-  .proj-card h3,.conv h3{font:700 17px "Inter Tight",sans-serif;margin:0 0 2px}
-  .next{border-left:3px solid var(--spark);padding:2px 0 2px 10px;margin-top:10px;font-size:15px}
-  .task{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line);font-size:15px}
+  .proj-card h3,.conv h3{font:700 20px "Inter Tight",sans-serif;margin:0 0 2px}
+  .next{border-left:3px solid var(--spark);padding:2px 0 2px 10px;margin-top:10px;font-size:17px}
+  .task{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line);font-size:17px}
   .task input{width:20px;height:20px;margin-top:2px;accent-color:var(--ink)}
   .task .tag{display:block;margin-top:2px}
   .who{margin:18px 0 0}
-  .quote{font-size:15px;border-left:2px solid var(--line);padding:2px 0 2px 12px;margin:10px 0;font-style:italic}
-  .tr{white-space:pre-wrap;font-size:14px;line-height:1.65;max-height:320px;overflow:auto;background:var(--surface);padding:12px;margin-top:10px}
+  .quote{font-size:17px;border-left:2px solid var(--line);padding:2px 0 2px 12px;margin:10px 0;font-style:italic}
+  .tr{white-space:pre-wrap;font-size:16px;line-height:1.65;max-height:320px;overflow:auto;background:var(--surface);padding:12px;margin-top:10px}
   details summary{cursor:pointer;font-weight:600;padding:6px 0;list-style:none}
   details summary::before{content:"+ ";font-family:"IBM Plex Mono",monospace}
   details[open] summary::before{content:"- "}
   ul.pts{margin:8px 0 0;padding-left:18px}
-  .mail{background:var(--surface);padding:16px;font-size:15px}
+  .mail{background:var(--surface);padding:16px;font-size:17px}
   .mail .tag{margin-bottom:8px}
   .hidden{display:none}
   mark{background:var(--spark);color:#1A1A1A;padding:0 2px}
@@ -97,17 +118,36 @@
 <script src="/skins/skin.js"></script>
 </head>
 <body>
-<script>if(new URLSearchParams(location.search).get('pod')==='1')document.documentElement.classList.add('podonly');</script>
+<script>if(new URLSearchParams(location.search).get('pod')==='1')document.documentElement.classList.add('podonly');
+// A link to a moment (?c=<conversation>&t=<second>, from active listening) is read before the address is tidied.
+window.__MOMENT=(q=>q.get('c')?{c:q.get('c'),t:+q.get('t')||0}:null)(new URLSearchParams(location.search));</script>
 <div class="wrap">
   <div class="bar"><span><button class="link" id="back" style="margin-right:12px;font-size:15px">&larr; Back</button><span class="mark">One <b>Button</b></span></span><span class="tag">Shared space</span></div>
   <div class="preview hidden" id="preview">Preview with made-up content. This is what someone sees after tapping the link you shared.</div>
   <div class="box hidden" id="gate"><h2 id="gate-t" style="margin-top:0">Opening your space</h2><p id="gate-x" style="margin:0">One moment.</p></div>
 
   <div id="body">
+  <div id="front">
   <span class="tag" id="since"></span>
   <h1 id="title"></h1>
   <p class="lede" id="lede"></p>
 
+  <h2>Moments</h2>
+  <div class="moments" id="moments"></div>
+
+  <h2>Ideas</h2>
+  <div id="mints"></div>
+
+  <div id="topicbar"></div>
+  <div id="gather" class="box hidden"></div>
+  <div id="g-pending"></div>
+  </div>
+  <div id="screen" class="hidden"></div>
+
+  <details id="more"><summary>More</summary>
+  <p style="margin:6px 0 14px"><a class="btn" id="ournext" href="https://one-button-jay.web.app/time.html" onclick="this.href='https://one-button-jay.web.app/time.html?s='+encodeURIComponent(SLUG||'')">Find our next time</a></p>
+
+  <details class="sec hidden" id="pod-sec"><summary>Listen</summary>
   <div class="box pod hidden" id="pod">
     <span class="tag" id="pod-tag">Listen</span>
     <h3 id="pod-title" style="margin:4px 0 10px">The podcast of this space</h3>
@@ -122,10 +162,99 @@
     <button class="link" id="pod-fresh" style="font-size:13px">Make a fresh one</button>
     <audio id="pod-a" preload="none"></audio><audio id="pod-v" preload="none"></audio>
   </div>
+  </details>
 
+  <details class="sec" id="put"><summary>Add to this space</summary>
+    <p class="lede">Record, type or photograph something in. Both of you see it within a minute.</p>
+    <div class="row"><button id="put-rec">Record into this space</button><button id="put-proj">Add a project</button><button id="put-note">Add a note or task</button><button id="put-photo">Add a photo or card</button></div>
+    <input type="file" id="put-photo-in" accept="image/*" capture="environment" hidden>
+    <p class="tag" style="margin:10px 0 0" id="put-say"></p>
+    <div class="hidden" id="put-form"></div>
+  </details>
+
+  <details class="sec"><summary>Conversations</summary>
+  <p class="lede">The recordings, what each was about, and the full words.</p>
+  <div class="row hidden" id="find"><input id="find-q" style="flex:1;min-width:180px;font:16px Inter,sans-serif;padding:10px;border:1px solid var(--ink)" placeholder="Search what was said" aria-label="Search what was said"><button id="find-go">Search</button></div>
+  <div id="find-out"></div>
+  <div id="convs"></div>
+  </details>
+
+  <details class="sec"><summary>Tasks and next steps</summary>
+  <div id="tasks"></div>
+  </details>
+
+  <details class="sec"><summary>Projects</summary>
+  <div id="projects"></div>
+  </details>
+
+  <details class="sec"><summary>How it connects</summary>
+  <p class="lede">Tap a project or conversation to light up its links.</p>
+  <svg id="map" viewBox="0 0 680 400" role="img" aria-label="Map of projects and the conversations they came from"></svg>
+  <div class="legend"><span class="tag">&#9633; project</span><span class="tag">&#9679; conversation</span><span class="tag">&#9675; person</span></div>
+  </details>
+
+  <details class="sec hidden" id="mf-wrap"><summary>Move forward together</summary>
+  <p class="lede">Proposes projects from everything here; each of you says yes or not now.</p>
+  <div class="row"><button id="mf-go">Put our conversations together</button><span class="tag" id="mf-say"></span></div>
+  <div id="mf"></div>
+  </details>
+
+  <div id="workbench" class="hidden">
+  <details class="sec"><summary>Ask this space</summary>
+  <p class="lede">Ask about anything said here. Private passages are never used.</p>
+  <div class="row"><input id="ask-q" style="flex:1;min-width:180px;font:16px Inter,sans-serif;padding:10px;border:1px solid var(--ink)" placeholder="What did we say about pensions?" aria-label="Ask this space"><button id="ask-go">Ask</button></div>
+  <div class="row hidden" id="ask-where" style="margin:8px 0 0"><span class="tag">Ask</span><button class="on" data-aw="here">This space</button><button data-aw="all">All my shared conversations</button></div>
+  <div id="ask-earlier"></div>
+  <div id="ask-out"></div>
+  </details>
+  <details class="sec hidden" id="readings-wrap"><summary>Marianne's readings</summary><p class="lede">Cards from the Canopy Concept deck, tied to your moments.</p>
+    <div class="row"><button id="ask-marianne">Ask Marianne for a reading</button><span class="tag" id="marianne-say"></span></div><div id="readings"></div></details>
+  <details class="sec hidden" id="pics-wrap"><summary>Photos and cards</summary><p class="lede">A card brings its meaning with it.</p><div id="pics" class="pics"></div></details>
+  <details class="sec hidden" id="found-wrap"><summary>Found by asking</summary><p class="lede">Points picked from answers, each with its conversation.</p><div id="found"></div></details>
+
+  <details class="sec"><summary>People mentioned</summary>
+  <p class="lede">Lines that name someone you know, sensitive ones first.</p>
+  <div class="row"><button id="mn-go">Find mentions</button><span class="tag" id="mn-say"></span></div>
+  <div id="mentions"></div>
+  </details>
+
+  <details class="sec"><summary>Marked passages</summary>
+  <p class="lede">In a transcript, tap a first and last line to share or keep private.</p>
+  <div id="marks"></div>
+  </details>
+  </div>
+
+  <details class="sec"><summary>Seeds</summary>
+  <p class="lede">Ideas that can go to an open seed space once everyone says yes.</p>
+  <div id="seeds"><p class="tag">Sign in to see the seeds.</p></div>
+  </details>
+
+  <details class="sec"><summary>Highlights</summary>
+  <p class="lede">The parts you both agree can travel.</p>
+  <div id="hl-make" class="hidden"><div class="row"><button id="hl-go">Make a highlight from the ticked conversations</button></div><p class="tag" style="margin:8px 0 0" id="hl-say">Tick conversations under Conversations, then tap.</p></div>
+  <div id="highlights"></div>
+  </details>
+
+  <details class="sec hidden" id="bridges-wrap"><summary>For someone else's space</summary>
+  <p class="lede">What was said about their work. It reaches them only with everyone's yes.</p>
+  <div id="bridges"></div>
+  </details>
+
+  <details class="sec"><summary>Presentations</summary>
+  <p class="lede">Slides from what everyone here agreed.</p>
+  <div class="row hidden" id="deck-make"><button id="deck-go">Make a presentation from what we agreed</button><span class="tag" id="deck-say"></span></div>
+  <div id="decks"></div>
+  </details>
+
+  <details class="sec"><summary>Distilled</summary>
+  <p class="lede">Key points, words worth keeping and drafted documents.</p>
+  <div id="distilled"></div>
+  </details>
+
+  <details class="sec"><summary>Daily update</summary>
   <div class="box" id="consent">
     <span class="tag">Your updates</span>
-    <p style="margin:6px 0 0">When something grows from these conversations, you get one short update a day, only on days something changed.</p>
+    <p style="margin:6px 0 0">One short update a day, only on days something changed.</p>
     <div class="row" id="how">
       <button data-how="email">By email</button>
       <button data-how="page" class="on">Just this page</button>
@@ -133,100 +262,16 @@
     </div>
     <p class="tag" style="margin:10px 0 0" id="how-note">You can change this or leave at any time.</p>
   </div>
+  <div class="mail" id="mail"></div>
+  </details>
 
-  <div class="box hidden" id="home">
-    <span class="tag">One tap next time</span>
-    <p style="margin:6px 0 0">Put this space on your home screen, like an app. It opens already signed in, and what Jay adds shows up by itself.</p>
+  <details class="sec hidden" id="home"><summary>One tap next time</summary>
+    <p class="lede">Put this space on your home screen. It opens already signed in.</p>
     <div class="row"><button id="home-go">Get One Button</button></div>
     <p class="tag hidden" style="margin:10px 0 0" id="home-how"></p>
-  </div>
-
-  <div class="box" id="put">
-    <span class="tag">Add to this space</span>
-    <p style="margin:6px 0 0">Record a conversation or a thought straight into the space, or type a project, a note or a task. Both of you see it within a minute.</p>
-    <div class="row"><button id="put-rec">Record into this space</button><button id="put-proj">Add a project</button><button id="put-note">Add a note or task</button><button id="put-photo">Add a photo or card</button></div>
-    <input type="file" id="put-photo-in" accept="image/*" capture="environment" hidden>
-    <p class="tag" style="margin:10px 0 0" id="put-say"></p>
-    <div class="hidden" id="put-form"></div>
-  </div>
-
-  <div id="topicbar"></div>
-  <div id="gather" class="box hidden"></div>
-  <div id="g-pending"></div>
-  <div id="mf-wrap" class="hidden">
-  <h2>Move forward together</h2>
-  <p class="lede">Reads every conversation in this space (never the parts marked private), the projects and the open tasks, and proposes a few merged projects to move forward with, each with first steps. Each of you says yes or not now. A step can be yours, both, or dropped. When everyone says yes, it becomes an agreed project here and its steps become tasks; the ideas it brought together step aside.</p>
-  <div class="row"><button id="mf-go">Put our conversations together</button><span class="tag" id="mf-say"></span></div>
-  <div id="mf"></div>
-  </div>
-
-  <h2>How it connects</h2>
-  <p class="lede">Projects, and the conversations they came from. Tap one to light up its links.</p>
-  <svg id="map" viewBox="0 0 680 400" role="img" aria-label="Map of projects and the conversations they came from"></svg>
-  <div class="legend"><span class="tag">&#9633; project</span><span class="tag">&#9679; conversation</span><span class="tag">&#9675; person</span></div>
-
-  <h2>Projects</h2>
-  <div id="projects"></div>
-
-  <h2>Tasks and next steps</h2>
-  <div id="tasks"></div>
-
-  <h2>Conversations</h2>
-  <p class="lede">The recordings, what each was about, and the full words.</p>
-  <div class="row hidden" id="find"><input id="find-q" style="flex:1;min-width:180px;font:16px Inter,sans-serif;padding:10px;border:1px solid var(--ink)" placeholder="Search what was said" aria-label="Search what was said"><button id="find-go">Search</button></div>
-  <div id="find-out"></div>
-  <div id="convs"></div>
-
-  <div id="workbench" class="hidden">
-  <h2>Ask this space</h2>
-  <p class="lede">A question about anything said here. The answer points at the moments it rests on. Passages marked private are never used.</p>
-  <div class="row"><input id="ask-q" style="flex:1;min-width:180px;font:16px Inter,sans-serif;padding:10px;border:1px solid var(--ink)" placeholder="What did we say about pensions?" aria-label="Ask this space"><button id="ask-go">Ask</button></div>
-  <div class="row hidden" id="ask-where" style="margin:8px 0 0"><span class="tag">Ask</span><button class="on" data-aw="here">This space</button><button data-aw="all">All my shared conversations</button></div>
-  <div id="ask-earlier"></div>
-  <div id="ask-out"></div>
-  <div id="readings-wrap" class="hidden"><h2>Marianne's readings</h2><p class="lede">Marianne the Librarian reads these conversations and lays out cards from the Canopy Concept deck for where you are, each tied to the moments it speaks to.</p>
-    <div class="row"><button id="ask-marianne">Ask Marianne for a reading</button><span class="tag" id="marianne-say"></span></div><div id="readings"></div></div>
-  <div id="pics-wrap" class="hidden"><h2>Photos and cards</h2><p class="lede">Photos and cards put into this space. A card brings its meaning with it.</p><div id="pics" class="pics"></div></div>
-  <div id="found-wrap" class="hidden"><h2>Found by asking</h2><p class="lede">Points picked from answers and put here, each with the conversation it came from.</p><div id="found"></div></div>
-
-  <h2>People mentioned</h2>
-  <p class="lede">Every line that names someone in your network. Sensitive ones come first. <b>Fine</b> stops showing it. <b>Keep private</b> keeps it in this space and out of anything made from it. <b>Remove</b> takes the words out of the transcript for good.</p>
-  <div class="row"><button id="mn-go">Find mentions</button><span class="tag" id="mn-say"></span></div>
-  <div id="mentions"></div>
-
-  <h2>Marked passages</h2>
-  <p class="lede">Open a transcript, tap the first line and the last line of a stretch, then mark it. <b>Share</b> asks everyone in this space for a yes before it can go anywhere. <b>Keep private</b> needs nobody's agreement and keeps those words out of every summary, seed, highlight, presentation and answer. A shared passage can become a soundbite to listen to.</p>
-  <div id="marks"></div>
-  </div>
-
-  <h2>Seeds</h2>
-  <p class="lede">Ideas, projects and questions harvested from these conversations. Each stays here until everyone in the conversation says yes. Then it can go into a seed space, an open commons on its topic, anonymous unless you choose to show your name, shared under CC BY-SA 4.0.</p>
-  <div id="seeds"><p class="tag">Sign in to see the seeds.</p></div>
-
-  <h2>Highlights</h2>
-  <p class="lede">The parts of this space you both agree can travel: a few points and lines, each pointing at the moment it came from. The conversations themselves stay here.</p>
-  <div id="hl-make" class="hidden"><div class="row"><button id="hl-go">Make a highlight from the ticked conversations</button></div><p class="tag" style="margin:8px 0 0" id="hl-say">Tick conversations below, then tap.</p></div>
-  <div id="highlights"></div>
-
-  <div id="bridges-wrap" class="hidden">
-  <h2>For someone else's space</h2>
-  <p class="lede">What these conversations said about someone else's work, summarised for them. It reaches their space only when everyone here has said yes, and comes back out if anyone changes their mind.</p>
-  <div id="bridges"></div>
-  </div>
-
-  <h2>Presentations</h2>
-  <p class="lede">Slides made only from what everyone here has agreed: shared passages and agreed highlights, with their soundbites. Each needs everyone's yes before it can be made public.</p>
-  <div class="row hidden" id="deck-make"><button id="deck-go">Make a presentation from what we agreed</button><span class="tag" id="deck-say"></span></div>
-  <div id="decks"></div>
+  </details>
+  </details>
   <div id="show" class="hidden" role="dialog" aria-label="Presentation" style="position:fixed;inset:0;z-index:50;background:var(--paper);padding:calc(env(safe-area-inset-top,0px) + 24px) 20px 24px;overflow:auto"></div>
-
-  <h2>Distilled</h2>
-  <p class="lede">What came out of the conversations: key points, words worth keeping, and documents drafted from them.</p>
-  <div id="distilled"></div>
-
-  <h2>Daily update</h2>
-  <p class="lede">What arrives on a day something changed.</p>
-  <div class="mail" id="mail"></div>
 
   <p class="tag" style="margin-top:40px">Only the people in these conversations can open this space. <button class="link" id="export">Download this space</button> . <button class="link" id="leave">Leave this space</button></p>
   </div>
@@ -269,6 +314,9 @@ const DEMO={
   docs:[
     {title:'Seed library: first steps',from:'c1',when:'6 Nov',body:'1. A dry shelf with labelled jars at the cafe.\n2. A notebook: take a jar, write your name, bring seeds back after harvest.\n3. Start with what Maya already has: calendula, runner beans, chard.\n4. Ask the school garden group to add theirs.'},
     {title:'Planting day invitation (draft)',from:'c3',when:'6 Nov',body:'Come and plant the food forest edge with us on a Saturday morning in late November. Seeds from the new seed library, tools from the new shared shed. Bring gloves and a friend.'},
+    {kind:'Reading',title:'Where you are',when:'7 Nov',body:'Two ideas are finding each other.',cards:[
+      {title:'Commons',wordplay:'come on, share',reading:'What is held together grows.',why:'The seed shelf and the tool shed are both things the street holds in common.',refs:[{conv:'c1',at:0},{conv:'c2',at:0}]},
+      {title:'Showing',reading:'People join what they can see working.',why:'The planting day lets the street see both ideas at once.',refs:[{conv:'c3',at:0}]}]},
   ],
   update:{date:'7 Nov',lines:['New: a draft invitation for the planting day','Jay ticked off: send Maya the list of seed varieties','New task for you and Jay: choose a Saturday for the planting day']},
 };
@@ -318,6 +366,61 @@ $('#since').textContent=D.since;
   const gx=$('#g-new')||$('#g-add');if(gx)gx.onclick=()=>gatherOpen(TOPIC||'',FULL);
   const ps=(FULL.pendingShares||[]).filter(x=>(!TOPIC||x.topic===TOPIC)&&x.status!=='in');
   $('#g-pending').innerHTML=ACT&&ACT.key&&ps.length?`<div class="box"><span class="tag">Asked for, waiting for a yes</span>${ps.map(x=>`<div style="margin:6px 0"><b>${esc(x.title)}</b> <span class="tag" style="text-transform:none;letter-spacing:0">from ${esc(x.fromName)} . ${x.status==='declined'?'they said not this one':'waiting for '+esc((x.waiting||[]).join(' and '))}</span></div>`).join('')}<p class="tag" style="text-transform:none;letter-spacing:0;margin:6px 0 0">They see the request in their space with you. Once everyone in a conversation says yes, it arrives here.</p></div>`:'';}
+
+// Front page: a row of moments (a conversation, with its photo if one was put in with it, or a photo
+// on its own) and one card for each mint, from photos of cards and Marianne's readings. Each opens
+// on its own screen; everything else waits under More.
+const KINDS=['Highlight','Presentation','Bridge','From another conversation','Finding','Share','Photo','Card','Reading'];
+const tiedTo=d=>[d.from,d.prov&&d.prov.conv,...(d.convs||[])].filter(Boolean);
+const moments=[...D.convs.map(c=>({key:'c:'+c.id,title:c.title,date:c.date,img:(D.docs.find(d=>d.kind==='Photo'&&d.img&&tiedTo(d).includes(c.id))||{}).img||''})),
+  ...D.docs.filter(d=>d.kind==='Photo'&&d.img&&!tiedTo(d).length).map((d,i)=>({key:'p:'+(d.id||i),title:d.title,date:d.when,img:d.img,doc:d}))];
+const mints=[],mintOf=t=>{const k=t.trim().toLowerCase();let m=mints.find(x=>x.k===k);
+  if(!m)mints.push(m={k,key:'m:'+mints.length,title:t.trim(),wordplay:'',reading:'',img:'',why:[],convs:[]});return m;};
+const tie=(m,id)=>{if(id&&conv(id).title&&!m.convs.includes(id))m.convs.push(id);};
+D.docs.filter(d=>d.kind==='Card'&&d.title).slice().reverse().forEach(d=>{const m=mintOf(String(d.title));m.img=m.img||d.img||'';m.wordplay=m.wordplay||d.wordplay||'';m.reading=m.reading||d.reading||'';tiedTo(d).forEach(c=>tie(m,c));});
+D.docs.filter(d=>d.kind==='Reading').slice().reverse().forEach(r=>(r.cards||[]).filter(c=>c.title).forEach(c=>{const m=mintOf(String(c.title));
+  m.wordplay=m.wordplay||c.wordplay||'';m.reading=m.reading||c.reading||'';if(c.why)m.why.push(c.why);(c.refs||[]).forEach(x=>tie(m,x.conv));}));
+const tile=m=>`<button class="mo" data-open="${esc(m.key)}">${m.img?`<img src="${esc(m.img)}" alt="" loading="lazy">`:`<span class="mo-d">${esc(m.date||'')}</span>`}<span class="mo-t">${esc(m.title||'')}</span></button>`;
+const mcard=m=>`<button class="mint" data-open="${esc(m.key)}">${m.img?`<img src="${esc(m.img)}" alt="" loading="lazy">`:''}<span class="mint-t">${esc(m.title)}</span>${m.wordplay?`<span class="tag" style="text-transform:none;letter-spacing:0">${esc(m.wordplay)}</span>`:''}<span class="tag">${pl(m.convs.length,'moment')}</span></button>`;
+const wireOpen=el=>el.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openScreen(b.dataset.open));
+$('#moments').innerHTML=moments.map(tile).join('')||'<p class="tag">No moments yet.</p>';
+$('#mints').innerHTML=mints.map(mcard).join('')||'<p class="lede">No cards yet. They come from photos of cards and from Marianne\'s readings.</p>';
+wireOpen($('#front'));
+// A few of each at once, with Show all for the rest.
+const few=(sec,xs,draw,none,cls)=>xs.length?`<div${cls?` class="${cls}"`:''}>${xs.slice(0,ALLOF.has(sec)?xs.length:3).map(draw).join('')}</div>`
+  +(xs.length>3&&!ALLOF.has(sec)?`<button class="link" data-all="${sec}" style="font-size:17px;margin:10px 0">Show all ${xs.length}</button>`:''):`<p class="tag">${none}</p>`;
+const tasksOf=ids=>D.tasks.filter(t=>ids.includes(t.from)||(t.prov&&ids.includes(t.prov.conv)));
+const taskRow=t=>`<label class="task"><input type="checkbox" ${t.done?'checked':''} disabled><span>${t.done?'<s>':''}${esc(t.text)}${t.done?'</s>':''}<span class="tag">${[t.who?esc(name(t.who)):'',t.due?esc(t.due):''].filter(Boolean).join(' . ')}</span></span></label>`;
+function openScreen(key,stay){if(OPEN!==key){ALLOF=new Set();if(!OPEN)FRONTY=window.scrollY;}
+  const mo=moments.find(x=>x.key===key),mi=mints.find(x=>x.key===key);if(!mo&&!mi){closeScreen();return;}
+  OPEN=key;let h=`<button class="back-big" data-front>&larr; Back</button>`;
+  if(mi){const notes=[...mi.why.map(text=>({text})),
+      ...D.docs.filter(d=>!KINDS.includes(d.kind)&&tiedTo(d).some(c=>mi.convs.includes(c))).map(d=>({title:d.title,text:String(d.body||'').slice(0,240)})),
+      ...mi.convs.flatMap(c=>(conv(c).points||[]).map(text=>({text,from:conv(c).title})))];
+    h+=`<span class="tag">Card</span><h1>${esc(mi.title)}</h1>${mi.wordplay?`<p class="tag" style="text-transform:none;letter-spacing:0;font-size:16px">${esc(mi.wordplay)}</p>`:''}
+      ${mi.img?`<img class="sc-img" src="${esc(mi.img)}" alt="${esc(mi.title)}">`:''}${mi.reading?`<p class="sc-say" style="font-style:italic">${esc(mi.reading)}</p>`:''}
+      <h2>Moments</h2>${few('moments',mi.convs.map(c=>moments.find(x=>x.key==='c:'+c)).filter(Boolean),tile,'No moments tied to this card yet.','moments grid')}
+      <h2>Tasks</h2>${few('tasks',tasksOf(mi.convs),taskRow,'No tasks from these moments yet.')}
+      <h2>Notes</h2>${few('notes',notes,n=>`<div class="note">${n.title?`<b>${esc(n.title)}</b><br>`:''}${esc(n.text)}${n.from?`<span class="tag" style="display:block;margin-top:2px">${esc(n.from)}</span>`:''}</div>`,'No notes yet.')}`;}
+  else if(mo.doc){const d=mo.doc;
+    h+=`<span class="tag">${esc(d.when||'')}</span><h1>${esc(d.title||'')}</h1><img class="sc-img" src="${esc(d.img)}" alt="${esc(d.title||'')}">${d.body?`<p class="sc-say">${esc(String(d.body).slice(0,400))}</p>`:''}`;}
+  else{const id=key.slice(2),c=conv(id);
+    h+=`<span class="tag">${esc(c.date||'')}${c.mins?' . '+c.mins+' min':''}</span><h1>${esc(c.title)}</h1>
+      ${mo.img?`<img class="sc-img" src="${esc(mo.img)}" alt="${esc(c.title)}">`:''}<p class="sc-say">${esc(c.summary||'')}</p>
+      ${c.audio&&ACT?`<div class="row"><button class="pod-big" id="sc-play">Play it</button></div><div id="sc-au" style="margin-top:10px"></div>`:''}
+      <h2>Tasks</h2>${few('tasks',tasksOf([id]),taskRow,'No tasks came from this moment.')}
+      <p style="margin-top:28px"><button class="link" data-prov="${esc(id)}" data-at="0" style="font-size:17px">Read all the words</button></p>`;}
+  const s=$('#screen');s.innerHTML=h;$('#front').classList.add('hidden');$('#more').classList.add('hidden');s.classList.remove('hidden');
+  s.querySelector('[data-front]').onclick=closeScreen;wireOpen(s);wireProv();
+  s.querySelectorAll('[data-all]').forEach(b=>b.onclick=()=>{ALLOF.add(b.dataset.all);openScreen(key,true);});
+  const p=$('#sc-play');if(p)p.onclick=()=>{const box=$('#sc-au');p.disabled=true;box.textContent='Fetching the recording…';
+    recBlob(key.slice(2)).then(bl=>{box.innerHTML='';const a=document.createElement('audio');a.controls=true;a.style.width='100%';a.src=URL.createObjectURL(bl);box.appendChild(a);a.play().catch(()=>{});})
+      .catch(e=>{p.disabled=false;box.textContent='Could not play it: '+e.message;});};
+  if(!stay)window.scrollTo(0,0);}
+function closeScreen(){if(!OPEN)return;OPEN=null;const s=$('#screen');s.classList.add('hidden');s.innerHTML='';
+  $('#front').classList.remove('hidden');$('#more').classList.remove('hidden');window.scrollTo(0,FRONTY);}
+// Something under More: back to the front page, open the sections around it, and go to it.
+const reveal=el=>{if(!el)return;closeScreen();for(let d=el.closest('details');d;d=d.parentElement.closest('details'))d.open=true;el.scrollIntoView({behavior:'smooth',block:'start'});};
 
 // Update choice (preview only: nothing is saved).
 document.querySelectorAll('#how button').forEach(b=>b.onclick=()=>{
@@ -374,7 +477,7 @@ $('#home-go').onclick=()=>{
     hot=hot===g.dataset.k?null:g.dataset.k;
     edges.forEach(e=>e.classList.toggle('hot',!!hot&&e.dataset.k.split(' ').includes(hot)));
     svg.querySelectorAll('g.proj').forEach(x=>x.classList.toggle('hot',x.dataset.k===hot));
-    if(hot&&hot[0]==='p')document.getElementById('proj-'+hot).scrollIntoView({behavior:'smooth',block:'center'});
+    if(hot&&hot[0]==='p')reveal(document.getElementById('proj-'+hot));
   });
 })();
 
@@ -429,8 +532,7 @@ function wireSel(){document.querySelectorAll('[data-selmark]').forEach(b=>b.oncl
 // Play just a stretch of a recording: from its first second, stopping at its last.
 const playStretch=(id,from,to)=>{listen(id,from);const tick=setInterval(()=>{const a=document.querySelector('#au-'+id+' audio');if(!a)return;if(a.currentTime>=to){a.pause();clearInterval(tick);}},250);setTimeout(()=>clearInterval(tick),(to-from+30)*1000);};
 // Cut a soundbite in this browser: decode the recording, keep the stretch, make it a small WAV.
-async function cutBite(m){const r=await fetch(API+'audio?slug='+encodeURIComponent(SLUG)+'&conv='+encodeURIComponent(m.conv)+tokenQ(),{method:'POST',headers:headers()});
-  if(!r.ok)throw new Error('the recording is not on the server');const buf=await r.arrayBuffer();
+async function cutBite(m){const buf=await (await recBlob(m.conv)).arrayBuffer();
   const AC=window.AudioContext||window.webkitAudioContext,ac=new AC();const src=await new Promise((ok,no)=>ac.decodeAudioData(buf,ok,no));try{ac.close();}catch(e){}
   const from=Math.max(0,m.from-0.3),to=Math.min(src.duration,Math.max(m.to,m.from+3)+0.3),rate=16000,len=Math.ceil((to-from)*rate);
   const off=new OfflineAudioContext(1,len,rate),node=off.createBufferSource();node.buffer=src;node.connect(off.destination);node.start(0,from,to-from);
@@ -445,15 +547,14 @@ const playBite=(id,el)=>fetch(API+'bite?slug='+encodeURIComponent(SLUG)+'&id='+e
 const listen=(id,at)=>{const box=$('#au-'+id);if(!box)return;let a=box.querySelector('audio');
   if(a){box.classList.remove('hidden');if(at)a.currentTime=at;a.play().catch(()=>{});return;}
   box.classList.remove('hidden');box.textContent='Fetching the recording…';
-  fetch(API+'audio?slug='+encodeURIComponent(SLUG)+'&conv='+encodeURIComponent(id)+tokenQ(),{method:'POST',headers:headers()})
-    .then(r=>{if(!r.ok)return r.json().then(d=>Promise.reject(new Error(d.error||r.status)));return r.blob();})
+  recBlob(id)
     .then(bl=>{box.innerHTML='';a=document.createElement('audio');a.controls=true;a.style.width='100%';a.src=URL.createObjectURL(bl);box.appendChild(a);if(at)a.currentTime=at;a.play().catch(()=>{});})
     .catch(e=>{box.textContent='Could not play it: '+e.message;});};
 document.querySelectorAll('[data-tr]').forEach(b=>b.onclick=()=>{const t=$('#tr-'+b.dataset.tr);t.classList.toggle('hidden');
   b.textContent=t.classList.contains('hidden')?'Read transcript':'Hide transcript';if(!t.classList.contains('hidden'))words(b.dataset.tr);});
 document.querySelectorAll('[data-au]').forEach(b=>b.onclick=()=>listen(b.dataset.au,0));
 const wireProv=()=>document.querySelectorAll('[data-prov]').forEach(b=>b.onclick=()=>{const id=b.dataset.prov,at=+b.dataset.at||0,box=$('#conv-'+id),t=$('#tr-'+id);if(!box)return;
-  if(t){t.classList.remove('hidden');words(id);}box.scrollIntoView({behavior:'smooth',block:'start'});
+  if(t){t.classList.remove('hidden');words(id);}reveal(box);
   const c=conv(id);if(c.audio&&ACT&&at)listen(id,at);});
 wireProv();
 
@@ -472,7 +573,7 @@ $('#find-go').onclick=doFind;$('#find-q').onkeydown=e=>{if(e.key==='Enter')doFin
 
 window.__tpIds=D.topicIds||null;
 // Back: inside the app, close this sheet; in a subspace, back to the whole space; otherwise the browser's back.
-$('#back').onclick=()=>{const tp=new URLSearchParams(location.search).get('topic');
+$('#back').onclick=()=>{if(OPEN){closeScreen();return;}const tp=new URLSearchParams(location.search).get('topic');
   if(tp){location.href=location.pathname+'?s='+encodeURIComponent(SLUG);return;}
   try{if(window.parent!==window&&window.parent.closeSheets){window.parent.closeSheets();return;}}catch(e){}
   if(history.length>1)history.back();else location.href='/';};
@@ -507,7 +608,7 @@ function loadSeeds(){if(!ACT)return;actCall('seeds',{slug:SLUG}).then(r=>Promise
 }).catch(e=>{$('#seeds').innerHTML='<p class="tag">'+esc(e.message)+'</p>';});}
 loadSeeds();
 document.querySelectorAll('[data-harvest]').forEach(b=>b.onclick=()=>{b.disabled=true;b.textContent='Harvesting…';
-  actCall('harvest',{slug:SLUG,conv:b.dataset.harvest}).then(r=>{b.textContent=r.ids.length+' seeds harvested';loadSeeds();$('#seeds').scrollIntoView({behavior:'smooth'});}).catch(e=>{b.disabled=false;b.textContent='Harvest seeds';say(e.message);});});
+  actCall('harvest',{slug:SLUG,conv:b.dataset.harvest}).then(r=>{b.textContent=r.ids.length+' seeds harvested';loadSeeds();reveal($('#seeds'));}).catch(e=>{b.disabled=false;b.textContent='Harvest seeds';say(e.message);});});
 document.querySelectorAll('[data-projseed]').forEach(b=>b.onclick=()=>{b.disabled=true;actCall('projseed',{slug:SLUG,project:b.dataset.projseed}).then(()=>{b.textContent='Proposed as a seed';loadSeeds();}).catch(e=>{b.disabled=false;say(e.message);});});
 
 // Highlights: consent per person, then out to a public page or (host only) into another space.
@@ -564,9 +665,9 @@ $('#marks').innerHTML=marks.length?marks.map(m=>{const mine=m.consent&&m.consent
       ${m.clip&&all&&m.status!=='public'?`<button data-mpub="${esc(m.id)}">Make the soundbite public</button>`:''}
       ${(m.by===ME||ME==='jay')?`<button class="link" data-mdrop="${esc(m.id)}">Remove</button>`:''}</div>
     <div id="mb-${esc(m.id)}"></div>${m.link?`<div class="row"><a href="${esc(m.link)}" target="_blank" rel="noopener">Its public page</a> <button class="link" data-mback="${esc(m.id)}">Take it back</button></div><div class="row">${shareOut(m.link,'Listen: '+(m.convTitle||'a conversation'))}</div>`:''}</div>`;}).join('')
-  :'<p class="tag">Nothing marked yet. Open a transcript above and tap two lines.</p>';
+  :'<p class="tag">Nothing marked yet. Open a transcript in Conversations and tap two lines.</p>';
 const mset=(id,act,msg)=>actCall('markset',{slug:SLUG,id,act}).then(()=>{say(msg);if(REFRESH)REFRESH().then(x=>show(x)).catch(()=>{});}).catch(e=>say(e.message));
-document.querySelectorAll('[data-ms]').forEach(b=>b.onclick=()=>{const m=marks.find(x=>x.id===b.dataset.ms);const box=$('#conv-'+m.conv);if(box)box.scrollIntoView({behavior:'smooth',block:'start'});playStretch(m.conv,m.from,m.to);});
+document.querySelectorAll('[data-ms]').forEach(b=>b.onclick=()=>{const m=marks.find(x=>x.id===b.dataset.ms);reveal($('#conv-'+m.conv));playStretch(m.conv,m.from,m.to);});
 document.querySelectorAll('[data-mok]').forEach(b=>b.onclick=()=>{b.disabled=true;mset(b.dataset.mok,'ok','Your yes is in.');});
 document.querySelectorAll('[data-mpriv]').forEach(b=>b.onclick=()=>{b.disabled=true;mset(b.dataset.mpriv,'private','Kept private.');});
 document.querySelectorAll('[data-mdrop]').forEach(b=>b.onclick=()=>{b.disabled=true;mset(b.dataset.mdrop,'drop','Removed.');});
@@ -644,7 +745,7 @@ $('#highlights').innerHTML=hls.filter(h=>h.kind==='Highlight').length?hls.filter
       ${all&&ACT&&ACT.key&&h.visibility!=='shared'?`<select data-hlto="${esc(h.id)}" aria-label="Into another space"><option value="">Into another space...</option></select>`:''}</div></div>`;}).join('')
   :'<p class="tag">No highlights yet.</p>';
 const hlCall=actCall;
-$('#hl-go').onclick=()=>{const convs=[...document.querySelectorAll('[data-hl]:checked')].map(c=>c.dataset.hl);if(!convs.length){$('#hl-say').textContent='Tick at least one conversation below first.';return;}
+$('#hl-go').onclick=()=>{const convs=[...document.querySelectorAll('[data-hl]:checked')].map(c=>c.dataset.hl);if(!convs.length){$('#hl-say').textContent='Tick at least one conversation under Conversations first.';return;}
   $('#hl-go').disabled=true;$('#hl-say').textContent='Writing the highlight…';
   hlCall('highlight',{slug:SLUG,convs}).then(()=>{$('#hl-say').textContent='Made. Each person in the space says yes before it travels.';if(REFRESH)REFRESH().then(x=>show(x)).catch(()=>{});})
     .catch(e=>$('#hl-say').textContent='That did not work: '+e.message).then(()=>{$('#hl-go').disabled=false;});};
@@ -687,13 +788,15 @@ if(sels.length&&ACT&&ACT.key){post('list',{},headers()).then(l=>{const opts=(l.s
       .catch(e=>{am.disabled=false;$('#marianne-say').textContent=e.message;});};
   wireProv();}
 $('#distilled').innerHTML=
-  D.docs.filter(d=>!['Highlight','Presentation','Bridge','From another conversation','Finding','Share','Photo','Card','Reading'].includes(d.kind)).map(d=>`<details class="box"><summary>${esc(d.title)}</summary><span class="tag">${esc(d.kind||'Drafted')} ${esc(d.when||'')}${fromTag(d.from)}${byTag(d)}</span>${d.note?`<p class="next">${esc(d.note)}</p>`:''}<div class="tr">${esc(d.body)}</div>${provLine(d)}</details>`).join('')+
+  D.docs.filter(d=>!KINDS.includes(d.kind)).map(d=>`<details class="box"><summary>${esc(d.title)}</summary><span class="tag">${esc(d.kind||'Drafted')} ${esc(d.when||'')}${fromTag(d.from)}${byTag(d)}</span>${d.note?`<p class="next">${esc(d.note)}</p>`:''}<div class="tr">${esc(d.body)}</div>${provLine(d)}</details>`).join('')+
   `<details class="box" open><summary>Key points</summary><ul class="pts">${D.convs.flatMap(c=>c.points).map(p=>`<li>${esc(p)}</li>`).join('')}</ul></details>`+
   `<details class="box"><summary>Words worth keeping</summary>${D.convs.flatMap(c=>c.quotes.map(q=>`<div class="quote">${esc(q)}<br><span class="tag">${esc(c.title)}</span></div>`)).join('')}</details>`;
 
 $('#mail').innerHTML=`<div class="tag">${esc(D.update.date)} . from One Button, on behalf of Jay</div>
   <b>What grew from your conversations with Jay today</b><ul class="pts">${D.update.lines.map(l=>`<li>${esc(l)}</li>`).join('')}</ul>
   <p style="margin:12px 0 0"><u>Open the space</u> &nbsp; <span class="tag"><u>Stop these updates</u></span></p>`;
+// Redrawn with a screen open: it stays open, unless a recording is playing on it.
+{const a=$('#screen audio');if(OPEN&&!(a&&!a.paused))openScreen(OPEN,true);}
 }
 
 /* Which space, and who is looking.
@@ -711,13 +814,41 @@ try{if(SLUG)localStorage.setItem('ob.space.last',SLUG);else if(location.origin==
 // (Cordell, from his questionnaire) are recognised there.
 const CANOPY='https://canopy-website-ef7a8.web.app', ON_CANOPY=location.origin===CANOPY;
 const WEAVE=CANOPY+'/api/weave-trust', API=ON_CANOPY?'https://one-button-jay.web.app/api/space/':'/api/space/';
+// Your voice is yours: this browser's own lock pair. The private half is made so it cannot be
+// copied out and never leaves this device; the public half goes to the space, so recordings are
+// locked for it. A locked recording comes with this device's wrapped key and is opened here.
+const LK={db:null,me:null};
+function lkDb(){return LK.db||(LK.db=new Promise((ok,no)=>{const q=indexedDB.open('ob-lock',1);q.onupgradeneeded=()=>q.result.createObjectStore('k');q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error);}));}
+const lkGet=k=>lkDb().then(db=>new Promise((ok,no)=>{const q=db.transaction('k').objectStore('k').get(k);q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error);}));
+const lkPut=(k,v)=>lkDb().then(db=>new Promise((ok,no)=>{const t=db.transaction('k','readwrite');t.objectStore('k').put(v,k);t.oncomplete=()=>ok();t.onerror=()=>no(t.error);}));
+const ub=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function lockMe(){if(LK.me)return LK.me;let me=await lkGet('me').catch(()=>null);
+  if(!me){const p=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},false,['deriveKey']),j=await crypto.subtle.exportKey('jwk',p.publicKey),pub={kty:'EC',crv:'P-256',x:j.x,y:j.y};
+    const d=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(pub.x+'.'+pub.y)));
+    me={priv:p.privateKey,pub,keyId:[...d].map(x=>x.toString(16).padStart(2,'0')).join('').slice(0,16)};await lkPut('me',me);}
+  return LK.me=me;}
+async function lockReady(slug=SLUG){const me=await lockMe(),k='ob.lock.sent.'+slug+'.'+me.keyId;try{if(localStorage.getItem(k))return me;}catch(e){}
+  const r=await fetch(API+'lockkey',{method:'POST',headers:{...headers(),'Content-Type':'application/json'},body:JSON.stringify({slug,pub:me.pub,device:'browser',...(ACT&&ACT.token?{token:ACT.token()}:{})})});
+  if(r.ok)try{localStorage.setItem(k,'1');}catch(e){}
+  return me;}
+async function recBlob(conv,slug=SLUG){const me=await lockReady(slug);
+  const r=await fetch(API+'audio?slug='+encodeURIComponent(slug)+'&conv='+encodeURIComponent(conv)+'&kid='+me.keyId+tokenQ(),{method:'POST',headers:headers()});
+  if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.error||String(r.status));}
+  if(r.headers.get('x-ob-locked')!=='1')return r.blob();
+  const w=JSON.parse(new TextDecoder().decode(ub(r.headers.get('x-ob-wrap')||''))),buf=new Uint8Array(await r.arrayBuffer());
+  const epk=await crypto.subtle.importKey('jwk',w.epk,{name:'ECDH',namedCurve:'P-256'},false,[]);
+  const kek=await crypto.subtle.deriveKey({name:'ECDH',public:epk},me.priv,{name:'AES-GCM',length:256},false,['decrypt']);
+  const key=await crypto.subtle.importKey('raw',await crypto.subtle.decrypt({name:'AES-GCM',iv:ub(w.iv)},kek,ub(w.ct)),'AES-GCM',false,['decrypt']);
+  return new Blob([await crypto.subtle.decrypt({name:'AES-GCM',iv:buf.slice(0,12)},key,buf.slice(12))],{type:r.headers.get('x-ob-type')||'audio/mp4'});}
 // Every screen before the space itself: a heading, a line, and optionally a small form.
 function gate(t,x,html){$('#body').classList.add('hidden');$('#gate').classList.remove('hidden');$('#gate-t').textContent=t;$('#gate-x').textContent=x;
   let m=$('#gate-more');if(!m){m=document.createElement('div');m.id='gate-more';$('#gate').appendChild(m);}m.innerHTML=html||'';return m;}
 // Every 10 seconds, while the page is in view, the space is fetched again and redrawn only if
 // something changed, so what one person adds shows up for the other without reloading.
 let LAST='',POLL=null,REFRESH=null;
-function show(D,again){$('#gate').classList.add('hidden');$('#body').classList.remove('hidden');
+// The screen open over the front page (a moment or a card), the sections showing all, and where the front page was.
+let OPEN=null,ALLOF=new Set(),FRONTY=0;
+function show(D,again){lockReady().catch(()=>{});$('#gate').classList.add('hidden');$('#body').classList.remove('hidden');
   const s=JSON.stringify(D);if(s!==LAST){LAST=s;render(D);}
   if(again){REFRESH=again;if(!POLL)POLL=setInterval(()=>{if(!document.hidden)again().then(d=>show(d)).catch(()=>{});},10000);}
   $('#put').classList.toggle('hidden',!ACT);}
@@ -953,7 +1084,7 @@ function gatherOpen(topic,FULL){
   const onEvent=(k,id,txt)=>{if(k==='pod'){nativeState(txt);return;}const f=waiters[id];if(f){delete waiters[id];f(txt||'');}};
   window.obNativeEvent=window.obNativeEvent||onEvent;
   window.addEventListener('message',e=>{const m=e.data&&e.data.obNative;if(m)onEvent(m[0],m[1],m[2]);});
-  const nativeParts=()=>EP.parts.map(x=>x.kind==='clip'?{...x,src:EP.audio[x.conv]||''}:x);
+  const nativeParts=()=>EP.parts.map(x=>x.kind==='clip'?{...x,src:EP.locked&&EP.locked[x.conv]?'':(EP.audio[x.conv]||'')}:x);
   function auth(){const h={'Content-Type':'application/json'},b={slug:SL,topic:TP};
     try{const act=typeof ACT!=='undefined'?ACT:null;if(act&&act.key)h['x-ob-key']=act.key;else if(act&&act.token)b.token=act.token();}catch(e){}
     if(!h['x-ob-key']&&!b.token){try{const k=(window.OBNative&&OBNative.apiKey&&OBNative.apiKey())||JSON.parse(localStorage.getItem('ob-key')||'""');if(k)h['x-ob-key']=k;}catch(e){}}
@@ -976,7 +1107,11 @@ function gatherOpen(topic,FULL){
     waitT=setTimeout(fin,Math.max(3000,x.text.split(/\s+/).length*400));}
   // A stretch of a recording, from one second to another, stepping over private parts.
   function clip(x,from,to,done){const my=seq;stopAt=to;priv=x.private||[];
-    const src=EP.audio[x.conv];if(!src){done();return;}
+    // A locked recording is fetched and opened in this browser once, then played from memory.
+    const op=EP.opened||(EP.opened={});
+    if(EP.locked&&EP.locked[x.conv]&&!op[x.conv]){if(typeof recBlob!=='function'){done();return;}
+      recBlob(x.conv,SL).then(b=>{op[x.conv]=URL.createObjectURL(b);if(my===seq)clip(x,from,to,done);}).catch(()=>done());return;}
+    const src=op[x.conv]||EP.audio[x.conv];if(!src){done();return;}
     const start=()=>{A.currentTime=from;A.play().catch(()=>done());};
     if(A.dataset.conv!==x.conv){A.dataset.conv=x.conv;A.src=src;A.onloadedmetadata=()=>{A.onloadedmetadata=null;start();};A.load();}else start();
     A.ontimeupdate=()=>{if(my!==seq)return;const t=A.currentTime,p=priv.find(([a,b])=>t>=a-0.3&&t<b);if(p){A.currentTime=p[1]+0.3;return;}
@@ -1013,7 +1148,8 @@ function gatherOpen(topic,FULL){
   if('mediaSession' in navigator){try{navigator.mediaSession.setActionHandler('pause',()=>{if(playing)$('#pod-go').click();});navigator.mediaSession.setActionHandler('play',()=>{if(!playing)$('#pod-go').click();});
     navigator.mediaSession.setActionHandler('nexttrack',()=>step(1));navigator.mediaSession.setActionHandler('previoustrack',()=>step(-1));}catch(e){}}
   // Shown once someone is let in (the host's key or a member's sign-in); not in the preview.
-  const show=()=>{try{if((typeof ACT!=='undefined'&&ACT)||(window.OBNative&&OBNative.apiKey)||localStorage.getItem('ob-key'))$('#pod').classList.remove('hidden');}catch(e){}};
+  const show=()=>{try{if((typeof ACT!=='undefined'&&ACT)||(window.OBNative&&OBNative.apiKey)||localStorage.getItem('ob-key')){$('#pod').classList.remove('hidden');$('#pod-sec').classList.remove('hidden');}}catch(e){}
+    if(document.documentElement.classList.contains('podonly'))$('#more').open=$('#pod-sec').open=true;};
   show();setTimeout(show,1500);setTimeout(show,5000);
   if(NP){try{OBNative.podCmd('state',0);}catch(e){}
     // Already playing on the phone: load this episode's parts quietly so the controls follow it.
@@ -1033,6 +1169,14 @@ function gatherOpen(topic,FULL){
     b.style.cssText='position:fixed;top:calc(10px + env(safe-area-inset-top));right:12px;z-index:999;font:600 15px Inter,sans-serif;background:#1A1A1A;color:#fff;border:0;padding:10px 16px;min-height:44px;cursor:pointer';
     b.onclick=()=>location.replace('/');document.body.appendChild(b);}
 })();
+</script>
+<script>
+// Opens the linked moment once its conversation is on the page: the words there, and the recording
+// from that second when it can play.
+(function(){const m=window.__MOMENT;if(!m)return;let n=0;
+  const go=setInterval(()=>{if(++n>80){clearInterval(go);return;}
+    if(!document.getElementById('conv-'+m.c)||typeof wireProv!=='function')return;clearInterval(go);
+    const b=document.createElement('button');b.dataset.prov=m.c;b.dataset.at=m.t;b.hidden=true;document.body.appendChild(b);wireProv();b.click();b.remove();},400);})();
 </script>
 </body>
 </html>
