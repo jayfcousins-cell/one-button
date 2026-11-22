@@ -674,7 +674,7 @@ function save(){ LS.set('ob-notes',notes); queueSync(); syncAlarms(); try{syncPl
 
 /* Sync (stage 1): the server keeps the master copy so phone and browser agree. Per task, the
  * latest change wins. Coordinates never go up: they live in WHERE, on this device only. */
-const SYNC_FIELDS=['ext','wait','waiters','text','cat','done','ts','updated','subs','due','place','deleted','store','doneAt','every','everyBy','hist','aisle','noAlarm','alarmSeen','remind','snooze','project','from','routine','note','url','ask','hold','photo','by','win','rank'];
+const SYNC_FIELDS=['ext','wait','waiters','text','cat','done','ts','updated','subs','due','place','deleted','store','doneAt','every','everyBy','hist','aisle','noAlarm','alarmSeen','remind','snooze','project','from','routine','note','url','ask','hold','photo','by','win','rank','rwin','rmins'];
 function syncShape(n){const o={id:String(n.id)};SYNC_FIELDS.forEach(k=>{if(n[k]!==undefined)o[k]=n[k];});return o;}
 function syncSig(n){return JSON.stringify(syncShape({...n,updated:0}));}
 let synced=LS.get('ob-synced',{}); // id -> what the server last agreed on
@@ -895,7 +895,7 @@ async function spendSaid(t){if(!SPEND_RE.test(t))return '';
 // Words for Claude, from either button: a change to the app, or a request. Returns what to show, or '' if not for Claude.
 async function toClaude(t){
   if(APP_CHANGE(t)){const p=PROJ.projects.find(isBuild);
-    try{await askClaudeDirect(t.replace(FOR_CLAUDE,'').trim()||t,{app:true,project:p?p.id:''});return 'change to the app sent: Claude will show you a plan first';}
+    try{await askClaudeDirect(t.replace(FOR_CLAUDE,'').trim()||t,{app:true,project:p?p.id:''});return 'change to the app sent: Claude will make it and put it live';}
     catch{return 'could not reach Claude, tap to try again';}}
   if(FOR_CLAUDE.test(t)){try{await askClaudeDirect(t.replace(FOR_CLAUDE,'').trim()||t);return 'sent to Claude';}catch{return 'could not reach Claude, tap to try again';}}
   return '';}
@@ -1203,7 +1203,8 @@ function renderNotes(){
   const fromConv=n=>!!n.from&&n.from!=='button';
   const triage=filter==='all'?items.filter(n=>n.hold||(!n.triaged&&!n.every&&(fromConv(n)||n.ask||n.photo)&&(n.ts||0)>now3-FRESH)):[];items=items.filter(n=>!triage.includes(n));
   // Triage is one row here; tapping it goes through them one at a time (renderTri).
-  if(filter==='all'){const r=triRow();if(r)list.appendChild(r);}
+  if(filter==='all'){const r=rhNowRows();if(r)list.appendChild(r);const t=triRow();if(t)list.appendChild(t);}
+  items=items.filter(n=>!n.routine||rhNow(n));
   // The projects ticked for the main screen come first, each with its own to-dos under it;
   // everything else follows by kind of action.
   const top=document.documentElement.classList.contains('backend')?[]:PROJ.projects.filter(p=>p.main&&projLive(p)),inTop=new Set();
@@ -1468,7 +1469,7 @@ function renderTaskMore(n){const box=$('#nd-more');if(!box)return;const p=PROJ.p
   if(a&&a.status==='done'&&!SEEN.includes(a.id))seeAsks([a.id]);
   const op=$('#nd-openp');if(op)op.onclick=()=>{closeSheets();if(lock.classList.contains('on'))hideLock();openProject(p);};
   $('#nd-claude').onclick=e=>{e.target.disabled=true;claudeTask(n);};
-  $('#nd-done').onclick=()=>{tick(n);noteWhere(n.id,'done',fixNow());save();closeSheets();renderNotes();};}
+  $('#nd-done').onclick=()=>{const back=TRI_BACK;TRI_BACK=false;tick(n);if(back)n.triaged=true;noteWhere(n.id,'done',fixNow());save();closeSheets();renderNotes();if(back)openTriage();};}
 // Ticked projects head the to-do list on the main screen.
 function renderProjMain(){renderNotes();}
 // What the laptop last read from the project's vault folder and dashboard (p.vault), if it has.
@@ -1651,7 +1652,7 @@ function renderP1(){const p=PROJ.projects.find(x=>x.id===P1.id)||P1;P1=p;$('#p1-
   const of=$('#p1-offer'),og=$('#p1-offer-go');const offer=async()=>{const to=of.value.trim().toLowerCase(),nt=$('#p1-offer-note');if(!to){nt.textContent='Type their One Button name first';return;}if(!p.id){nt.textContent='Save the project first (set a status), then offer it';return;}
     og.disabled=true;nt.textContent='Offering...';try{const o=await shareCall('offer',{project:p.id,to});showToast('Offered to '+o.to+'; it reaches them when they next open One Button');of.value='';await projRefresh();renderP1();}catch(e){nt.textContent='Could not offer it: '+(e.message||'no reply');og.disabled=false;}};
   if(of){of.onchange=offer;og.onclick=offer;}
-  $('#p1-speak').onclick=()=>speakOnce($('#p1-status'),async t=>{try{const a=await speakToProject(p,t);$('#p1-status').textContent=a.kind==='app'?'Sent. Claude will show you a plan first.':'Sent to Claude.';}catch{$('#p1-status').textContent='Could not send it';}});
+  $('#p1-speak').onclick=()=>speakOnce($('#p1-status'),async t=>{try{const a=await speakToProject(p,t);$('#p1-status').textContent=a.kind==='app'?'Sent. Claude will make it and put it live.':'Sent to Claude.';}catch{$('#p1-status').textContent='Could not send it';}});
   b.querySelectorAll('[data-st]').forEach(x=>x.onclick=async()=>{await projSave({...p,status:x.dataset.st});renderP1();});
   $('#p1-main').onchange=e=>projSave({...p,main:e.target.checked});
   const put=async ch=>{await projSave({...p,...ch});renderP1();};
@@ -1708,7 +1709,7 @@ function renderToday(){const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDa
   $('#td-title').textContent=TD_DAY===0?'Today':TD_DAY===1?'Tomorrow':d.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'});
   const box=$('#td-body'),days=Array.from({length:31},(_,i)=>{const x=new Date();x.setHours(12,0,0,0);x.setDate(x.getDate()+i);
     const n=todayItems(dayKey(x)).length;return `<button class="chip${i===TD_DAY?' on':''}" data-tdd="${i}" style="flex:none">${i===0?'Today':i===1?'Tomorrow':x.toLocaleDateString(undefined,{weekday:'short',day:'numeric'})}${n?' . '+n:''}</button>`;}).join('');
-  const rh=TD_DAY?[]:routines().filter(n=>!n.done);
+  const rh=TD_DAY?[]:routines().filter(n=>!n.done&&rhNow(n));
   box.innerHTML=`<div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;margin-bottom:10px">${days}</div>`+(rh.length?'<div class="iv-h">My rhythm today</div>'+rh.map(n=>'<div class="note-item"><div class="ntext">'+escapeHtml(n.text)+(n.place?'<div class="nmeta">'+escapeHtml(n.place)+'</div>':'')+'</div><button class="ndone" data-rhd="'+n.id+'" title="done">&#10003;</button></div>').join('')+'<div class="iv-h">The day</div>':'')+(items.length?'':'<p class="note">Nothing in the calendar or on the list with a time this day.</p>')+items.map((it,i)=>{
     const r=relatedTo(it.title,it.n&&it.n.id),more=r.tasks.length+r.projects.length+r.convs.length;
     return `<div class="td-item"><div class="td-time">${it.allDay?'All day':hm(it.t)}</div><div class="td-main">
@@ -1841,6 +1842,27 @@ function renderTaskPlace(n){const box=$('#nd-place');if(!box)return;const cur=pl
  * Set up in Settings; they come first on the lock screen and in Today. */
 const RHYTHM_IDEAS=['Go for a swim','Yoga','Stretch','Leave my place clean'];
 const routines=()=>notes.filter(n=>n.routine&&!n.deleted);
+/* Timed rhythm (22 Nov 2026): "Stretch, 7:00 until 9:00, 10 min timer". It shows from its start
+ * time with a chime, goes for the day once its window closes (done late is pointless), and can run
+ * a timer that chimes at the end. Gentle: it sits at the top of the front page and lock screen. */
+const hmOf=s=>{const m=String(s||'').match(/^(\d{1,2}):(\d{2})$/);return m?+m[1]*60+ +m[2]:null;};
+function rhNow(n){const [a,b]=String(n.rwin||'').split('-').map(hmOf);if(a==null)return true;const d=new Date(),m=d.getHours()*60+d.getMinutes();return m>=a&&m<(b==null?a+120:b);}
+let RH_T=null;
+function rhStop(){if(RH_T){clearInterval(RH_T.t);RH_T=null;}}
+function rhChime(){try{const ctx=new AudioContext();[880,1175,1568].forEach((f,i)=>{const o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+i*.3;o.frequency.value=f;o.connect(g);g.connect(ctx.destination);g.gain.setValueAtTime(.2,t);g.gain.exponentialRampToValueAtTime(.001,t+.6);o.start(t);o.stop(t+.6);});navigator.vibrate&&navigator.vibrate([200,100,200]);}catch(e){}}
+function rhStart(n){rhStop();const end=Date.now()+n.rmins*60000;
+  RH_T={id:n.id,t:setInterval(()=>{const left=Math.max(0,end-Date.now());
+    document.querySelectorAll(`[data-rhclock="${n.id}"]`).forEach(el=>el.textContent=' . '+Math.floor(left/60000)+':'+String(Math.floor(left/1000)%60).padStart(2,'0')+' left');
+    if(!left){rhStop();rhChime();showToast(n.text+': time is up');renderNotes();}},1000)};renderNotes();}
+function rhNowRows(){const ns=routines().filter(n=>!n.done&&n.rwin&&rhNow(n));if(!ns.length)return null;const box=document.createElement('div');box.className='lk-ready';
+  box.innerHTML=`<div class="lk-ready-t">Now</div>`+ns.map((n,i)=>`<div class="bl-row need" style="cursor:default;flex-wrap:wrap;gap:8px"><span class="bl-row-t" style="white-space:normal">${escapeHtml(n.text)}<span class="nmeta" data-rhclock="${n.id}"> . until ${escapeHtml(String(n.rwin).split('-')[1]||'')}</span></span>`
+    +(n.rmins?`<button class="tbtn" data-rhgo="${i}" style="min-height:44px">${RH_T&&RH_T.id===n.id?'Stop':'Start '+n.rmins+' min'}</button>`:'')+`<button class="tbtn" data-rhdone="${i}" style="min-height:44px">Done</button></div>`).join('');
+  box.querySelectorAll('[data-rhdone]').forEach(b=>b.onclick=()=>{const n=ns[+b.dataset.rhdone];if(RH_T&&RH_T.id===n.id)rhStop();tick(n);noteWhere(n.id,'done',fixNow());save();renderNotes();showToast('Done: '+n.text);});
+  box.querySelectorAll('[data-rhgo]').forEach(b=>b.onclick=()=>{const n=ns[+b.dataset.rhgo];if(RH_T&&RH_T.id===n.id){rhStop();renderNotes();}else rhStart(n);});
+  return box;}
+// A chime when a window opens, once a day per item, and the front page redrawn so it appears.
+setInterval(()=>{const r=LS.get('ob-rh-rung',{}),day=new Date().toDateString();
+  for(const n of routines()){if(n.done||!n.rwin||!rhNow(n)||r[n.id]===day)continue;r[n.id]=day;LS.set('ob-rh-rung',r);rhChime();showToast('Time for: '+n.text);renderNotes();}},30000);
 function renderRhythm(){const box=$('#rhythm-list');if(!box)return;
   box.innerHTML=routines().map((n,i)=>`<div class="note-item"><div class="ntext" data-rh="${i}">${escapeHtml(n.text)}<div class="nmeta">${n.every===1?'daily':n.every===7?'weekly':n.every===30?'monthly':'every '+n.every+' days'}${n.place?' . '+escapeHtml(n.place):''}${n.done?' . done for now':''}</div></div>
     <button class="tbtn" data-rh-del="${i}" aria-label="Remove">&times;</button></div>`).join('')||'<p class="note">Nothing yet.</p>';
@@ -1908,13 +1930,16 @@ function openNote(id){
   $('#nd-cats').querySelectorAll('[data-setcat]').forEach(b=>b.onclick=()=>{n.cat=b.dataset.setcat;save();renderNotes();openNote(id);});
   $('#nd-every').innerHTML='<span class="nmeta" style="margin-right:6px">Repeats</span>'+EVERY.map(([d,l])=>`<button class="chip${(n.every||0)===d?' on':''}" data-every="${d}">${l}</button>`).join('')
     +(n.every&&!EVERY.some(([d])=>d===n.every)?`<button class="chip on">every ${n.every} days</button>`:'')
-    +`<button class="chip${n.routine?' on':''}" data-rh-tog>${n.routine?'In my rhythm':'+ Add to my rhythm'}</button>`;
+    +`<button class="chip${n.routine?' on':''}" data-rh-tog>${n.routine?'In my rhythm':'+ Add to my rhythm'}</button>`
+    +(n.routine?`<div class="iv-row" style="margin-top:8px;gap:6px;align-items:center;flex-wrap:wrap;width:100%"><span class="nmeta">At</span><input type="time" class="nd-when" id="nd-rh-a" value="${String(n.rwin||'').split('-')[0]}" aria-label="Shows from" style="width:auto"><span class="nmeta">until</span><input type="time" class="nd-when" id="nd-rh-b" value="${String(n.rwin||'').split('-')[1]||''}" aria-label="Gone after" style="width:auto"><input type="number" min="0" max="180" class="nd-when" id="nd-rh-m" value="${n.rmins||''}" placeholder="0" aria-label="Timer in minutes" style="width:64px"><span class="nmeta">min timer</span></div>`:'');
   $('#nd-every').querySelectorAll('[data-every]').forEach(b=>b.onclick=()=>{n.every=Number(b.dataset.every);n.everyBy='you';save();renderNotes();openNote(id);});
   // This task itself goes into My rhythm (daily unless it already repeats), or back out on a second tap.
   $('#nd-every').querySelector('[data-rh-tog]').onclick=()=>{
     if(n.routine){n.routine=false;showToast('Taken out of your rhythm');}
     else{Object.assign(n,{routine:true,every:n.every||1,everyBy:'you',done:false});delete n.doneAt;showToast('Added to your rhythm');}
     save();renderNotes();renderRhythm();openNote(id);};
+  if(n.routine){const upd=()=>{const a=$('#nd-rh-a').value,b=$('#nd-rh-b').value;n.rwin=a?a+'-'+b:'';n.rmins=Math.max(0,parseInt($('#nd-rh-m').value,10)||0);n.updated=Date.now();save();renderNotes();};
+    ['#nd-rh-a','#nd-rh-b','#nd-rh-m'].forEach(s=>$(s).onchange=upd);}
   const h=(n.hist||[]).length;
   $('#nd-every-x').textContent=n.every?(n.everyBy==='learned'?`Learned from ${h} times you've done this. `:'')+`Comes back ${n.every===1?'the next day':'after '+n.every+' days'} once ticked off.`:(h>1?`Done ${h} times so far.`:'');
   renderShop(n);
@@ -2338,6 +2363,7 @@ document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{
   const ivBack=($('#sheet-iv').classList.contains('open')&&ivFromList)||(spaceOpen&&SP_FROM==='#sheet-ivs'); ivOpen=null;SP_FROM='';
   spFrame('about:blank');
   closeSheets(); if(noteOpen) renderNotes();
+  if(noteOpen&&TRI_BACK){TRI_BACK=false;openTriage();}
   if(ivBack) openSheet('#sheet-ivs');
 });
 
@@ -2395,7 +2421,7 @@ function renderLock(){
   const lkBook=items.filter(x=>x.by==='book'&&!x.done&&/^https:\/\//.test(x.url||''));
   const bookRow=t=>`<a class="bl-row need" href="${escapeHtml(t.url)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none"><span class="bl-row-t">${escapeHtml(t.text)}</span><span class="bl-row-s">Answer</span></a>`;
   // Everything waiting on Jay is one Triage row; what Claude is still on stays in view.
-  {const r=triRow();if(r)lkList.appendChild(r);}
+  {const r=rhNowRows();if(r)lkList.appendChild(r);const t=triRow();if(t)lkList.appendChild(t);}
   if(lkWork.length){const box=document.createElement('div');box.innerHTML=lkWork.map(workRow).join('');lkList.appendChild(box);}
   const open=LS.get('ob-lockopen',{});
   // First the daily rhythm, then whatever belongs to the place the phone is at, then the kinds.
@@ -2404,7 +2430,7 @@ function renderLock(){
   const tday=dayKey(Date.now()),dueToday=items.filter(n=>!n.routine&&dueAt(n)&&dayKey(dueAt(n))===tday).sort((a,b)=>dueAt(a)-dueAt(b));
   const evToday=EVENTS.filter(e=>dayKey(e.begin)===tday&&(e.allDay||e.end>Date.now()));
   const firsts=new Set([...items.filter(n=>n.routine),...here,...dueToday]);
-  const GROUPS={projects:{label:'Projects',c:'var(--spark)',items:[]},today:{label:'Today',c:'#FFFFFF',items:dueToday,events:evToday},rhythm:{label:'My rhythm',c:'var(--spark)',items:loose.filter(n=>n.routine)},here:{label:HERE?'Here: '+HERE.name:'',c:'#1A1A1A',items:here}};
+  const GROUPS={projects:{label:'Projects',c:'var(--spark)',items:[]},today:{label:'Today',c:'#FFFFFF',items:dueToday,events:evToday},rhythm:{label:'My rhythm',c:'var(--spark)',items:loose.filter(n=>n.routine&&rhNow(n))},here:{label:HERE?'Here: '+HERE.name:'',c:'#1A1A1A',items:here}};
   for(const key of ['today','projects','rhythm','here','buy','fix','check','do']){
     let group=GROUPS[key]?GROUPS[key].items:loose.filter(n=>!firsts.has(n)&&(CAT[n.cat]?n.cat:'do')===key);if(key==='buy')group=group.slice().sort((a,b)=>(shopOf(a).shop||'~').localeCompare(shopOf(b).shop||'~'));
     const evs=key==='today'?evToday:[],prs=key==='projects'?lkPrs:[];
@@ -2455,7 +2481,7 @@ function lockProjectBody(p,depth=0){const box=document.createElement('div');box.
   if(p.id)projExtra(p,box);
   const say=box.querySelector('[data-lsay]');if(say)say.onclick=()=>speakOnce(box.querySelector('[data-lstat]'),async t=>{
     const m=t.match(/^(?:hey |ok |okay )?(?:claude|cloud|clawed)\b[,.:]?\s*/i);
-    if(m){try{const a=await speakToProject(p,t.slice(m[0].length));showToast(a.kind==='app'?'Claude will show you a plan first':'Claude is on it');}catch{showToast('Could not reach Claude');}}
+    if(m){try{const a=await speakToProject(p,t.slice(m[0].length));showToast(a.kind==='app'?'Claude will make it and put it live':'Claude is on it');}catch{showToast('Could not reach Claude');}}
     else{const now=Date.now();notes.unshift({id:now,text:t,cat:'do',done:false,ts:now,updated:now,subs:[],due:'',place:'',project:p.id});save();showToast('Added to '+p.name);}
     renderNotes();});
   wireAskCards(box);
@@ -3564,7 +3590,7 @@ setInterval(()=>{if(!document.hidden&&ASKS.some(a=>askActive(a)&&askStage(a)!=='
   document.body.appendChild(bar);
   $('#pv-back').onclick=()=>{location.href='https://one-button-jay.web.app/?app=android';};
   if(id)$('#pv-ok').onclick=async()=>{try{const r=await fetch(API+'/api/interview/approve',{method:'POST',headers:obHeaders(),body:JSON.stringify({askId:id})});if(!r.ok)throw 0;
-    $('#pv-status').textContent='Approved: going live in about a minute. Taking you back.';setTimeout(()=>$('#pv-back').click(),2500);}catch{$('#pv-status').textContent='Could not reach the server';}};
+    $('#pv-status').textContent='Approved: going live in about a minute. Back to Triage.';setTimeout(()=>{location.href='https://one-button-jay.web.app/?app=android&tri=1';},1500);}catch{$('#pv-status').textContent='Could not reach the server';}};
   $('#pv-say').onclick=()=>speakOnce($('#pv-status'),async t=>{try{const parent=ASKS.find(a=>a.id===id)||{};
     const r=await fetch(API+'/api/interview/ask',{method:'POST',headers:obHeaders(),body:JSON.stringify({text:t,parent:id,project:parent.project||'',app:true})});if(!r.ok)throw 0;
     $('#pv-status').textContent='Sent. Claude will plan it on top of this preview; the plan comes to the live app.';}catch{$('#pv-status').textContent='Could not send it';}});})();
@@ -3577,10 +3603,13 @@ const triageQueue=()=>{const later=LS.get('ob-proj-later',[]);const q=PROJ.propo
  * requests, Claude waiting on a plan or a preview, offers, pages not yet shared, then tasks that
  * came out of a conversation, a photo or a Claude answer and have no place yet. Each answer
  * says what happened and moves on to the next. */
-const TRI_LATER=new Set();let HANDOFFS=[];
+const TRI_LATER=new Set();let HANDOFFS=[],TRI_BACK=false,TRI_ONE='';
+// A task tied to a Claude request that has finished (answered, gone live, declined) is not for sorting.
+function triDone(n){if(!n.ask)return false;const a=ASKS.find(x=>x.id===n.ask);if(!a)return true;
+  return a.kind==='app'?!['plan','preview','waiting','picked','planning','building','checking','publishing'].includes(askStage(a)):a.status==='done';}
 const triConv=n=>!!n.from&&n.from!=='button';
 function triTasks(){const old=Date.now()-3*864e5;
-  return notes.filter(n=>!n.done&&!n.deleted&&n.cat!=='have'&&onList(n)&&n.by!=='book'&&(n.hold||(!n.triaged&&!n.every&&(triConv(n)||n.ask||n.photo)&&(n.ts||0)>old))).sort(byRank);}
+  return notes.filter(n=>!n.done&&!n.deleted&&n.cat!=='have'&&onList(n)&&n.by!=='book'&&!triDone(n)&&(n.hold||(!n.triaged&&!n.every&&(triConv(n)||n.ask||n.photo)&&(n.ts||0)>old))).sort(byRank);}
 function triQueue(){const back=document.documentElement.classList.contains('backend');
   const q=[...HANDOFFS.map(h=>({k:'hand',id:'h'+h.id,h})),
     ...notes.filter(n=>!n.done&&!n.deleted&&n.by==='book'&&/^https:\/\//.test(n.url||'')).map(n=>({k:'book',id:'b'+n.id,n})),
@@ -3598,11 +3627,23 @@ function triSource(n){const a=n.ask?ASKS.find(x=>x.id===n.ask):null,p=n.project&
 function triRow(){const n=triQueue().length;if(!n)return null;const box=document.createElement('div');box.className='lk-ready';
   box.innerHTML=`<button class="bl-row need" aria-label="Triage, ${n} to sort"><span class="bl-row-t">Triage . ${n} to sort</span><span class="bl-row-s">Start</span></button>`;
   box.querySelector('button').onclick=openTriage;return box;}
-function openTriage(){openSheet('#sheet-tri');renderTri();}
+function openTriage(){TRI_ONE='';openSheet('#sheet-tri');renderTri();}
 async function loadHandoffs(){if(!obKey())return;
   try{const r=await fetch(API+'/api/interview/handoffs',{method:'POST',headers:obHeaders(),body:'{}'});if(!r.ok)return;
     const h=(await r.json()).handoffs||[];if(h.map(x=>x.id).join()!==HANDOFFS.map(x=>x.id).join()){HANDOFFS=h;renderNotes();}}catch(e){}}
-function renderTri(said){const box=$('#tri-body');if(!box)return;const q=triQueue(),x=q[0];
+// The list: each thing by its title, Done right there; tap a task for its own screen (Done brings
+// you back here), anything else for its card with its own buttons.
+const triTitle=x=>x.k==='task'||x.k==='book'?x.n.text:x.k==='hand'?x.h.by+' asks Claude: '+x.h.text:x.k==='share'?'Share '+(x.l.title||x.p.name):x.k==='ask'?'Claude: '+askWords(x.a):'An offer';
+const triMeta=x=>x.k==='task'?triSource(x.n):x.k==='hand'?'Wants Claude, needs your yes':x.k==='book'?'Booking request':x.k==='share'?'Page not shared yet':x.k==='ask'?(STAGE_LABEL[askStage(x.a)]||'Claude'):'Offer';
+function triList(box,q,said){
+  if(!q.length){box.innerHTML=`<p class="tri-text" aria-live="polite">${said?escapeHtml(said)+'. ':''}All sorted.</p><button class="save" id="tri-close">Close</button>`;
+    $('#tri-close').onclick=()=>{closeSheets();renderNotes();};return;}
+  box.innerHTML=`<div class="nmeta" aria-live="polite" style="margin-bottom:6px">${said?escapeHtml(said)+' . ':''}${q.length} to sort</div>`
+    +q.map((x,i)=>`<div class="note-item"><div class="ntext" role="button" tabindex="0" data-tro="${i}" style="cursor:pointer">${escapeHtml(triTitle(x))}<div class="nmeta">${escapeHtml(triMeta(x))}</div></div>${x.k==='task'?`<button class="tbtn" data-trd="${i}" style="min-height:44px">Done</button>`:''}</div>`).join('');
+  box.querySelectorAll('[data-tro]').forEach(el=>el.onclick=()=>{const x=q[+el.dataset.tro];if(x.k==='task'){TRI_BACK=true;openNote(x.n.id);}else{TRI_ONE=x.id;renderTri();}});
+  box.querySelectorAll('[data-trd]').forEach(b=>b.onclick=()=>{const n=q[+b.dataset.trd].n;tick(n);noteWhere(n.id,'done',fixNow());n.triaged=true;save();renderNotes();renderTri('Done');});}
+function renderTri(said){const box=$('#tri-body');if(!box)return;const q=triQueue(),x=TRI_ONE&&q.find(y=>y.id===TRI_ONE);
+  if(!x){TRI_ONE='';triList(box,q,said);return;}
   if(!x){box.innerHTML=`<p class="tri-text" aria-live="polite">${said?escapeHtml(said)+'. ':''}All sorted.</p><button class="save" id="tri-close">Close</button>`;
     $('#tri-close').onclick=()=>{closeSheets();renderNotes();};return;}
   let body='',acts='';
@@ -3619,8 +3660,9 @@ function renderTri(said){const box=$('#tri-body');if(!box)return;const q=triQueu
   else if(x.k==='share'){body=`<div class="nmeta">A page not shared yet</div><div class="tri-text">Share with ${escapeHtml((x.p.people||[]).join(', '))}: ${escapeHtml(x.l.title||x.p.name)}</div><p><a href="${escapeHtml(x.l.url)}" target="_blank" rel="noopener">Open the page</a></p>`;
     acts=`<button class="save" data-t="shared">Shared</button><button class="tbtn" data-t="later">Later</button>`;}
   else{body=x.k==='ask'?askRow(x.a):offerRow(x.o);acts=`<button class="tbtn" data-t="later">Later</button>`;}
-  box.innerHTML=`<div class="nmeta" aria-live="polite">${said?escapeHtml(said)+' . ':''}${q.length>1?'1 of '+q.length:'Last one'}</div><div class="tri-card">${body}</div><div class="cat-row tri-acts">${acts}</div>`;
-  const next=msg=>{const c=box.querySelector('.tri-card');if(c)c.classList.add('tri-go');setTimeout(()=>renderTri(msg),220);};
+  box.innerHTML=`<div class="nmeta" aria-live="polite"><button class="tbtn" id="tri-list">Back to the list</button></div><div class="tri-card">${body}</div><div class="cat-row tri-acts">${acts}</div>`;
+  const next=msg=>{TRI_ONE='';const c=box.querySelector('.tri-card');if(c)c.classList.add('tri-go');setTimeout(()=>renderTri(msg),220);};
+  $('#tri-list').onclick=()=>{TRI_ONE='';renderTri();};
   const on=(t,f)=>{const b=box.querySelector(`[data-t="${t}"]`);if(b)b[t==='proj'?'onchange':'onclick']=f;};
   const place=(n,patch,msg)=>{Object.assign(n,patch,{triaged:true,updated:Date.now()});save();renderNotes();next(msg);};
   on('later',()=>{TRI_LATER.add(x.id);next('Later');});
@@ -3640,7 +3682,7 @@ function renderTri(said){const box=$('#tri-body');if(!box)return;const q=triQueu
   if(x.k==='share')on('shared',()=>{x.l.shared=true;projSave(x.p);next('Marked shared');});
   // Claude's plans and previews, and offers, keep their own buttons; once answered they leave the queue.
   if(x.k==='ask'||x.k==='offer'){if(x.k==='ask')wireAskCards(box);else wireOffers(box);
-    box.querySelector('.tri-card').addEventListener('click',e=>{if(e.target.closest('button'))setTimeout(()=>renderTri(),900);});}}
+    box.querySelector('.tri-card').addEventListener('click',e=>{if(e.target.closest('button'))setTimeout(()=>{if(!triQueue().some(y=>y.id===x.id))TRI_ONE='';renderTri();},900);});}}
 function renderTriage(){const box=$('#proj-triage');if(!box)return;const q=triageQueue(),p=q[0];
   if(!p){box.innerHTML='';return;}
   box.innerHTML=`<div class="tr-card"><div class="iv-tag">To sort . ${q.length} left</div><div class="tr-name">${escapeHtml(p.name)}</div>
@@ -3795,6 +3837,8 @@ function boot(){
   statusEl.textContent='tap to speak';
   resetIdle();
   if(/[?&]lock=1/.test(location.search)) showLock();
+  // Back from approving a preview: straight on to the next thing in Triage.
+  if(/[?&]tri=1/.test(location.search)){try{history.replaceState(null,'',location.pathname+location.search.replace(/[?&]tri=1/,'').replace(/^&/,'?'));}catch(e){}setTimeout(()=>{if(triQueue().length)openTriage();},800);}
   if(location.hash==='#changes'){history.replaceState(null,'',location.pathname+location.search);openChanges();}
   syncNow();
   renderClaude();
