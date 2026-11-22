@@ -131,6 +131,14 @@
   .an-a.fold{display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
   .p1-task{border-bottom:1px solid var(--line,#E5E5E5);padding:10px 0}
   .p1-task.new{border-left:3px solid var(--spark);padding-left:10px;background:var(--cream-2)}
+  .qb{position:relative;margin:6px 0 14px}
+  .qb svg{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+  .qb-row{position:relative;display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:0 0 34px}
+  .qb-n{flex:0 1 46%;min-height:44px;border:2px solid var(--forest-2);background:#fff;color:var(--ink);padding:8px 10px;text-align:left;font:500 14px "Inter",sans-serif;cursor:pointer}
+  .qb-n small{display:block;margin-top:4px;font:500 11px "IBM Plex Mono",monospace;color:var(--muted)}
+  .qb-n.done{opacity:.5;border-style:dashed}
+  .qb-n.locked{border-color:var(--line);color:var(--muted)}
+  .qb-n.crit{box-shadow:0 0 0 3px var(--spark)}
   .sheet-bar{display:flex;align-items:center;justify-content:space-between;padding:18px 20px;border-bottom:1px solid var(--line)}
   .sheet-bar h2{font-family:"Inter Tight",sans-serif;font-weight:700;font-size:20px;margin:0;color:var(--ink)}
   .sheet-x{background:transparent;border:none;font-size:24px;color:var(--muted);cursor:pointer;width:36px;height:36px}
@@ -468,6 +476,7 @@
     <div class="nd-edit"><input class="nd-when" id="nd-when" placeholder="When, e.g. Friday" aria-label="When" /></div>
     <div class="nd-edit" id="nd-place"></div>
     <div class="nd-edit" id="nd-proj"></div>
+    <div class="nd-edit" id="nd-quest"></div>
     <div class="nd-edit" id="nd-space"></div>
     <div id="nd-more"></div>
     <div class="nd-edit" id="nd-alarm"></div>
@@ -1715,6 +1724,7 @@ function renderP1(){const p=PROJ.projects.find(x=>x.id===P1.id)||P1;P1=p;$('#p1-
   $('#p1-body').innerHTML=`${p.sharedFrom?`<p class="note"><b>Shared by ${escapeHtml(p.sharedFrom)}.</b> Tasks here live with them; what you add carries your name. <button class="tbtn" id="p1-leave">Leave this project</button></p>`:''}
     <button class="p1-speak" id="p1-speak">${isBuild(p)?'Speak a change to this build':'Speak to this project'}</button><div class="note" id="p1-status"></div>
     ${p1Tasks(p,open,done)}
+    ${questBoard(p)}
     ${!p.sharedFrom?`<div class="iv-row" style="align-items:center;margin:6px 0 10px"><input class="nd-when" id="p1-offer" placeholder="Offer to someone (their One Button name, e.g. simon)" aria-label="Offer this project to" style="flex:1"><button class="tbtn" id="p1-offer-go">Offer</button></div><div class="note" id="p1-offer-note"></div>
       ${madeHere.length?`<p class="note">${madeHere.map(o=>escapeHtml(o.to)+': '+(o.status==='offered'?'offered, waiting':o.status)).join(' . ')}</p>`:''}`:''}
     ${pa.length?`<div class="iv-h">With Claude</div>${pa.map(askCard).join('')}`:''}
@@ -1753,6 +1763,9 @@ function renderP1(){const p=PROJ.projects.find(x=>x.id===P1.id)||P1;P1=p;$('#p1-
   b.querySelectorAll('[data-pcx]').forEach(x=>x.onclick=()=>put({from:(p.from||[]).filter(id=>id!==convs[+x.dataset.pcx].id)}));
   b.querySelectorAll('[data-pca]').forEach(x=>x.onclick=()=>put({from:[...(p.from||[]),more[+x.dataset.pca].id]}));
   p1WireTasks(b,p);
+  const qb=$('#p1-qb');if(qb){const draw=()=>requestAnimationFrame(()=>questRiver(qb.querySelector('.qb')));
+    qb.ontoggle=()=>{LS.set('ob-qb',qb.open);if(qb.open)draw();};if(qb.open)draw();
+    qb.querySelectorAll('[data-qn]').forEach(x=>x.onclick=()=>{const n=notes.find(y=>qid(y.id)===x.dataset.qn);if(n)openNote(n.id);});}
   b.querySelectorAll('[data-pc]').forEach(x=>x.onclick=()=>openIv(convs[+x.dataset.pc].id+'.m4a',false));}
 // On a task: which project it belongs to.
 // On a task or idea: send it into a conversation space, where everyone in it sees it as a note
@@ -1767,7 +1780,48 @@ function renderTaskSpace(n){const box=$('#nd-space');if(!box)return;if(!SPACES.l
 function renderTaskProject(n){renderTaskSpace(n);const box=$('#nd-proj');if(!box)return;const live=PROJ.projects.filter(projLive);
   if(!live.length){box.innerHTML='';return;}
   box.innerHTML='<span class="nmeta" style="margin-right:6px">Project</span>'+live.map((p,i)=>`<button class="chip${n.project===p.id?' on':''}" data-tp="${i}">${escapeHtml(p.name)}</button>`).join('');
-  box.querySelectorAll('[data-tp]').forEach(b=>b.onclick=()=>{const p=live[+b.dataset.tp];n.project=n.project===p.id?'':p.id;save();renderProjMain();renderTaskProject(n);});}
+  box.querySelectorAll('[data-tp]').forEach(b=>b.onclick=()=>{const p=live[+b.dataset.tp];n.project=n.project===p.id?'':p.id;save();renderProjMain();renderTaskProject(n);renderTaskQuest(n);});}
+/* Quest board (22 Nov 2026): a project's tasks as quests on a river that flows down the page.
+ * A quest can wait on others (n.after, task ids) and can need a credential or reputation level
+ * (n.needs, in words) before someone picks it up. Ticking a quest off unlocks the ones waiting on
+ * it. The longest chain still open is the critical path, marked in yellow. */
+const qid=String;
+const questLocked=n=>(n.after||[]).some(id=>{const x=notes.find(y=>qid(y.id)===qid(id));return x&&!x.done&&!x.deleted;});
+// How far down the river each quest sits: one below the lowest quest it waits on.
+// The same walk, over open quests only, gives the length of each chain still to do.
+function questDepth(ts){const by=new Map(ts.map(n=>[qid(n.id),n])),d=new Map();
+  const go=(n,seen)=>{const k=qid(n.id);if(d.has(k))return d.get(k);if(seen.has(k))return 0;seen.add(k);
+    const v=1+Math.max(0,...(n.after||[]).map(id=>by.get(qid(id))).filter(Boolean).map(x=>go(x,seen)));d.set(k,v);return v;};
+  ts.forEach(n=>go(n,new Set()));return {by,d};}
+function questCritical(open){const {by,d}=questDepth(open),path=new Set(),top=xs=>xs.reduce((a,n)=>!a||d.get(qid(n.id))>d.get(qid(a.id))?n:a,null);
+  let cur=top(open);while(cur&&!path.has(qid(cur.id))){path.add(qid(cur.id));cur=top((cur.after||[]).map(id=>by.get(qid(id))).filter(Boolean));}
+  return path.size>1?path:new Set();}
+function questBoard(p){const ts=tasksOf(p);if(!ts.length)return '';
+  const {d}=questDepth(ts),crit=questCritical(ts.filter(n=>!n.done)),rows=[];
+  ts.forEach(n=>{const l=d.get(qid(n.id))||1;(rows[l]=rows[l]||[]).push(n);});
+  return `<details id="p1-qb"${LS.get('ob-qb',false)?' open':''}><summary class="tbtn" style="display:inline-block;margin:8px 0">Quest board</summary>
+    <p class="note">Each quest flows down from the ones it waits on, and unlocks once they are done. Yellow is the longest chain still open. Tap a quest to set what it waits on and who can pick it up.</p>
+    <div class="qb"><svg aria-hidden="true"></svg>${rows.filter(Boolean).map(r=>`<div class="qb-row">${r.map(n=>{const lk=!n.done&&questLocked(n);
+      return `<button class="qb-n${n.done?' done':lk?' locked':''}${crit.has(qid(n.id))?' crit':''}" data-qn="${escapeHtml(qid(n.id))}">${escapeHtml(n.text)}<small>${n.done?'Done':lk?'Locked':'Open'}${n.needs?' . Needs '+escapeHtml(n.needs):''}</small></button>`;}).join('')}</div>`).join('')}</div></details>`;}
+// The river itself: a curve from each quest down to every quest waiting on it, drawn once laid out.
+function questRiver(box){const svg=box.querySelector('svg'),o=box.getBoundingClientRect();if(!svg||!o.width)return;
+  const el=new Map([...box.querySelectorAll('[data-qn]')].map(e=>[e.dataset.qn,e]));
+  svg.setAttribute('viewBox',`0 0 ${o.width} ${o.height}`);
+  svg.innerHTML=[...el.values()].flatMap(e=>{const n=notes.find(x=>qid(x.id)===e.dataset.qn),b=e.getBoundingClientRect();
+    return ((n&&n.after)||[]).map(id=>{const f=el.get(qid(id));if(!f)return '';const a=f.getBoundingClientRect(),hot=e.classList.contains('crit')&&f.classList.contains('crit');
+      const x1=a.left+a.width/2-o.left,y1=a.bottom-o.top,x2=b.left+b.width/2-o.left,y2=b.top-o.top,m=(y1+y2)/2;
+      return `<path d="M${x1} ${y1}C${x1} ${m} ${x2} ${m} ${x2} ${y2}" fill="none" stroke="${hot?'var(--spark)':'#BFDCEB'}" stroke-width="${hot?5:7}" stroke-linecap="round"/>`;});}).join('');}
+// On a task in a project: the other quests it waits on (never one that already waits on it), and what it needs.
+function renderTaskQuest(n){const box=$('#nd-quest');if(!box)return;const p=PROJ.projects.find(x=>x.id===n.project);
+  if(!p){box.innerHTML='';return;}
+  const after=(n.after||[]).map(qid),down=new Set([qid(n.id)]);let grew=true;
+  while(grew){grew=false;for(const x of notes)if(!down.has(qid(x.id))&&(x.after||[]).some(id=>down.has(qid(id)))){down.add(qid(x.id));grew=true;}}
+  const can=tasksOf(p).filter(x=>!down.has(qid(x.id))&&(!x.done||after.includes(qid(x.id))));
+  box.innerHTML='<span class="nmeta" style="margin-right:6px">Waits on</span>'+(can.map((x,i)=>`<button class="chip${after.includes(qid(x.id))?' on':''}" data-qa="${i}">${escapeHtml(x.text)}</button>`).join('')||'<span class="nmeta">nothing else in this project yet</span>')
+    +`<input class="nd-when" id="nd-needs" value="${escapeHtml(n.needs||'')}" placeholder="Needs, e.g. first aid certificate or level 2" aria-label="Credential or reputation level needed to pick this up" style="width:100%;margin-top:8px">`;
+  box.querySelectorAll('[data-qa]').forEach(b=>b.onclick=()=>{const k=qid(can[+b.dataset.qa].id);
+    n.after=after.includes(k)?after.filter(x=>x!==k):[...after,k];n.updated=Date.now();save();renderTaskQuest(n);});
+  $('#nd-needs').onchange=e=>{n.needs=e.target.value.trim();n.updated=Date.now();save();};}
 /* Today: the morning briefing. The first time the phone is used after 8am it opens on the day's
  * events (from the phone's own calendars) and timed tasks, in order, each with what relates to it:
  * tasks, projects and recorded conversations that share a name or a key word with it. Events get
@@ -2029,7 +2083,7 @@ function openNote(id){
   const h=(n.hist||[]).length;
   $('#nd-every-x').textContent=n.every?(n.everyBy==='learned'?`Learned from ${h} times you've done this. `:'')+`Comes back ${n.every===1?'the next day':'after '+n.every+' days'} once ticked off.`:(h>1?`Done ${h} times so far.`:'');
   renderShop(n);
-  renderTaskProject(n);renderTaskMore(n);
+  renderTaskProject(n);renderTaskQuest(n);renderTaskMore(n);
   renderTaskPlace(n);
   $('#nd-alarm').innerHTML=dueAt(n)?'<span class="nmeta" style="margin-right:6px">Remind me</span>'+LADDER.map(m=>`<button class="chip${ladderOf(n).includes(m)?' on':''}" data-rm="${m}">${m===60?'1 hour':m+' min'} before</button>`).join(''):'';
   $('#nd-alarm').querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{const m=+b.dataset.rm,l=ladderOf(n);n.noAlarm=false;n.remind=l.includes(m)?l.filter(x=>x!==m):[...l,m].sort((x,y)=>y-x);save();openNote(id);});

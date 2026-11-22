@@ -279,7 +279,7 @@ async function shopSource(body) {
 // Tasks live as lists, one per person; the key says whose. Open routes (a shared space read
 // with a Weave token) fall back to Jay's.
 const ID_RE_T = /^[\w-]{1,80}$/;
-const TASK_FIELDS = ["ext", "wait", "waiters", "text", "cat", "done", "ts", "updated", "subs", "due", "place", "deleted", "store", "doneAt", "every", "everyBy", "hist", "aisle", "noAlarm", "alarmSeen", "remind", "snooze", "project", "from", "routine", "note", "url", "ask", "hold", "photo", "by", "triaged", "prov", "spaces", "home", "rwin", "rmins", "rank"];
+const TASK_FIELDS = ["ext", "wait", "waiters", "text", "cat", "done", "ts", "updated", "subs", "due", "place", "deleted", "store", "doneAt", "every", "everyBy", "hist", "aisle", "noAlarm", "alarmSeen", "remind", "snooze", "project", "from", "routine", "note", "url", "ask", "hold", "photo", "by", "triaged", "prov", "spaces", "home", "rwin", "rmins", "rank", "after", "needs"];
 
 function cleanTask(t) {
   const o = { id: String(t.id) };
@@ -295,6 +295,9 @@ function cleanTask(t) {
   // a task mirrored from a team board: which board and card, and the card as last agreed (for two-way changes)
   if (o.ext !== undefined) o.ext = o.ext && typeof o.ext === "object" && /^(nao|wv)$/.test(o.ext.b) ? { b: o.ext.b, id: String(o.ext.id || "").slice(0, 64), base: o.ext.base && typeof o.ext.base === "object" ? o.ext.base : {} } : null;
   for (const k of ["wait", "waiters"]) if (o[k] !== undefined) o[k] = (Array.isArray(o[k]) ? o[k] : []).slice(0, 12).map((x) => ({ who: String((x && x.who) || "").slice(0, 60), t: String((x && x.t) || "").slice(0, 200), id: String((x && x.id) || "").slice(0, 64) }));
+  // Quest board: the tasks this one waits on, and the credential or reputation level it needs.
+  if (o.after !== undefined) o.after = (Array.isArray(o.after) ? o.after : []).map(String).filter((x) => ID_RE_T.test(x)).slice(0, 12);
+  if (o.needs !== undefined) o.needs = String(o.needs).slice(0, 120);
   if (o.spaces !== undefined) o.spaces = (Array.isArray(o.spaces) ? o.spaces : []).map(String).filter((x) => /^[a-z0-9-]{3,40}$/.test(x)).slice(0, 30);
   // Provenance: the conversation, the second and the words a task rests on. Kept small.
   if (o.prov !== undefined) o.prov = o.prov && typeof o.prov === "object" ? { conv: String(o.prov.conv || "").slice(0, 80), at: Math.max(0, Number(o.prov.at) || 0), quote: String(o.prov.quote || "").slice(0, 240) } : null;
