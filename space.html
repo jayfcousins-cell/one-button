@@ -1192,7 +1192,11 @@ function gatherOpen(topic,FULL){
   const setGo=()=>{$('#pod-go').textContent=playing?'Pause':(i>=0?'Carry on':'Play');};
   let partStart=0;
   function say(x,done){const my=seq;const fin=()=>{if(my===seq)done();};
-    if(x.src){V.src=x.src;V.onended=fin;V.onerror=()=>{x.src='';say(x,done);};V.play().catch(()=>{x.src='';say(x,done);});return;}
+    // The voiced file first. A hiccup gets one more try; only then the phone's own voice, and the
+    // caption says why, so a fallback is never silent.
+    if(x.src){const give=why=>{if(my!==seq)return;if(!x.retried){x.retried=true;setTimeout(()=>{if(my===seq)say(x,done);},800);return;}
+        x.src='';now(x.label||'Introduction','(The chorus voice could not play here: '+why+'. Reading it instead.)');say(x,done);};
+      V.src=x.src;V.onended=fin;V.onerror=()=>give(V.error?'media error '+V.error.code:'load error');V.play().catch(e=>{if(e&&e.name==='AbortError')return;give(e&&e.name||'blocked');});return;}
     if(NAT){const id='s'+Date.now()+Math.random().toString(36).slice(2,6);waiters[id]=fin;OBNative.speak(x.text,id);return;}
     if(window.speechSynthesis&&window.SpeechSynthesisUtterance){const u=new SpeechSynthesisUtterance(x.text);u.rate=1.02;u.onend=fin;u.onerror=fin;speechSynthesis.speak(u);return;}
     waitT=setTimeout(fin,Math.max(3000,x.text.split(/\s+/).length*400));}

@@ -508,7 +508,7 @@ const audioFile = (id) => admin.storage().bucket().file(`onebutton/interviews/${
 const ID_RE = /^[\w-]{1,80}$/;
 const GROQ_MAX = 25 * 1024 * 1024;
 
-const IV_SYS = `You turn an interview transcript into a note for Jay, who recorded it. The transcript is machine-heard: NOMS, NAMS or Nouns, when it is an organisation or ecosystem, is NAOMS; write NAOMS. Reply with JSON only, no other text:
+const IV_SYS = `You turn an interview transcript into a note for Jay, who recorded it. The transcript is machine-heard: NOMS, NAMS or Nouns, when it is an organisation or ecosystem, is NAOMS; write NAOMS. These are emergent conversations: summarise what was explored, discussed, wondered about or sketched; never say people worked out, decided, agreed or solved something unless the words plainly say so. Reply with JSON only, no other text:
 {"title": "short descriptive title, at most 8 words",
  "people": ["first names of the people actually in the conversation with Jay: someone who speaks, is spoken to by name, or is clearly present. NEVER someone who is only talked about, used as an example, or quoted. Empty if Jay is alone or you cannot tell who it is; an empty list is far better than a guess"],
  "mentioned": ["first names of other people who are only talked about"],
@@ -530,6 +530,8 @@ function parseJSON(t) {
 // Names the note step hears wrongly, and voices that are not people (the game's AI companions):
 // "Danny" is Denny; Maya (Maja) and Mojo never get a space of their own.
 const PEOPLE_ALIAS = { danny: "Denny" }, NOT_PEOPLE = /^(maya|maja|mojo)$/i;
+// How a person is said aloud, when it differs from their full name (Jay, 22 Nov 2026: "it's Jay and Radwan").
+const SAY_AS = { "muhammad radwan": "Radwan" }, sayName = (n) => SAY_AS[String(n || "").toLowerCase()] || n;
 const peopleOf = (xs) => [...new Set(xs.map((x) => String(x).trim()).filter((x) => x && !NOT_PEOPLE.test(x)).map((x) => PEOPLE_ALIAS[x.toLowerCase()] || x))];
 async function ivProcess(req) {
   const id = String(req.query.id || "");
@@ -2957,7 +2959,7 @@ const keyOk = async (req) => { const p = await whoIs(req); return !!(p && p.name
  * voice (Kokoro's George) when fal answers; otherwise the page has the phone read them. */
 const PODCAST_SYS = (names, topic) => `You make a short audio episode from conversations between ${names}${topic ? `, about ${topic}` : ""}, for the people in them to listen back. Lines start with a marker like [c2@431] (conversation c2, second 431). Only conversations marked "has recording" can be played. Reply with JSON only:
 {"title": "at most 8 words",
- "intro": "spoken by the Symbiont, the many voices of the network speaking as one (always we, never I), 90 to 140 words in three movements. First the frame: a distillation of what was actually said and found, the ideas, questions and decisions themselves, stated plainly as things; people may be named in passing (Jay and Muhammad worked out that...). Then the mission: in a sentence or two, what these ideas are for and what they could grow into. Last the invitation: ask the listener to dive deeper, to open up the moments that call to them, to add their voice to what is interesting, and to build on these ideas and stories. Never greet anyone, never call it an episode, a listen-back or a podcast, never set a scene. Written to be spoken by a choir: short, clear sentences with a gentle rhythm.",
+ "intro": "spoken by the Symbiont, the many voices of the network speaking as one (always we, never I), 90 to 140 words in three movements. First the frame: a distillation of what was actually said, the ideas and questions themselves; people may be named in passing (Jay and Radwan explored...). These are emergent conversations: present ideas as explored, wondered about, sketched or questioned, still open and growing. Never say they worked out, decided, agreed, solved, built or concluded anything unless the words plainly say so. Then the mission: in a sentence or two, what these ideas are for and what they could grow into. Last the invitation: ask the listener to dive deeper, to open up the moments that call to them, to add their voice to what is interesting, and to build on these ideas and stories. Never greet anyone, never call it an episode, a listen-back or a podcast, never set a scene. Written to be spoken by a choir: short, clear sentences with a gentle rhythm.",
  "clips": [{"ref": "c2@431", "until": 520, "about": "3 to 6 words naming what this moment is about"}]}
 After the intro the episode is only the recordings: no narration between them, so choose moments that explain themselves. 5 to 8 clips, each 40 to 90 seconds, starting where a speaker begins a thought and ending after they finish it, never mid-sentence. Pick the moments where an idea is laid out, lands or turns, spread across the conversations, in an order that tells the story. Never anything negative or reflective about any person's personality, character or state of mind. Written to be heard: short sentences, no markers in the spoken text, no em dashes.`;
 const podRef = (slug, topic) => listRef().collection("podcasts").doc(slug + "__" + (topic || "all"));
@@ -3067,7 +3069,7 @@ async function spPodcast(req, body, visitor) {
   const words = tp ? (tp.words || []).map((w) => String(w).toLowerCase()) : [];
   const fits = (c) => !tp || c.topic === topic || ((d.convTopics || {})[c.id] || []).includes(topic) || words.some((w) => [c.title, c.summary, ...(c.points || [])].join(" ").toLowerCase().includes(w));
   const convs = (d.convs || []).filter((c) => !c.held && fits(c));
-  const key = "v6|" + convs.map((c) => c.id).join(",") + "|" + marks.filter((m) => m.kind === "private").length;
+  const key = "v7|" + convs.map((c) => c.id).join(",") + "|" + marks.filter((m) => m.kind === "private").length;
   const ref = podRef(slug, topic), had = (await ref.get()).data();
   // Signed addresses are made fresh each time; the episode itself is kept until the conversations change.
   const lockedIds = new Set((await locksCol().get()).docs.map((x) => x.id));
@@ -3084,7 +3086,7 @@ async function spPodcast(req, body, visitor) {
     return [200, withLinks(had)];
   }
   if (!convs.length) return [200, { none: true, title: tp ? tp.name : "This space", parts: [] }];
-  const names = people.map((x) => x.name).join(" and ");
+  const names = people.map((x) => sayName(x.name)).join(" and ");
   const episode = await makeEpisode({ convs, slugOf: () => slug, orig: (c) => c, names, tpName: tp && tp.name, words, key, ref, podSlug: slug, byId: by.id, topic, fallback: tp ? tp.name : "This space",
     priv: (cid) => marks.filter((m) => m.kind === "private" && m.conv === cid).map((m) => [m.from, m.to]) });
   if (!episode) return [502, { error: "the episode did not come together this time; try again" }];
@@ -3237,14 +3239,14 @@ async function vibeEpisode(req, body) {
   const convs = await vibeConvs([day]);
   if (!convs.length) return [200, { none: true, title: "Quiet day", parts: [] }];
   const marks = {}; for (const c of convs) if (c.src.slug && !marks[c.src.slug]) marks[c.src.slug] = await marksOf(c.src.slug);
-  const key = "v6|" + convs.map((c) => c.src.iv ? c.src.iv.id + ":" + c.audio : c.src.slug + ":" + c.src.c.id).join(","), ref = listRef().collection("podcasts").doc("vibe__" + day);
+  const key = "v7|" + convs.map((c) => c.src.iv ? c.src.iv.id + ":" + c.audio : c.src.slug + ":" + c.src.c.id).join(","), ref = listRef().collection("podcasts").doc("vibe__" + day);
   const lockedIds = new Set((await locksCol().get()).docs.map((x) => x.id));
   const withLinks = (ep) => ({ ...ep, locked: Object.fromEntries(Object.entries(ep.files || {}).filter(([, path]) => lockedIds.has(lockIdOf(path))).map(([cid]) => [cid, true])), audio: Object.fromEntries(Object.entries(ep.files || {}).map(([cid, path]) => [cid, STREAM_BASE + seal(path)])),
     parts: (ep.parts || []).map((x) => ({ ...x, src: x.file ? STREAM_BASE + seal(x.file) : "" })) });
   const had = (await ref.get()).data();
   if (had && had.key === key && !body.fresh) return [200, withLinks(had)];
   const byId = Object.fromEntries(convs.map((c) => [c.id, c]));
-  const names = [...new Set(convs.flatMap((c) => c.people))].join(" and ") || "Jay and friends";
+  const names = [...new Set(convs.flatMap((c) => c.people).map(sayName))].join(" and ") || "Jay and friends";
   const episode = await makeEpisode({ convs, slugOf: (c) => byId[c.id].src.slug, orig: (c) => byId[c.id].src.c, names,
     fileOf: (c) => byId[c.id].src.iv ? audioFile(byId[c.id].src.iv.id) : recOf(byId[c.id].src.slug, byId[c.id].src.c),
     wordsOf: async (c) => { const x = byId[c.id].src; return x.iv ? { transcript: x.iv.transcript || "", segments: x.iv.segments || [] } : wordsFor(x.slug, x.c); },
@@ -3935,7 +3937,7 @@ async function spSeedTo(req, body, visitor) {
 const scenesCol = () => admin.firestore().collection("onebutton_scenes");
 const sceneInvites = () => admin.firestore().collection("onebutton_scene_invites");
 const SCENE_SYS = `You make a public scene from a conversation that everyone in it agreed to share. Reply with JSON only:
-{"title": "at most 8 words", "summary": "60 to 100 words, the ideas and findings themselves, stated plainly", "points": ["3 to 5 short points"], "quotes": ["up to 3 short word-for-word lines worth keeping, naming nobody"],
+{"title": "at most 8 words", "summary": "60 to 100 words, the ideas and questions explored, stated plainly; these are emergent conversations, so speak of what was explored, wondered about or sketched, never of what was worked out, decided or finished unless the words plainly say so", "points": ["3 to 5 short points"], "quotes": ["up to 3 short word-for-word lines worth keeping, naming nobody"],
  "seeds": [{"kind": "idea" or "project" or "question", "title": "at most 10 words", "about": "one or two plain sentences someone outside could understand and act on", "quote": "the short word-for-word line it rests on"}]}
 2 to 6 seeds, the strongest only. In seeds never name anyone: say "one person" or "they". Nothing private, nothing about anyone's money, health or family. Never anything negative about any person. Warm, exact, no em dashes.`;
 const RESONATE_SYS = `You find what resonates. You get new seeds from a conversation and a numbered list of public items (seeds, highlights, scenes) and guilds (groups gathered around a theme). Reply with JSON only:
