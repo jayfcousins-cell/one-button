@@ -2550,6 +2550,27 @@ async function checkAdd(body) {
 }
 async function checkList() { return [200, { checks: (await checksCol().get()).docs.map((d) => d.data()) }]; }
 
+/* ---------- Flow funding ----------
+ * Each step is money moved into land held in common: when, what land, how much, and the rent a
+ * month that no longer goes to a landlord because of it. The page draws the totals over time. */
+const flowCol = () => listRef().collection("flow");
+async function flowAdd(body) {
+  const date = String(body.date || "").slice(0, 10), what = String(body.what || "").trim().slice(0, 200);
+  const amount = Number(body.amount) || 0, rent = Number(body.rent) || 0, currency = String(body.currency || "").trim().slice(0, 8);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !what || amount < 0 || rent < 0) return [400, { error: "bad step" }];
+  const id = String(Date.now());
+  const step = { id, date, what, amount, rent, currency, by: who().name, at: Date.now() };
+  await flowCol().doc(id).set(step);
+  return [200, { ok: true, step }];
+}
+async function flowList() { return [200, { steps: (await flowCol().get()).docs.map((d) => d.data()).sort((a, b) => a.date.localeCompare(b.date)) }]; }
+async function flowDrop(body) {
+  const id = String(body.id || "");
+  if (!ID_RE.test(id)) return [400, { error: "bad id" }];
+  await flowCol().doc(id).delete();
+  return [200, { ok: true }];
+}
+
 /* ---------- Search and listening ---------- */
 // Words in, moments out: each hit is a conversation, the second it happens and the line around it.
 function findIn(transcript, segments, q) {
@@ -4805,6 +4826,11 @@ async function routed(req, res, body, sp, send, me) {
     const ck = req.path.match(/\/check\/(add|list)$/);
     if (ck) {
       try { send(ck[1] === "add" ? await checkAdd(body) : await checkList()); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
+      return;
+    }
+    const fl = req.path.match(/\/flow\/(add|list|drop)$/);
+    if (fl) {
+      try { send(fl[1] === "add" ? await flowAdd(body) : fl[1] === "drop" ? await flowDrop(body) : await flowList()); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
       return;
     }
     const ap = req.path.match(/\/app\/(upload|info|latest)$/);

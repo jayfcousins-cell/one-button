@@ -445,6 +445,10 @@
   <div class="sheet-bar"><h2>Photos</h2><button class="sheet-x" data-close>&times;</button></div>
   <div class="sheet-body" id="photos-body"></div>
 </div>
+<div class="sheet" id="sheet-flow">
+  <div class="sheet-bar"><h2>Flow funding</h2><button class="sheet-x" data-close>&times;</button></div>
+  <div class="sheet-body" id="flow-body"></div>
+</div>
 <div class="sheet" id="sheet-note">
   <div class="sheet-bar"><h2>Task</h2><button class="sheet-x" data-close>&times;</button></div>
   <div class="sheet-body">
@@ -498,7 +502,7 @@
     <button class="save" id="set-save">Save</button>
     <p class="note">Off: the lock screen shows only how many tasks are open. Words to listen for, separated by commas, get spelled right when you speak them. Names of your people, places and projects are listened for already.</p>
     <div style="height:26px"></div>
-    <div class="iv-row" style="margin-bottom:18px"><button class="tbtn" id="open-photos">Photos and accounts</button><button class="tbtn" id="open-listen">Listen to key ideas</button><button class="tbtn" id="open-answers">Claude's answers</button><button class="tbtn" id="open-features">What's new and what it can do</button><button class="tbtn" id="link-device">Link another device</button></div>
+    <div class="iv-row" style="margin-bottom:18px"><button class="tbtn" id="open-photos">Photos and accounts</button><button class="tbtn" id="open-flow">Flow funding</button><button class="tbtn" id="open-listen">Listen to key ideas</button><button class="tbtn" id="open-answers">Claude's answers</button><button class="tbtn" id="open-features">What's new and what it can do</button><button class="tbtn" id="link-device">Link another device</button></div>
     <p class="note hidden" id="link-note"></p>
     <button class="lk-upd hidden" id="set-upd" hidden style="margin:0 0 18px"></button>
     <label class="set-h">My places</label>
@@ -889,7 +893,10 @@ const FILLER='(?:(?:okay|ok|so|um|hey|right|and|yes|yeah|please|can you|could yo
 const SPEND_RE=new RegExp('^'+FILLER+"(?:(?:i |i've |i have )?just (?:spent|paid)|record (?:a )?(?:receipt|spend|expense|payment)|add .{1,80}? to (?:the )?(?:receipts|accounts|expenses|spending)|spent|paid for|receipt for)\\b",'i');
 // "View my accounts", "show my receipts", "show my photos": the Photos and accounts sheet.
 const VIEW_RE=new RegExp('^'+FILLER+/(?:view|show|open|see)(?: me)?(?: my| the)? (?:accounts|receipts|spending|expenses|photos)\b/.source,'i');
-function viewSaid(t){if(!VIEW_RE.test(t))return false;hideLock();closeSheets();openSheet('#sheet-photos');renderPhotos();return true;}
+function viewSaid(t){if(FLOW_RE.test(t)){hideLock();closeSheets();openSheet('#sheet-flow');renderFlow();return true;}
+  if(!VIEW_RE.test(t))return false;hideLock();closeSheets();openSheet('#sheet-photos');renderPhotos();return true;}
+// "Show my flow funding", "open the land commons": the flow funding tracker.
+const FLOW_RE=new RegExp('^'+FILLER+/(?:view|show|open|see)(?: me)?(?: my| the)? (?:flow funding|land commons?|commons tracker)\b/.source,'i');
 // Words that are plainly for the main brain, not a task: questions, apps, people, the calendar.
 const ACT_RE=new RegExp('^'+FILLER+/(?:play|put on|open|take me|navigate|directions|get me a ride|tell|message|text|whatsapp|ping|dm|book|schedule|what|what's|whats|how|who|when|where|why|is|are|do|does|can|could|should|which)\b/.source,'i');
 async function spendSaid(t){if(!SPEND_RE.test(t))return '';
@@ -3630,6 +3637,37 @@ async function acctAskSaid(t){if(!ACCT_ASK_RE.test(t))return '';
     return d.text||'Could not answer that';}
   catch{return 'Could not reach the server';}}
 $('#open-photos').onclick=()=>{openSheet('#sheet-photos');renderPhotos();};
+// Flow funding: each step moves money into land held in common. The chart shows the money in the
+// commons adding up over time, and the rent a month that no longer goes out to landlords.
+async function renderFlow(){const b=$('#flow-body');b.innerHTML='<p class="note">Loading...</p>';
+  let steps;try{const r=await fetch(API+'/api/flow/list',{method:'POST',headers:obHeaders(),body:'{}'});const d=await r.json();if(!r.ok)throw 0;steps=d.steps||[];}
+  catch{b.innerHTML='<p class="note">Could not load flow funding.</p>';return;}
+  const cur=LS.get('ob-flow-cur','EGP'),num=v=>Math.round(v).toLocaleString('en-GB');
+  let cap=0,rent=0;const pts=steps.map(s=>({date:s.date,cap:cap+=s.amount||0,rent:rent+=s.rent||0}));
+  // Two lines on one chart, each against its own top: money in the commons, and rent stopped.
+  const W=320,H=140,x=i=>pts.length>1?10+i*(W-20)/(pts.length-1):W/2,y=(v,top)=>H-10-(top?v/top:0)*(H-20);
+  const line=(k,top)=>pts.map((p,i)=>`${i?'L':'M'}${x(i).toFixed(1)},${y(p[k],top).toFixed(1)}`).join('');
+  b.innerHTML=`<div class="iv-li"><div class="iv-tag">Rent no longer extracted</div><b style="font-size:1.6em">${num(rent)} ${escapeHtml(cur)} a month</b><div>${num(rent*12)} a year kept out of landlords' hands</div></div>
+    <div class="iv-li"><div class="iv-tag">Money now in land commons</div><b>${num(cap)} ${escapeHtml(cur)}</b> <small>. ${steps.length} step${steps.length===1?'':'s'}</small></div>
+    ${pts.length?`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;border:2px solid var(--ink,#1A1A1A);background:#f4f1ea;margin:8px 0" role="img" aria-label="Money in commons and rent stopped over time">
+      <path d="${line('cap',cap)}" fill="none" stroke="#1A1A1A" stroke-width="2"/><path d="${line('rent',rent)}" fill="none" stroke="#2e7d32" stroke-width="2" stroke-dasharray="5 3"/>
+      ${pts.map((p,i)=>`<circle cx="${x(i).toFixed(1)}" cy="${y(p.rent,rent).toFixed(1)}" r="3" fill="#2e7d32"/>`).join('')}</svg>
+      <p class="note">Solid line: money in the commons. Green dashes: rent no longer paid out each month. From ${escapeHtml(pts[0].date)} to ${escapeHtml(pts[pts.length-1].date)}.</p>`:'<p class="note">No steps yet. Add the first one below.</p>'}
+    <div class="iv-h">Add a step</div>
+    <div class="iv-row" style="flex-wrap:wrap;gap:6px"><input type="date" id="fl-date" value="${new Date().toISOString().slice(0,10)}"><input id="fl-what" placeholder="what land, e.g. the north field">
+      <input id="fl-amt" inputmode="decimal" placeholder="money moved" style="width:7em"><input id="fl-rent" inputmode="decimal" placeholder="rent stopped a month" style="width:10em">
+      <input id="fl-cur" value="${escapeHtml(cur)}" style="width:4em"><button class="save" id="fl-add" style="margin:0">Add</button></div>
+    <div class="iv-h">Steps</div>${steps.slice().reverse().map(s=>`<div class="iv-li"><span class="iv-tag">${escapeHtml(s.date)}</span><br>${escapeHtml(s.what)} <b>${num(s.amount)} ${escapeHtml(s.currency||cur)}</b> <small>. rent stopped ${num(s.rent)} a month</small>
+      <button class="tbtn" data-fldrop="${escapeHtml(s.id)}">Delete</button></div>`).join('')}`;
+  $('#fl-add').onclick=async ev=>{const btn=ev.target,c=$('#fl-cur').value.trim()||cur;LS.set('ob-flow-cur',c);
+    const step={date:$('#fl-date').value,what:$('#fl-what').value.trim(),amount:$('#fl-amt').value,rent:$('#fl-rent').value||0,currency:c};
+    if(!step.what||!step.date){showToast('Say what land and when');return;}
+    btn.disabled=true;btn.textContent='Saving...';
+    try{const r=await fetch(API+'/api/flow/add',{method:'POST',headers:obHeaders(),body:JSON.stringify(step)});if(!r.ok)throw 0;renderFlow();}
+    catch{showToast('Could not save');btn.disabled=false;btn.textContent='Try again';}};
+  b.querySelectorAll('[data-fldrop]').forEach(d=>d.onclick=async()=>{if(!d.dataset.sure){d.dataset.sure=1;d.textContent='Tap again to delete';return;}
+    try{const r=await fetch(API+'/api/flow/drop',{method:'POST',headers:obHeaders(),body:JSON.stringify({id:d.dataset.fldrop})});if(!r.ok)throw 0;renderFlow();}catch{showToast('Could not delete');}});}
+$('#open-flow').onclick=()=>{openSheet('#sheet-flow');renderFlow();};
 $('#app-build').textContent=NATIVE?('App build '+(NATIVE.build?NATIVE.build():'17 or older')):'In a browser';
 function wireAskCards(box){
   box.querySelectorAll('[data-arow]').forEach(b=>b.onclick=()=>openAsk(ASKS.find(a=>a.id===b.dataset.arow)));const A=id=>ASKS.find(a=>a.id===id);
