@@ -3085,12 +3085,16 @@ async function vibeRefresh(){const box=$('#vibe-strip');if(!box||!obKey())return
   let vs=[];try{const r=await fetch(API+'/api/vibe/list',{method:'POST',headers:obHeaders(),body:'{}'});if(!r.ok)return;vs=(await r.json()).vibes||[];}catch(e){return;}
   // The newest day with something to play leads (after midnight that is last night), not an empty today.
   vs=vs.filter(x=>!x.none);VIBES=vs;if(lock.classList.contains('on'))renderLock();
-  if(!vs.length){box.innerHTML='';return;}const v=vs[0],past=vs.slice(1);
+  if(!vs.length){box.innerHTML='';return;}const v=vs[0],past=vs.slice(1),dg=v.digest;
   box.innerHTML=`<div class="cl-strip"><span class="cl-dot done"></span><div class="cl-text"><div class="iv-tag">${escapeHtml(vibeDay(v.date))}</div>
     <div class="cl-ans">${v.none?'Quiet day, nothing to play':escapeHtml(v.title||'The best moments from today')+(v.moments?` . ${v.moments} moment${v.moments===1?'':'s'}`:'')}</div>
-    <div class="iv-row">${v.none?'':'<button class="tbtn" data-vibe="0">Play</button>'}</div>
+    <div class="iv-row">${v.none?'':'<button class="tbtn" data-vibe="0">Play</button>'}${dg?'<button class="tbtn" id="vibe-read">Read</button>':''}</div>
+    ${dg?`<div id="vibe-digest" hidden>${dg.intro?`<p class="note">${escapeHtml(dg.intro)}</p>`:''}<div class="iv-h">${escapeHtml(dg.title)}</div>
+      ${dg.summary?`<p class="note">${escapeHtml(dg.summary)}</p>`:''}${(dg.points||[]).map(p=>`<div class="note">. ${escapeHtml(p)}</div>`).join('')}</div>`:''}
     ${past.length?`<details><summary class="iv-tag" style="cursor:pointer">Past vibes</summary>${past.map(x=>`<div class="iv-row"><span style="flex:1">${escapeHtml(vibeDay(x.date))}</span><button class="tbtn" data-vibe="${vs.indexOf(x)}">Play</button></div>`).join('')}</details>`:''}</div></div>`;
-  box.querySelectorAll('[data-vibe]').forEach(b=>b.onclick=()=>vibeOpen(vs[+b.dataset.vibe]));}
+  box.querySelectorAll('[data-vibe]').forEach(b=>b.onclick=()=>vibeOpen(vs[+b.dataset.vibe]));
+  // Read: the digest opens under the vibe, for when listening is not handy.
+  const rd=$('#vibe-read');if(rd)rd.onclick=()=>{const d=$('#vibe-digest');d.hidden=!d.hidden;rd.textContent=d.hidden?'Read':'Hide';};}
 // On the lock screen: one row for the newest vibe, the same as Triage.
 var VIBES=[];
 function vibeRow(){const v=VIBES[0];if(!v)return null;const box=document.createElement('div');box.className='lk-ready';

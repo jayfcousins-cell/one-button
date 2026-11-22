@@ -3131,6 +3131,14 @@ async function vibeList(req) {
   for (const d of days) { const x = (await listRef().collection("podcasts").doc("vibe__" + d).get()).data(); if (x) made[d] = x; }
   const vibes = days.map((d) => { const cs = convs.filter((c) => c.day === d), ep = made[d];
     return cs.length ? { date: d, convs: cs.length, title: ep ? ep.title : cs.map((c) => c.title).slice(0, 2).join(", "), moments: ep ? ep.parts.filter((x) => x.kind === "clip").length : 0 } : { date: d, none: true }; });
+  // The digest to read on the front screen: the newest day's spoken intro, if made, and its latest
+  // conversation's summary and highlights.
+  const top = vibes.find((v) => !v.none);
+  if (top) { const cs = convs.filter((c) => c.day === top.date), ep = made[top.date];
+    const when = (c) => Number((c.src.iv || {}).created || c.created || c.at) || Date.parse(c.date || "") || 0;
+    const c = cs.reduce((a, b) => (when(b) > when(a) ? b : a));
+    top.digest = { intro: ep && ep.parts[0] && ep.parts[0].kind === "say" ? ep.parts[0].text : "", title: c.title || "A conversation",
+      summary: String(c.summary || "").slice(0, 600), points: (c.points || []).map(String).slice(0, 6) }; }
   return [200, { vibes: vibes.filter((v, i) => i === 0 || !v.none) }];
 }
 async function vibeEpisode(req, body) {
