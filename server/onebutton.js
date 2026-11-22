@@ -3009,7 +3009,7 @@ async function spPodcast(req, body, visitor) {
   const words = tp ? (tp.words || []).map((w) => String(w).toLowerCase()) : [];
   const fits = (c) => !tp || c.topic === topic || ((d.convTopics || {})[c.id] || []).includes(topic) || words.some((w) => [c.title, c.summary, ...(c.points || [])].join(" ").toLowerCase().includes(w));
   const convs = (d.convs || []).filter((c) => !c.held && fits(c));
-  const key = "v3|" + convs.map((c) => c.id).join(",") + "|" + marks.filter((m) => m.kind === "private").length;
+  const key = "v4|" + convs.map((c) => c.id).join(",") + "|" + marks.filter((m) => m.kind === "private").length;
   const ref = podRef(slug, topic), had = (await ref.get()).data();
   // Signed addresses are made fresh each time; the episode itself is kept until the conversations change.
   const lockedIds = new Set((await locksCol().get()).docs.map((x) => x.id));
@@ -3104,7 +3104,8 @@ async function makeEpisode(o) {
     return out;
   }, []).slice(0, 8);
   const id = "e" + Date.now().toString(36);
-  const parts = [{ kind: "say", text: String(ep.intro).slice(0, 1000), label: "Introduction" }];
+  // No em or en dashes in anything spoken or shown, whatever the model wrote.
+  const parts = [{ kind: "say", text: String(ep.intro).replace(/\s*[—–]\s*/g, ", ").slice(0, 1000), label: "Introduction" }];
   for (const c of clips) parts.push({ kind: "clip", ...c, ...(o.where ? o.where(c.conv) : {}), label: c.about || c.title, private: priv(c.conv) });
   // The spoken parts, in George's voice when fal answers; the first refusal stops the rest.
   let voiced = true, why = "";
@@ -3178,7 +3179,7 @@ async function vibeEpisode(req, body) {
   const convs = await vibeConvs([day]);
   if (!convs.length) return [200, { none: true, title: "Quiet day", parts: [] }];
   const marks = {}; for (const c of convs) if (c.src.slug && !marks[c.src.slug]) marks[c.src.slug] = await marksOf(c.src.slug);
-  const key = "v3|" + convs.map((c) => c.src.iv ? c.src.iv.id + ":" + c.audio : c.src.slug + ":" + c.src.c.id).join(","), ref = listRef().collection("podcasts").doc("vibe__" + day);
+  const key = "v4|" + convs.map((c) => c.src.iv ? c.src.iv.id + ":" + c.audio : c.src.slug + ":" + c.src.c.id).join(","), ref = listRef().collection("podcasts").doc("vibe__" + day);
   const lockedIds = new Set((await locksCol().get()).docs.map((x) => x.id));
   const withLinks = (ep) => ({ ...ep, locked: Object.fromEntries(Object.entries(ep.files || {}).filter(([, path]) => lockedIds.has(lockIdOf(path))).map(([cid]) => [cid, true])), audio: Object.fromEntries(Object.entries(ep.files || {}).map(([cid, path]) => [cid, STREAM_BASE + seal(path)])),
     parts: (ep.parts || []).map((x) => ({ ...x, src: x.file ? STREAM_BASE + seal(x.file) : "" })) });
