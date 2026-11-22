@@ -154,6 +154,9 @@
   /* The grip: hold it and slide to move a to-do up or down. */
   .ngrip{flex:none;width:28px;min-height:36px;background:transparent;border:none;color:var(--muted);font-size:18px;line-height:1;cursor:grab;align-self:center;touch-action:none;user-select:none;-webkit-user-select:none;padding:0}
   .dragging{position:relative;z-index:5;opacity:.85;transition:none!important}
+  .dragging{background:var(--cream);box-shadow:0 6px 18px rgba(26,26,26,.18)}
+  .can-drag .ntext,.pj-h{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  .pj-grip{color:var(--muted);font-weight:400;margin-right:4px}
   .empty{text-align:center;color:var(--muted);padding:50px 20px;font-size:14.5px;line-height:1.6}
   .contact-item{display:flex;gap:10px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line)}
   .contact-item .cn{flex:1;font-weight:500}
@@ -1208,12 +1211,16 @@ function renderNotes(){
   items=items.filter(n=>!n.routine||rhNow(n));
   // The projects ticked for the main screen come first, each with its own to-dos under it;
   // everything else follows by kind of action.
-  const top=document.documentElement.classList.contains('backend')?[]:PROJ.projects.filter(p=>p.main&&projLive(p)),inTop=new Set();
+  // In Jay's priority order; hold a project's heading and slide to move it with its to-dos.
+  const top=document.documentElement.classList.contains('backend')?[]:PROJ.projects.filter(p=>p.main&&projLive(p)).sort((a,b)=>prank(a)-prank(b)),inTop=new Set();
+  const blks=()=>[...list.children].filter(x=>x.classList.contains('pj-blk'));
   for(const p of top){const mine=items.filter(n=>tasksOf(p).includes(n));mine.forEach(n=>inTop.add(n.id));
+    const blk=document.createElement('div');blk.className='pj-blk';blk.dataset.pj=p.id;list.appendChild(blk);
     const hd=document.createElement('button');hd.className='pj-h';
-    hd.innerHTML=`<span>${escapeHtml(p.name)}</span><small>${escapeHtml(p.status)}${mine.length?' . '+mine.length+' to do':''}</small>`;
-    hd.onclick=()=>openProject(p);list.appendChild(hd);
-    for(const n of mine)list.appendChild(noteRow(n,'p'+p.id));}
+    hd.innerHTML=`<span><span class="pj-grip" aria-hidden="true">&#8801;</span> ${escapeHtml(p.name)}</span><small>${escapeHtml(p.status)}${mine.length?' . '+mine.length+' to do':''}</small>`;
+    hd.onclick=()=>openProject(p);blk.appendChild(hd);
+    holdDrag(blk,blks,moved=>{if(moved)projOrder(blks().map(x=>x.dataset.pj));},hd);
+    for(const n of mine)blk.appendChild(noteRow(n,'p'+p.id));}
   items=items.filter(n=>!inTop.has(n.id)&&!(document.documentElement.classList.contains('backend')&&inPr(n)));
   if(top.length&&items.length){const hd=document.createElement('div');hd.className='iv-h';hd.style.marginTop='18px';hd.textContent='Everything else';list.appendChild(hd);}
   // Added after the To buy / Have at home switch rather than over it, so an empty Buy list can still reach Have.
@@ -1250,28 +1257,52 @@ let DRAG=null;
 const rankOf=n=>n.rank!=null?n.rank:(n.ts||0);
 const flowRank=n=>n.done?0:((n.waiters||[]).length?2:0)-((n.wait||[]).length?1:0);
 const byRank=(a,b)=>flowRank(b)-flowRank(a)||rankOf(b)-rankOf(a)||(b.ts||0)-(a.ts||0);
-// Adds the grip to a row. Hold it and slide; the row moves among the rows of the same group.
-function dragRow(row,n,group){row.dataset.drag=group;row.dataset.id=n.id;
+/* Press anything that can move and slide it. A mouse drags after a small move; a finger holds
+ * for a moment first (so the list still scrolls); the grip moves at once. el moves among
+ * mates(); done(moved) runs on letting go, and the click that follows does not open it. */
+function holdDrag(el,mates,done,handle=el){let st=null,timer=0;
+  const begin=()=>{st.on=true;DRAG=el;el.classList.add('dragging');st.from=mates().indexOf(el);try{navigator.vibrate&&navigator.vibrate(15);}catch{}};
+  const move=ev=>{if(!st)return;
+    if(!st.on){if(Math.abs(ev.clientY-st.y)>8||Math.abs(ev.clientX-st.x)>8){if(st.mouse)begin();else{end();}}return;}
+    ev.preventDefault();
+    for(const r of mates()){if(r===el)continue;const b=r.getBoundingClientRect(),mid=b.top+b.height/2;
+      const below=el.compareDocumentPosition(r)&Node.DOCUMENT_POSITION_FOLLOWING;
+      if(below&&ev.clientY>mid){r.after(el);break;}
+      if(!below&&ev.clientY<mid){r.before(el);break;}}};
+  const end=()=>{clearTimeout(timer);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',end);window.removeEventListener('pointercancel',end);
+    if(!st)return;const s=st;st=null;if(!s.on)return;DRAG=null;el.classList.remove('dragging');
+    const eat=e=>{e.stopPropagation();e.preventDefault();};el.addEventListener('click',eat,true);setTimeout(()=>el.removeEventListener('click',eat,true),400);
+    done(mates().indexOf(el)!==s.from);};
+  handle.addEventListener('pointerdown',e=>{if(e.button>0||st)return;
+    st={x:e.clientX,y:e.clientY,mouse:e.pointerType==='mouse',on:false};
+    window.addEventListener('pointermove',move,{passive:false});window.addEventListener('pointerup',end);window.addEventListener('pointercancel',end);
+    if(e.target.closest('.ngrip')){e.preventDefault();begin();}else if(!st.mouse)timer=setTimeout(()=>{if(st&&!st.on)begin();},350);});
+  // Once held, the finger moves the row instead of scrolling the page.
+  handle.addEventListener('touchmove',e=>{if(st&&st.on)e.preventDefault();},{passive:false});
+  handle.addEventListener('contextmenu',e=>{if(st)e.preventDefault();});}
+// Adds the grip to a row. Hold the row (or the grip) and slide; it moves among the rows of the same group.
+function dragRow(row,n,group){row.dataset.drag=group;row.dataset.id=n.id;row.classList.add('can-drag');
   const g=document.createElement('button');g.className='ngrip';g.setAttribute('aria-label','Hold and slide to move');g.innerHTML='&#8801;';row.appendChild(g);
   const mates=()=>[...row.parentNode.children].filter(r=>r.dataset.drag===group);
   g.onclick=e=>e.stopPropagation();
-  g.onpointerdown=e=>{e.preventDefault();e.stopPropagation();try{g.setPointerCapture(e.pointerId);}catch{}
-    DRAG=row;row.classList.add('dragging');const from=mates().indexOf(row);
-    g.onpointermove=ev=>{if(DRAG!==row)return;
-      for(const r of mates()){if(r===row)continue;const b=r.getBoundingClientRect(),mid=b.top+b.height/2;
-        const below=row.compareDocumentPosition(r)&Node.DOCUMENT_POSITION_FOLLOWING;
-        if(below&&ev.clientY>mid){r.after(row);break;}
-        if(!below&&ev.clientY<mid){r.before(row);break;}}};
-    g.onpointerup=g.onpointercancel=()=>{if(DRAG!==row)return;DRAG=null;g.onpointermove=null;row.classList.remove('dragging');
+  holdDrag(row,mates,moved=>{
       const rs=mates(),i=rs.indexOf(row);
       // Looked up again by id, in case a sync swapped the list while the row was held.
-      if(i!==from){const find=r=>r&&notes.find(x=>String(x.id)===r.dataset.id),a=find(rs[i-1]),b=find(rs[i+1]),m=find(row);
+      if(moved){const find=r=>r&&notes.find(x=>String(x.id)===r.dataset.id),a=find(rs[i-1]),b=find(rs[i+1]),m=find(row);
         // To-dos said in one go share a rank; spread the ones below a hair apart so there is room between.
         if(m&&a&&b&&rankOf(a)===rankOf(b)){const r=rankOf(a);let k=1;
           for(const x of rs.slice(i+1).map(find)){if(!x||rankOf(x)!==r)break;x.rank=r-k++*0.01;x.updated=Date.now();}}
         if(m){m.rank=a&&b?(rankOf(a)+rankOf(b))/2:a?rankOf(a)-1:b?rankOf(b)+1:rankOf(m);m.updated=Date.now();save();}}
-      renderNotes();};};
+      renderNotes();});
 }
+/* Project priority: Jay's order, top first. Kept on the project (rank) and, for projects shared
+ * with him that he cannot save, in this browser. Unranked ones keep their place after. */
+const PRANK=LS.get('ob-prank',{});
+const prank=p=>p.rank!=null?p.rank:PRANK[p.id]!=null?PRANK[p.id]:1e9;
+async function projOrder(ids){const ch=[];
+  ids.forEach((id,i)=>{PRANK[id]=i;const p=PROJ.projects.find(x=>x.id===id);if(p&&p.rank!==i){p.rank=i;if(!p.sharedFrom)ch.push(p);}});
+  LS.set('ob-prank',PRANK);LS.set('ob-proj',PROJ);renderNotes();
+  for(const p of ch)await projSave(p);}
 /* Shopping in Dahab: each thing to buy has a kind (its aisle) and a shop. Set a shop once and
  * the app remembers it for that item, and guesses it for other things of the same kind. */
 const AISLES=[
@@ -1551,7 +1582,7 @@ function renderProjBoard(){const box=$('#proj-main');if(!box)return;
           +(so[x.sp.slug]?`<div class="pb-body"><button class="tbtn" data-osp="${i}" style="margin:6px 0">Open the space</button>${mine.map(p=>row(p,1)).join('')||'<p class="note">No projects in this space yet.</p>'}</div>`:'');}).join('')
       :'<p class="note">No spaces yet. Finish a conversation and tap Share into a space.</p>')
     +(unplaced.length?`<div class="pb-top" style="margin-top:26px"><span class="sec-lbl">Projects not in a space</span></div>`
-      +cats.map(c=>`<div class="pb-cat">${escapeHtml(c||'No category yet')}</div>`+unplaced.filter(p=>(p.kind||'')===c).sort((a,b)=>(b.main-a.main)||a.name.localeCompare(b.name)).map(p=>row(p,0)).join('')).join(''):'')
+      +cats.map(c=>`<div class="pb-cat">${escapeHtml(c||'No category yet')}</div>`+unplaced.filter(p=>(p.kind||'')===c).sort((a,b)=>(b.main-a.main)||prank(a)-prank(b)||a.name.localeCompare(b.name)).map(p=>row(p,0)).join('')).join(''):'')
     +(people.length?`<div class="pb-top" style="margin-top:26px"><span class="sec-lbl">People</span></div><div class="cat-row" style="margin-bottom:0">`
       +people.map((x,i)=>`<button class="chip" data-ppl="${i}">${escapeHtml(x.name)}${x.n?' <small>'+x.n+'</small>':''}</button>`).join('')+'</div>':'')
     +'<div class="pb-cat" style="margin-top:26px">Tasks</div>';
