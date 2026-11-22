@@ -3397,12 +3397,13 @@ function plantSheet(){let v=$('#plantv');if(v)return v;
   v.innerHTML=`<div class="pv-in"><div class="pv-top"><b>Plant Scout</b><button id="pv-x">Close</button></div>
 <div id="pv-body"></div>
 <div class="pv-say"><input id="pv-in" placeholder="Tell Maja and Mojo (or say it with the keyboard mic)"><button id="pv-send">Send</button></div>
-<div class="pv-bar"><button id="pv-cam" class="go">Next plant</button><button id="pv-hear">Hear it</button><button id="pv-prof">Profile</button><button id="pv-col">Collection</button><button id="pv-page">Collection as page</button><button id="pv-csv">Save collection</button></div>
+<div class="pv-bar"><button id="pv-cam" class="go">Next plant</button><button id="pv-hear">Hear it</button><button id="pv-voice">Plant speaks</button><button id="pv-prof">Profile</button><button id="pv-col">Collection</button><button id="pv-page">Collection as page</button><button id="pv-csv">Save collection</button></div>
 <label class="pv-mode">Place <input type="text" id="pv-place"></label></div>`;
   document.body.appendChild(v);
   $('#pv-x').onclick=()=>{try{speechSynthesis.cancel();}catch{}v.classList.remove('on');};
   $('#pv-cam').onclick=()=>takePhoto('plant');
   $('#pv-hear').onclick=()=>plantHear(PLANT_TALK);
+  $('#pv-voice').onclick=plantVoice;
   $('#pv-prof').onclick=()=>plantShowProfiles(PLANT_LAST);
   $('#pv-col').onclick=plantCollection;
   $('#pv-page').onclick=plantPage;
@@ -3438,6 +3439,13 @@ async function plantSayIt(){const box=$('#pv-in'),t=box.value.trim();if(!t)retur
     PLANT_TALK=d.talk||[];PLANT_CUR=d.plant||PLANT_CUR;PLANT_LAST=[PLANT_CUR];
     $('#pv-body').innerHTML=before+`<p class="pv-line"><b>You:</b>${plantEsc(t)}</p>`+plantTalkHtml(PLANT_TALK,null);}
   catch(e){$('#pv-body').innerHTML=before+'<p class="pv-line">Could not send: '+plantEsc(e.message)+'</p>';}}
+// The current plant introduces itself in first person, written fresh on every tap, and is read aloud.
+async function plantVoice(){if(!PLANT_CUR){showToast('Take a plant photo first, or pick one in Collection');return;}
+  const pl=PLANT_CUR;plantOpen('<p class="pv-line">'+plantEsc(pl.name)+' is finding its words...</p>');
+  try{const r=await fetch(API+'/api/photo/plantvoice',{method:'POST',headers:obHeaders(),body:JSON.stringify({id:pl.id})});
+    const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'failed');
+    PLANT_TALK=d.talk||[];plantOpen(plantTalkHtml(PLANT_TALK,pl));plantHear(PLANT_TALK);}
+  catch(e){plantOpen('<p class="pv-line">The plant could not speak: '+plantEsc(e.message||'try again')+'</p>');}}
 // Two voices from the phone itself: Maja a little higher, Mojo a little lower.
 function plantHear(talk){try{const s=speechSynthesis;s.cancel();
   const vs=s.getVoices().filter(v=>/^en/i.test(v.lang));const f=vs.find(v=>/female|samantha|karen|zira|serena|fiona|google uk english female/i.test(v.name))||vs[0];

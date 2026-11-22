@@ -1709,6 +1709,23 @@ async function plantHearIt(body) {
   if (pl) await plantsRef().doc(pl.id).update({ updated: Date.now(), talk: [...(pl.talk || []), { who: "me", text: words.slice(0, 1500) }, ...talk].slice(-60) });
   return [200, { flag, talk, plant: pl ? { ...pl, talk: undefined } : null }];
 }
+// The plant speaks for itself: one first-person introduction from its profile, written fresh each
+// time. A different mood and starting point every call keeps two plants (or two tries) from sounding alike.
+const PLANT_VOICE_MOODS = ["patient and dry-humoured", "proud and a little vain", "shy but warm", "blunt and practical", "old and storytelling", "restless and curious", "generous and chatty", "stubborn and hardy"];
+const PLANT_VOICE_OPENS = ["where it stands and how it got there", "its roots and the water it finds", "who visits it", "the season it is in right now", "what people have done with it", "the plant it most likes to grow beside"];
+const PLANT_VOICE_OUT = `You are one plant, speaking in first person to Jay, who just met you on a walk. Introduce yourself from your profile below and nothing beyond it: your story and how you came to this place, what you like and dislike, what you need (water, sun, soil, space), the plants and creatures you grow well with as a guild, and the conditions where you thrive. Speak with the character and mood you are given, so you sound like this plant and no other. Plain English, full simple sentences, eight to twelve of them, no lists, no em dashes or dashes. If any part of you is poisonous, say so clearly. Make up nothing the profile does not support.
+Reply with JSON only: {"text": "what the plant says"}`;
+async function plantVoice(body) {
+  const pid = String(body.id || "");
+  if (!ID_RE.test(pid)) return [400, { error: "need a plant" }];
+  const snap = await plantsRef().doc(pid).get();
+  if (!snap.exists) return [404, { error: "no such plant" }];
+  const pl = snap.data(), pick = (a) => a[Math.floor(Math.random() * a.length)];
+  const out = await plantCall(PLANT_VOICE_OUT, `Plant: ${pl.name} (${pl.botanical})\nPlace: ${(pl.photos && pl.photos[0] && pl.photos[0].place) || "Dahab, South Sinai, Egypt"}\nYour mood: ${pick(PLANT_VOICE_MOODS)}\nBegin with: ${pick(PLANT_VOICE_OPENS)}\n\nProfile:\n${pl.profile}`, 2000);
+  const text = String((out && out.text) || "").trim().slice(0, 3000);
+  if (!text) return [502, { error: "the plant stayed quiet" }];
+  return [200, { talk: [{ who: pl.name, text }] }];
+}
 async function plantList() {
   const plants = (await plantsRef().orderBy("created", "asc").limit(300).get()).docs.map((d) => { const p = d.data(); delete p.talk; return p; });
   return [200, { plants }];
@@ -4856,7 +4873,7 @@ async function routed(req, res, body, sp, send, me) {
       try { send(await PERSON_ROUTES[pe[1]](body)); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
       return;
     }
-    const ph = req.path.match(/\/photo(?:\/(list|collected|get|pantry|plant|plants|plantsay|planthear|acctset|acctask|ttapply))?$/);
+    const ph = req.path.match(/\/photo(?:\/(list|collected|get|pantry|plant|plants|plantsay|planthear|plantvoice|acctset|acctask|ttapply))?$/);
     if (ph) {
       try {
         if (ph[1] === "list") { send(await photoList()); return; }
@@ -4876,6 +4893,7 @@ async function routed(req, res, body, sp, send, me) {
         if (ph[1] === "plant") { send(await plantPhoto(req)); return; }
         if (ph[1] === "plantsay") { send(await plantSay(body)); return; }
         if (ph[1] === "planthear") { send(await plantHearIt(body)); return; }
+        if (ph[1] === "plantvoice") { send(await plantVoice(body)); return; }
         if (ph[1] === "acctask") { send(await acctAsk(body.text)); return; }
         const got = await photo(req); if (req.lens && got[1]) Object.assign(got[1], req.lens); send(got);
       } catch (e) { res.status(502).json({ error: String((e && e.message) || e), text: "Could not read the photo" }); }
