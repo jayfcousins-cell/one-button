@@ -1207,12 +1207,15 @@ function renderNotes(){
   const fromConv=n=>!!n.from&&n.from!=='button';
   const triage=filter==='all'?items.filter(n=>n.hold||(!n.triaged&&!n.every&&(fromConv(n)||n.ask||n.photo)&&(n.ts||0)>now3-FRESH)):[];items=items.filter(n=>!triage.includes(n));
   // Triage is one row here; tapping it goes through them one at a time (renderTri).
-  if(filter==='all'){const r=rhNowRows();if(r)list.appendChild(r);const t=triRow();if(t)list.appendChild(t);}
   items=items.filter(n=>!n.routine||rhNow(n));
+  // Today's projects come before everything, Triage included; their tasks are not repeated below.
+  let td={pj:new Set(),n:new Set()};
+  if(filter==='all'){td=todayRows(list,items);items=items.filter(n=>!td.n.has(n.id));
+    const r=rhNowRows();if(r)list.appendChild(r);const t=triRow();if(t)list.appendChild(t);}
   // The projects ticked for the main screen come first, each with its own to-dos under it;
   // everything else follows by kind of action.
   // In Jay's priority order; hold a project's heading and slide to move it with its to-dos.
-  const top=document.documentElement.classList.contains('backend')?[]:PROJ.projects.filter(p=>p.main&&projLive(p)).sort((a,b)=>prank(a)-prank(b)),inTop=new Set();
+  const top=document.documentElement.classList.contains('backend')?[]:PROJ.projects.filter(p=>p.main&&projLive(p)&&!td.pj.has(p.id)).sort((a,b)=>prank(a)-prank(b)),inTop=new Set();
   const blks=()=>[...list.children].filter(x=>x.classList.contains('pj-blk'));
   for(const p of top){const mine=items.filter(n=>tasksOf(p).includes(n));mine.forEach(n=>inTop.add(n.id));
     const blk=document.createElement('div');blk.className='pj-blk';blk.dataset.pj=p.id;list.appendChild(blk);
@@ -1222,9 +1225,9 @@ function renderNotes(){
     holdDrag(blk,blks,moved=>{if(moved)projOrder(blks().map(x=>x.dataset.pj));},hd);
     for(const n of mine)blk.appendChild(noteRow(n,'p'+p.id));}
   items=items.filter(n=>!inTop.has(n.id)&&!(document.documentElement.classList.contains('backend')&&inPr(n)));
-  if(top.length&&items.length){const hd=document.createElement('div');hd.className='iv-h';hd.style.marginTop='18px';hd.textContent='Everything else';list.appendChild(hd);}
+  if((top.length||td.pj.size)&&items.length){const hd=document.createElement('div');hd.className='iv-h';hd.style.marginTop='18px';hd.textContent='Everything else';list.appendChild(hd);}
   // Added after the To buy / Have at home switch rather than over it, so an empty Buy list can still reach Have.
-  if(!items.length&&!top.length){list.insertAdjacentHTML('beforeend',`<div class="empty">${filter==='buy'?'Nothing to buy.':'Nothing here yet.'}<br>Speak something you noticed and it lands here.</div>`);awayNote();return;}
+  if(!items.length&&!top.length&&!td.pj.size){list.insertAdjacentHTML('beforeend',`<div class="empty">${filter==='buy'?'Nothing to buy.':'Nothing here yet.'}<br>Speak something you noticed and it lands here.</div>`);awayNote();return;}
   // The Buy list reads like a round of the shops: grouped by shop, then by kind of thing.
   const buyView=filter==='buy';let lastShop=null;
   if(buyView)items=items.slice().sort((a,b)=>(shopOf(a).shop||'~').localeCompare(shopOf(b).shop||'~')||aisleOf(a).localeCompare(aisleOf(b)));
@@ -1504,6 +1507,35 @@ function renderTaskMore(n){const box=$('#nd-more');if(!box)return;const p=PROJ.p
   $('#nd-done').onclick=()=>{const back=TRI_BACK;TRI_BACK=false;tick(n);if(back)n.triaged=true;noteWhere(n.id,'done',fixNow());save();closeSheets();renderNotes();if(back)openTriage();};}
 // Ticked projects head the to-do list on the main screen.
 function renderProjMain(){renderNotes();}
+/* Today (22 Nov 2026): the projects worked on today, at the very top of the front page. A project
+ * counts if one of today's conversations belongs to it, one of its tasks was added, changed or
+ * ticked off today, or Claude was asked about it today. Worked out afresh each time, so the block
+ * starts empty each morning. Ticked projects not touched today stay out of it. */
+function isToday(ts){return !!ts&&new Date(ts).toDateString()===new Date().toDateString();}
+function ivToday(id){let all;try{all=IVS;}catch{all=LS.get('ob-ivs',{});}
+  const s=all[String(id).replace(/\.m4a$/,'')]||{};if(s.created)return isToday(s.created);
+  const m=String(id).match(/(\d{4})-(\d{2})-(\d{2})/);return !!m&&isToday(new Date(+m[1],m[2]-1,+m[3]).getTime());}
+function asksNow(){try{return ASKS;}catch{return LS.get('ob-asks',[]);}}
+function projToday(p){return (p.from||[]).some(ivToday)||tasksOf(p).some(n=>isToday(n.ts)||isToday(n.updated)||isToday(n.doneAt))
+  ||asksNow().some(a=>a.project===p.id&&isToday(a.created));}
+// What Claude is doing for a project right now, in a few words.
+function claudeOn(p){try{const a=ASKS.find(x=>x.project===p.id&&(x.kind==='app'?askActive(x):x.status!=='done'));
+  return a?(a.kind==='app'?STAGE_LABEL[askStage(a)]:'Claude is on it'):'';}catch{return '';}}
+// Each of today's projects: name, where it is at, the latest vault note, then its open tasks.
+// Returns which projects and tasks it showed, so the list below does not repeat them.
+function todayRows(list,items){const shown={pj:new Set(),n:new Set()};
+  if(document.documentElement.classList.contains('backend'))return shown;
+  const ps=PROJ.projects.filter(p=>projLive(p)&&projToday(p)).sort((a,b)=>prank(a)-prank(b));if(!ps.length)return shown;
+  const hd=document.createElement('div');hd.className='iv-h';hd.textContent='Today';list.appendChild(hd);
+  for(const p of ps){const all=tasksOf(p),open=all.filter(n=>!n.done).length,mine=items.filter(n=>all.includes(n)),cl=claudeOn(p);
+    const v=p.vault?vaultTxt((p.vault.notes||[])[0])||p.vault.status||'':'';
+    shown.pj.add(p.id);mine.forEach(n=>shown.n.add(n.id));
+    const h=document.createElement('button');h.className='pj-h';
+    h.innerHTML=`<span>${escapeHtml(p.name)}</span><small>${escapeHtml(p.status)} . ${open?open+' to do':'nothing open'}${cl?' . '+escapeHtml(cl):''}</small>`;
+    h.onclick=()=>openProject(p);list.appendChild(h);
+    if(v){const t=document.createElement('p');t.className='note';t.textContent='Vault: '+(v.length>140?v.slice(0,139)+'…':v);list.appendChild(t);}
+    for(const n of mine)list.appendChild(noteRow(n,''));}
+  return shown;}
 // What the laptop last read from the project's vault folder and dashboard (p.vault), if it has.
 const vaultTxt=x=>typeof x==='string'?x:(x&&(x.text||x.title))||'';
 function vaultHtml(p){const v=p&&p.vault;if(!v)return '';
