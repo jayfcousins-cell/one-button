@@ -1113,6 +1113,9 @@ function gatherOpen(topic,FULL){
   const $=s=>document.querySelector(s);
   const FN='https://us-central1-canopy-website-ef7a8.cloudfunctions.net/oneButton/api/space/';
   const SL=new URLSearchParams(location.search).get('s')||'',TP=new URLSearchParams(location.search).get('topic')||'';
+  // ?vibe=<day> plays that evening's vibe instead: the same player, the day's conversations.
+  const VB=new URLSearchParams(location.search).get('vibe')||'';
+  if(VB){$('#pod-title').textContent='Tonight\'s vibe';$('#pod-fresh').classList.add('hidden');}
   const A=$('#pod-a'),V=$('#pod-v');let EP=null,i=-1,playing=false,more=null,lastClip=null,waitT=0,stopAt=0,priv=[],seq=0;
   const mmss=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
   const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -1130,14 +1133,14 @@ function gatherOpen(topic,FULL){
   window.obNativeEvent=window.obNativeEvent||onEvent;
   window.addEventListener('message',e=>{const m=e.data&&e.data.obNative;if(m)onEvent(m[0],m[1],m[2]);});
   const nativeParts=()=>EP.parts.map(x=>x.kind==='clip'?{...x,src:EP.locked&&EP.locked[x.conv]?'':(EP.audio[x.conv]||'')}:x);
-  function auth(){const h={'Content-Type':'application/json'},b={slug:SL,topic:TP};
+  function auth(){const h={'Content-Type':'application/json'},b=VB?{date:VB}:{slug:SL,topic:TP};
     try{const act=typeof ACT!=='undefined'?ACT:null;if(act&&act.key)h['x-ob-key']=act.key;else if(act&&act.token)b.token=act.token();}catch(e){}
     if(!h['x-ob-key']&&!b.token){try{const k=(window.OBNative&&OBNative.apiKey&&OBNative.apiKey())||JSON.parse(localStorage.getItem('ob-key')||'""');if(k)h['x-ob-key']=k;}catch(e){}}
     return {h,b};}
   const now=(t,sub)=>{$('#pod-now').innerHTML=`<b>${esc(t)}</b>${sub?`<div class="pod-cap">${esc(sub)}</div>`:''}`;};
   function load(fresh){const {h,b}=auth();if(fresh)b.fresh=true;now(fresh?'Making a fresh episode…':'Getting the episode ready…','The first time takes about half a minute.');
-    return fetch(FN+'podcast',{method:'POST',headers:h,body:JSON.stringify(b)}).then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'no episode');return j;})
-      .then(e=>{EP=e;if(e.none){now('Nothing to listen to yet','There are no conversations here yet.');return null;}
+    return fetch(VB?FN.replace(/space\/$/,'')+'vibe':FN+'podcast',{method:'POST',headers:h,body:JSON.stringify(b)}).then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'no episode');return j;})
+      .then(e=>{EP=e;if(e.none){if(VB)now('Quiet day, nothing to play','');else now('Nothing to listen to yet','There are no conversations here yet.');return null;}
         $('#pod-title').textContent=e.title;$('#pod-tag').textContent='Listen . '+e.parts.filter(x=>x.kind==='clip').length+' moments from the recordings';
         $('#pod-list').innerHTML=e.parts.map((x,n)=>`<li data-pl="${n}"><button class="link" data-pp="${n}">${esc(x.kind==='clip'?x.label:'Introduction')}</button></li>`).join('');
         document.querySelectorAll('[data-pp]').forEach(b=>b.onclick=()=>{stopAll();more=null;playing=true;setGo();go(+b.dataset.pp);});
