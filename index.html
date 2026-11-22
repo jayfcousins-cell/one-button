@@ -342,6 +342,12 @@
   .lock.interview .lk-int-lbl{display:none}
   .lk-close:focus-visible,.lk-tick:focus-visible,.lk-orb:focus-visible,.lk-int:focus-visible{outline:2px solid var(--spark);outline-offset:3px}
   @media (prefers-reduced-motion:reduce){.lock.rec .lk-orb{animation:none;outline:3px solid #FFFFFF;outline-offset:4px}.lk-item{transition:none}}
+  .note-item.is-blocked{border-left:4px solid #C98A1B;background:rgba(201,138,27,.08)}
+  .note-item.is-awaited{border-left:4px solid #2C4A6E}
+  .nflow{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+  .nflow span,.fl-step{font-size:12px;line-height:1.35;padding:2px 6px;border-radius:3px}
+  .fl-wait{background:rgba(201,138,27,.18);color:inherit}.fl-awaited{background:rgba(44,74,110,.15);color:inherit;font-weight:600}
+  .flow{display:flex;flex-direction:column;gap:2px;margin:4px 0 8px}.fl-step{font-size:14px;padding:6px 8px}.fl-me{border:1px solid currentColor;font-weight:600}.fl-arrow{font-size:12px;opacity:.7;padding-left:8px}
 </style>
 <script>if(window.OBNative)document.documentElement.classList.add("backend");</script>
 <script src="/skins/skin.js" data-page="main"></script>
@@ -473,6 +479,7 @@
     </div>
     <label class="chk"><input type="checkbox" id="set-lockfull" /> Show the full list on the lock screen</label>
     <label class="chk"><input type="checkbox" id="set-wizlive" /> Waste Wizard listens in on long recordings and flags ideas</label>
+    <label class="chk"><input type="checkbox" id="set-beeslive" /> Maja and Mojo listen in and speak up about growing things</label>
     <div class="field">
       <label for="set-words">Words to listen for</label>
       <input id="set-words" autocomplete="off" placeholder="e.g. Maya, the shed, seed library" />
@@ -498,6 +505,14 @@
     <div class="addrow"><input id="cc-code" class="full" placeholder="Code from Claude" aria-label="Code from Claude" autocomplete="off" autocapitalize="characters" maxlength="8"><button id="cc-go">Connect</button></div>
     <div id="cc-list"></div>
     <p class="note">Then say "ask Claude on my phone" and your question. The answer comes back to the yellow bar.</p>
+    <div style="height:26px"></div>
+    <label class="set-h">Claude on your Mac</label>
+    <p class="note" id="mac-state"></p>
+    <p class="note">The One Button helper on your Mac picks up what you ask Claude, builds changes and files conversations into your vault. It checks in every 20 seconds while the Mac is awake and online.</p>
+    <p class="note">1. Tap Set up my Mac and open the link on the Mac within two days.</p>
+    <p class="note">2. Keep the helper running and the Mac awake. The light here turns green when it checks in.</p>
+    <div class="iv-row"><button class="tbtn" id="mac-link">Set up my Mac</button><button class="tbtn" id="mac-check">Check again</button></div>
+    <p class="note hidden" id="mac-note"></p>
     <div style="height:26px"></div>
     <label class="set-h">My daily rhythm</label>
     <div id="rhythm-list"></div>
@@ -600,6 +615,7 @@
   </div>
 </div>
 <input type="file" id="cam-in" accept="image/*" capture="environment" hidden aria-hidden="true">
+<input type="file" id="tt-in" accept="image/*" hidden aria-hidden="true">
 <div class="toast" id="toast"></div>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -647,7 +663,7 @@ function save(){ LS.set('ob-notes',notes); queueSync(); syncAlarms(); try{syncPl
 
 /* Sync (stage 1): the server keeps the master copy so phone and browser agree. Per task, the
  * latest change wins. Coordinates never go up: they live in WHERE, on this device only. */
-const SYNC_FIELDS=['text','cat','done','ts','updated','subs','due','place','deleted','store','doneAt','every','everyBy','hist','aisle','noAlarm','alarmSeen','remind','snooze','project','from','routine','note','url','ask','hold','photo','by','win','rank'];
+const SYNC_FIELDS=['ext','wait','waiters','text','cat','done','ts','updated','subs','due','place','deleted','store','doneAt','every','everyBy','hist','aisle','noAlarm','alarmSeen','remind','snooze','project','from','routine','note','url','ask','hold','photo','by','win','rank'];
 function syncShape(n){const o={id:String(n.id)};SYNC_FIELDS.forEach(k=>{if(n[k]!==undefined)o[k]=n[k];});return o;}
 function syncSig(n){return JSON.stringify(syncShape({...n,updated:0}));}
 let synced=LS.get('ob-synced',{}); // id -> what the server last agreed on
@@ -770,7 +786,7 @@ function recognize({onLive,onStart,onEnd,onLong}){
       fr.readAsDataURL(blob);
     };
     mr.start();const began=Date.now();
-    const sense=onLong&&!intOn&&wizLiveOn()?wizSenseLoop(stream,mime):null;
+    const sense=onLong&&!intOn&&(wizLiveOn()||beesLiveOn())?wizSenseLoop(stream,mime):null;
     handle.stop=()=>{try{sense&&sense.stop();mr.stop();}catch{}};
     if(stopEarly){handle.stop();return;}
     onStart&&onStart();
@@ -840,7 +856,7 @@ Return ONLY raw JSON, no markdown:
  "url":"for open with add true: the app's web address, with {q} where search words go if it has a search page",
  "answer":"spoken answer, 1-2 sentences"
 }
-Rules: "remind me", "I noticed", "X is broken", "buy Y", "check Z" are captures. "tell/message/ping/text/whatsapp/dm someone" -> action message. "call/phone/ring someone" -> action call. "book/schedule/add ... to calendar" -> action calendar. "play/put on some music", "play Nina Simone", "navigate/directions/take me to X", "open YouTube", "get me a ride home" -> open, with the artist, genre, song or place in query. "add Spotify to my apps for music" -> open with add true. "set an alarm at 5", "wake me at 6" -> capture, category do, text starting "Alarm" (e.g. "Alarm at 5"), due the next time that comes round. "we have six eggs and some rice", "there's half a bag of flour in the cupboard" -> capture, category have, each thing as its own entry in "items"; "we need", "we're out of", "buy" stay buy. Use channel "auto" unless the user names one. The utterance is a raw voice transcript: in text, message and title drop "um"s, false starts and repeats, fix punctuation and plainly misheard words (above all names of the user's people, places and projects), and never change what they meant. Keep text tight. Today is ${new Date().toISOString()}.`;
+Rules: "remind me", "I noticed", "X is broken", "buy Y", "check Z" are captures. "tell/message/ping/text/whatsapp/dm someone" -> action message. "call/phone/ring someone" -> action call. "book/schedule/add ... to calendar" -> action calendar. "play/put on some music", "play Nina Simone", "navigate/directions/take me to X", "open YouTube", "get me a ride home" -> open, with the artist, genre, song or place in query. "add Spotify to my apps for music" -> open with add true. "set an alarm at 5", "wake me at 6" -> capture, category do, text starting "Alarm" (e.g. "Alarm at 5"), due the next time that comes round. "we have six eggs and some rice", "there's half a bag of flour in the cupboard" -> capture, category have, each thing as its own entry in "items"; "we need", "we're out of", "buy" stay buy. Use channel "auto" unless the user names one. The utterance is a raw voice transcript: in text, message and title drop "um"s, false starts and repeats, fix punctuation and plainly misheard words (above all names of the user's people, places and projects), and never change what they meant. Keep text tight. Write the JSON on one line and leave out every field that would be empty: a short answer comes back twice as fast. Today is ${new Date().toISOString()}.`;
 // The user's apps, added to the brain's briefing each time so a new one is known straight away.
 const appsHint=()=>apps.length?`\nThe user's apps: ${apps.map(a=>a.name+' ('+a.job+')').join(', ')}. Put the name in "app" when one is said; otherwise leave it empty and set "job".`:'';
 
@@ -926,7 +942,9 @@ async function route(text){
   {const l=listenTake(text);if(l){mainLive||(statusEl.textContent=l==='listening'?'gathering the key ideas…':l==='sharing'?'making your One Button link…':l==='claude'?'handing it to Claude…':'tap to speak');return;}}
   if(viewSaid(text)){mainLive||(statusEl.textContent='tap to speak');return;}
   {const s=await spendSaid(text);if(s){mainLive||(statusEl.textContent=s);return;}}
+  {const s=await acctAskSaid(text);if(s){mainLive||(statusEl.textContent=s);showToast(s);return;}}
   {const said=await toClaude(text);if(said){mainLive||(statusEl.textContent=said);return;}}
+  if(beesSaid(text)){mainLive||(statusEl.textContent='Maja and Mojo are thinking...');return;}
   if(wizSaid(text)){mainLive||(statusEl.textContent='the wizard is looking...');return;}
   if(RECIPE_RE.test(text)){mainLive||(statusEl.textContent='tap to speak');await suggestRecipes(text);return;}
   {const r=rhythmFrom(text);if(r){const n=addRoutine(r.text,r.every);mainLive||(statusEl.textContent='tap to speak');
@@ -935,7 +953,7 @@ async function route(text){
   orb.classList.add('busy'); hint.style.display='none';
   try{
     const out=parseJSON(await ask([{role:'system',content:SYS+appsHint()},{role:'user',content:text}])) || {kind:'answer',answer:'Sorry, did not get that.'};
-    handle(out,text);
+    handle(out,text);afterHeard(text);
   }catch(err){
     mainLive||(statusEl.textContent='tap to speak');
     rLabel.textContent='could not reach Claude'; rBody.textContent=String(err.message||err);
@@ -1161,7 +1179,7 @@ function renderNotes(){
     const hv=filter==='have'||haveView==='have';
     tg.innerHTML=`<button class="chip${hv?'':' on'}" data-bv="buy">To buy</button><button class="chip${hv?' on':''}" data-bv="have">Have at home</button>`;
     tg.querySelectorAll('[data-bv]').forEach(b=>b.onclick=()=>{haveView=b.dataset.bv;filter='buy';renderNotes();});list.appendChild(tg);
-    if(hv){renderHave(list,notes.filter(n=>!n.done&&!n.deleted&&onList(n)&&n.cat==='have'));return;}}
+    if(hv){homeFromHere();homeChips(list,renderNotes);renderHave(list,notes.filter(n=>!n.done&&!n.deleted&&onList(n)&&n.cat==='have'&&atHome(n)));return;}}
   // Tasks that arrived from Claude or a conversation wait here, off the front page, until Jay
   // places each one: on the front, in a project (tap it), or gone.
   // Triage: tasks still waiting for a place, and tasks from the last three days that came out of
@@ -1205,7 +1223,8 @@ function renderNotes(){
     for(const n of mine)list.appendChild(noteRow(n,'p'+p.id));}
   items=items.filter(n=>!inTop.has(n.id)&&!(document.documentElement.classList.contains('backend')&&inPr(n)));
   if(top.length&&items.length){const hd=document.createElement('div');hd.className='iv-h';hd.style.marginTop='18px';hd.textContent='Everything else';list.appendChild(hd);}
-  if(!items.length&&!top.length){list.innerHTML=`<div class="empty">Nothing here yet.<br>Speak something you noticed and it lands here.</div>`;awayNote();return;}
+  // Added after the To buy / Have at home switch rather than over it, so an empty Buy list can still reach Have.
+  if(!items.length&&!top.length){list.insertAdjacentHTML('beforeend',`<div class="empty">${filter==='buy'?'Nothing to buy.':'Nothing here yet.'}<br>Speak something you noticed and it lands here.</div>`);awayNote();return;}
   // The Buy list reads like a round of the shops: grouped by shop, then by kind of thing.
   const buyView=filter==='buy';let lastShop=null;
   if(buyView)items=items.slice().sort((a,b)=>(shopOf(a).shop||'~').localeCompare(shopOf(b).shop||'~')||aisleOf(a).localeCompare(aisleOf(b)));
@@ -1218,10 +1237,14 @@ function renderNotes(){
 function noteRow(n,drag){
     const sh=n.cat==='buy'?shopOf(n):null;
     const open=(n.subs||[]).filter(s=>!s.done).length, total=(n.subs||[]).length;
-    const row=document.createElement('div');row.className='note-item';
+    const row=document.createElement('div');row.className='note-item'+((n.wait||[]).length&&!n.done?' is-blocked':'')+((n.waiters||[]).length&&!n.done?' is-awaited':'');
     row.innerHTML=`<span class="ndot" style="background:${CAT[n.cat].c}"></span>
       <div class="ntext">${escapeHtml(n.text)}<div class="nmeta">${whenOf(n)?`<b>${whenOf(n)}</b> . `:''}${n.every?(n.every===1?'daily':n.every===7?'weekly':n.every===30?'monthly':'every '+n.every+' days')+' . ':''}${n.place?'at '+escapeHtml(n.place)+' . ':''}${sh?escapeHtml(aisleOf(n))+(sh.shop&&filter!=='buy'?' . '+(sh.guess?'usually ':'at ')+escapeHtml(sh.shop):''):n.cat==='have'?escapeHtml(aisleOf(n)):CAT[n.cat].label} . ${n.cat==='have'?haveAge(n.ts):age(n.ts)}${total?`<span class="subcount">${open}/${total}</span>`:''}</div></div>
       <button class="ndone" title="${n.cat==='have'?'run out':'done'}">&#10003;</button>`;
+    // team-board cards: what this waits on, and who waits on it
+    if(!n.done&&((n.wait||[]).length||(n.waiters||[]).length)){const f=document.createElement('div');f.className='nflow';
+      f.innerHTML=(n.waiters||[]).map(w=>`<span class="fl-awaited">${escapeHtml(w.who)} is waiting on this</span>`).join('')+(n.wait||[]).map(w=>`<span class="fl-wait">Waiting on ${escapeHtml(w.who)}: ${escapeHtml(w.t)}</span>`).join('');
+      row.querySelector('.ntext').appendChild(f)}
     if(drag)dragRow(row,n,drag);
     row.querySelector('.ntext').onclick=()=>openNote(n.id);
     row.querySelector('.ndot').onclick=()=>openNote(n.id);
@@ -1232,7 +1255,8 @@ function noteRow(n,drag){
  * set between the two it lands between, so the order syncs like any other edit. */
 let DRAG=null;
 const rankOf=n=>n.rank!=null?n.rank:(n.ts||0);
-const byRank=(a,b)=>rankOf(b)-rankOf(a)||(b.ts||0)-(a.ts||0);
+const flowRank=n=>n.done?0:((n.waiters||[]).length?2:0)-((n.wait||[]).length?1:0);
+const byRank=(a,b)=>flowRank(b)-flowRank(a)||rankOf(b)-rankOf(a)||(b.ts||0)-(a.ts||0);
 // Adds the grip to a row. Hold it and slide; the row moves among the rows of the same group.
 function dragRow(row,n,group){row.dataset.drag=group;row.dataset.id=n.id;
   const g=document.createElement('button');g.className='ngrip';g.setAttribute('aria-label','Hold and slide to move');g.innerHTML='&#8801;';row.appendChild(g);
@@ -1435,8 +1459,9 @@ async function claudeTask(n){const p=PROJ.projects.find(x=>x.id===n.project);
 // On the task screen: its project, notes, link, what Claude found, and the two moves.
 function renderTaskMore(n){const box=$('#nd-more');if(!box)return;const p=PROJ.projects.find(x=>x.id===n.project),a=ASKS.find(x=>x.id===n.ask);
   box.innerHTML=(p?`<div class="p1-lbl">Project</div><button class="tbtn" id="nd-openp">${escapeHtml(p.name)}</button>${p.about?`<p class="note">${escapeHtml(p.about)}</p>`:''}`:'')
+    +(n.ext?`<div class="p1-lbl">Where it sits</div><div class="flow">${(n.wait||[]).map(w=>`<div class="fl-step fl-wait">${escapeHtml(w.who)}: ${escapeHtml(w.t)}</div><div class="fl-arrow">then</div>`).join('')}<div class="fl-step fl-me">You: ${escapeHtml(n.text)}</div>${(n.waiters||[]).map(w=>`<div class="fl-arrow">then</div><div class="fl-step fl-awaited">${escapeHtml(w.who)}: ${escapeHtml(w.t)}</div>`).join('')}</div>${!(n.wait||[]).length&&!(n.waiters||[]).length?'<p class="note">Nothing waits on this, and it waits on nothing.</p>':''}<p><a href="${escapeHtml(n.url||'')}" target="_blank" rel="noopener">Open the ${n.ext.b==='nao'?'NAO board':'Weave dashboard'}</a></p>`:'')
     +(n.note?`<div class="p1-lbl">Notes</div><p class="note" style="white-space:pre-wrap">${escapeHtml(n.note)}</p>`:'')
-    +(/^https:\/\//.test(n.url||'')?`<p><a href="${escapeHtml(n.url)}" target="_blank" rel="noopener">Open the link</a></p>`:'')
+    +(!n.ext&&/^https:\/\//.test(n.url||'')?`<p><a href="${escapeHtml(n.url)}" target="_blank" rel="noopener">Open the link</a></p>`:'')
     +(n.photo?`<div class="ph-thumb" data-photo="${escapeHtml(n.photo)}"></div>`:'')
     +(a?`<div class="p1-lbl">Claude</div>`+(a.kind==='app'?askCard(a):`<div class="iv-tag">${escapeHtml(taskAskLabel(a))}</div>${a.status==='done'?`<div class="iv-ans" style="white-space:pre-wrap">${escapeHtml(a.answer||'')}</div>`:''}`):'')
     +`<div class="iv-row"><button class="tbtn" id="nd-claude">${a?'Ask Claude again':'Have Claude do this'}</button><button class="tbtn" id="nd-done">Done</button></div>`;
@@ -1766,7 +1791,8 @@ function whereNow(f){const go=fix=>{if(!fix&&LAST_FIX&&Date.now()-LAST_FIX.ts<5*
 function arrived(p){const it=placeItems(p),ts=[...it.own,...it.buy];if(!ts.length)return;
   try{navigator.vibrate&&navigator.vibrate([200,100,200,100,400]);}catch{}
   showToast(`You're at ${p.name}: ${it.buy.length?it.buy.length+' on your shopping list':''}${it.buy.length&&it.own.length?', ':''}${it.own.length?it.own.length+' thing'+(it.own.length>1?'s':'')+' to do here':''}`);
-  if(document.hidden===false&&!lock.classList.contains('on'))showLock();}
+  // never pull Jay off something he has open: the buzz and the note are enough then
+  if(document.hidden===false&&!lock.classList.contains('on')&&!document.querySelector('.sheet.open'))showLock();}
 let whereWatch=null,whereTimer=null;
 function startWhereWatch(){if(!navigator.geolocation||whereWatch!=null)return;
   try{whereWatch=navigator.geolocation.watchPosition(p=>{if(FAKE&&Date.now()<FAKE.until)return;whereNow(LAST_FIX={lat:+p.coords.latitude.toFixed(5),lng:+p.coords.longitude.toFixed(5),acc:Math.round(p.coords.accuracy),ts:Date.now()});},
@@ -1860,7 +1886,7 @@ const taskKey=t=>String(t||'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\
  * more ticks set the rhythm by itself (the typical gap between them), unless you chose one. */
 function absorb(x){const k=taskKey(x.text);if(!k)return false;
   // Have keeps to itself: "we have eggs" restocks the pantry, it never revives a Buy for eggs, and the other way round.
-  const old=notes.find(n=>!n.deleted&&!n.win&&taskKey(n.text)===k&&((n.cat==='have')===(x.cat==='have')));if(!old)return false;
+  const old=notes.find(n=>!n.deleted&&!n.win&&taskKey(n.text)===k&&((n.cat==='have')===(x.cat==='have'))&&(x.cat!=='have'||(n.home||'')===(x.home||'')||!n.home));if(!old)return false;
   if(old.done){old.done=false;delete old.doneAt;}
   if(x.due)old.due=x.due;
   const h=old.hist||[];
@@ -1869,7 +1895,8 @@ function absorb(x){const k=taskKey(x.text);if(!k)return false;
     if(old.every!==every){old.every=every;old.everyBy='learned';showToast(`${old.text}: looks like every ${every} day${every>1?'s':''}, set to repeat`);}}
   old.ts=Date.now();return true;}
 function age(ts){const m=Math.floor((Date.now()-ts)/60000);if(m<2)return'just now';if(m<60)return m+'m ago';const h=Math.floor(m/60);if(h<24)return h+'h ago';return Math.floor(h/24)+'d ago';}
-function escapeHtml(s){return (s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+// Anything at all, not only text: the AI sometimes answers a field with a list or a number.
+function escapeHtml(s){return (s==null?'':Array.isArray(s)?s.join(', '):String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
 $('#cat-filter').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;
   [...e.currentTarget.children].forEach(x=>x.classList.remove('on'));b.classList.add('on');filter=b.dataset.cat;renderNotes();});
 
@@ -2072,14 +2099,32 @@ function addToShopping(text){
 /* Have: the pantry. What is in the fridge and cupboards, said ("we have six eggs"), or seen in a
  * photo. Each item keeps the time it was added; ticking one off means it has run out. */
 let haveSeq=0;
+// More than one home: each keeps its own pantry. HOME is the one shown and stocked; arriving at a
+// saved place with the same name as a home switches to it. Items from before homes belong to all.
+let HOMES=LS.get('ob-homes',[]),HOME=LS.get('ob-home','');
+const setHome=h=>{HOME=h;LS.set('ob-home',h);};
+const atHome=n=>!HOME||!n.home||n.home===HOME;
+function homeFromHere(){if(HERE&&HERE.name){const h=HOMES.find(x=>x.toLowerCase()===String(HERE.name).toLowerCase());if(h&&h!==HOME)setHome(h);}}
+// Chips to pick a home, and "+ home" to add one by name.
+function homeChips(box,then){const row=document.createElement('div');row.className='cat-row';row.style.margin='0 0 10px';
+  row.innerHTML=HOMES.map(h=>`<button class="chip${h===HOME?' on':''}" data-home="${escapeHtml(h)}">${escapeHtml(h)}</button>`).join('')+`<button class="chip" data-home-add>+ home</button>`;
+  row.querySelectorAll('[data-home]').forEach(b=>b.onclick=()=>{setHome(b.dataset.home);then();});
+  row.querySelector('[data-home-add]').onclick=()=>{const add=document.createElement('div');add.className='iv-row';
+    add.innerHTML='<input class="tbtn" style="flex:1;text-align:left" placeholder="Name of the home, e.g. Dahab"><button class="tbtn">Add</button>';
+    const [inp,ok]=add.children;ok.onclick=()=>{const v=inp.value.trim();if(!v)return;
+      // The first home named takes everything already in the pantry.
+      if(!HOMES.length)notes.forEach(n=>{if(n.cat==='have'&&!n.home)n.home=v;});
+      if(!HOMES.includes(v))HOMES.push(v);LS.set('ob-homes',HOMES);setHome(v);save();then();};
+    row.after(add);inp.focus();};
+  box.appendChild(row);}
 // Something in the fridge or a cupboard. Said again, it is restocked rather than listed twice.
 function addHave(text,aisle){text=String(text||'').replace(/^(?:we|i)(?:'ve| have| got|'ve got)\s+(?:got\s+)?/i,'').replace(/[.!]+$/,'').trim();if(!text)return null;
-  const n={id:Date.now()+(haveSeq++%997),text,cat:'have',done:false,ts:Date.now(),subs:[]};
+  const n={id:Date.now()+(haveSeq++%997),text,cat:'have',done:false,ts:Date.now(),subs:[]};if(HOME)n.home=HOME;
   if(aisle&&AISLES.some(([a])=>a===aisle))n.aisle=aisle;
-  if(absorb(n))return notes.find(x=>!x.deleted&&x.cat==='have'&&taskKey(x.text)===taskKey(text))||null;
+  if(absorb(n))return notes.find(x=>!x.deleted&&x.cat==='have'&&atHome(x)&&taskKey(x.text)===taskKey(text))||null;
   notes.unshift(n);return n;}
 // Everything in the pantry, oldest first, so recipes lean on what has been there longest.
-const pantry=()=>notes.filter(n=>n.cat==='have'&&!n.done&&!n.deleted).sort((a,b)=>(a.ts||0)-(b.ts||0));
+const pantry=()=>notes.filter(n=>n.cat==='have'&&!n.done&&!n.deleted&&atHome(n)).sort((a,b)=>(a.ts||0)-(b.ts||0));
 // How long something has been in: as for tasks, but past two weeks it just says so quietly.
 const haveAge=ts=>Date.now()-ts>14*DAY?'a while ago':age(ts);
 function showCat(c){if(c==='have'){haveView='have';c='buy';}else if(c==='buy')haveView='buy';const b=$('#cat-filter [data-cat="'+c+'"]');if(b)b.click();}
@@ -2150,23 +2195,48 @@ function wizContext(p,text){const t=(text||'').toLowerCase(),words=t.split(/\W+/
   return JSON.stringify({streams:st.map(s=>({name:s.name,identify:s.identify,properties:s.properties,transforms:s.transforms,ladder:s.ladder,hazards:s.hazards,inspiration:s.inspiration})),
     pools:(pools.length?pools:(p.pools||[]).slice(0,12)).map(x=>({t:x.name,u:x.url})),jay:jay.map(j=>({t:j.cap.slice(0,80),u:'https://www.instagram.com/p/'+j.code+'/'}))});}
 const WIZ_SYS=`You are the Waste Wizard: you see no waste, only not-yet-food and not-yet-toys. Gunter Pauli's cascades plus a maker's hands. Lean first toward educational toys, play and learning, and toward systems that grow more life (soil, food, fungi, habitat, water). Plain warm English, no em-dashes, no acronyms.
-Method: read the material by its properties (waterproof, reflective, insulating, light, strong in tension, heat-sealable, absorbent, edible to fungi...) and what its existing form already does with them, then what it becomes when cut, folded, tied, joined, ironed, melted or broken down. Priority: the least change that gives the most play or life. Jay's own ideas (CONTEXT jay posts and ladder items with a jay code) come first; build on them.
-Reply ONLY JSON: {"waste":"the waste, short","identify":"one sentence: what it really is materially","has":"its 3 or 4 key properties and what it already does as it is","hazard":"one short safety note, or empty","play":"the lowest-change play idea, Jay's first if he has one, and what a child learns","life":"the lowest-change way it grows more life","today":"one thing to do today with what is at hand, no cutting or heating if it can be avoided","links":[{"t":"title","u":"url"}]}
-Links: 2 to 4, ONLY urls from the CONTEXT given, Jay's own posts first. Never invent a url.`;
+Method: read the material by its properties (waterproof, reflective, insulating, light, strong in tension, heat-sealable, absorbent, edible to fungi...) and what its existing form already does with them, then what it becomes when cut, folded, tied, joined, ironed, melted or broken down. Priority: the least change that gives the most play or life. What other wizards have already made (CONTEXT jay posts, ladder items with a jay code, and IDEAS FROM OTHER WIZARDS) comes first: tell it as what a wizard did ("one wizard cut these into..."), never naming who, and build on it. Speak about the craft and the wizards, never about the person asking.
+Reply ONLY JSON: {"waste":"the waste, short","identify":"one sentence: what it really is materially","has":"its 3 or 4 key properties and what it already does as it is","hazard":"one short safety note, or empty","play":"the lowest-change play idea, one another wizard has made first if there is one, and what a child learns","life":"the lowest-change way it grows more life","today":"one thing to do today with what is at hand, no cutting or heating if it can be avoided","links":[{"t":"title","u":"url"}]}
+Links: 2 to 4, ONLY urls from the CONTEXT given, posts of what wizards have made first. Never invent a url.`;
 const WIZ_RT=`You are the Waste Wizard listening in on a live conversation. Speak up ONLY if waste, leftovers, scraps, packaging, broken things or a material surplus comes up AND you have one concrete play or grow-life idea. Reply ONLY JSON: {"flag":true,"waste":"...","idea":"one sentence","link":"one url from CONTEXT"} or {"flag":false}. No em-dashes.`;
+/* Waste Wizards: a shared seed space where wizards add what they made from waste. Anyone in it can
+ * invite another wizard; every idea in it is read by the Wizard next time. */
+const WIZ_SS='waste-wizards';let WIZ_IDEAS=null,WIZ_IDEAS_AT=0;
+async function wizSpace(){if(LS.get('ob-wiz-ss',false))return;
+  const r=await fetch(API+'/api/ss/create',{method:'POST',headers:obHeaders(),body:JSON.stringify({slug:WIZ_SS,name:'Waste Wizards',about:'What wizards have made from waste: toys, play and more life. Every idea here teaches the Waste Wizard.',words:['waste','reuse','upcycle','compost','packaging','scraps']})});
+  if(r.ok||r.status===409)LS.set('ob-wiz-ss',true);}
+async function wizIdeas(){if(WIZ_IDEAS!==null&&Date.now()-WIZ_IDEAS_AT<6e5)return WIZ_IDEAS;
+  try{const r=await fetch(API+'/api/ss/get',{method:'POST',headers:obHeaders(),body:JSON.stringify({slug:WIZ_SS})});const d=await r.json();
+    const ns=((d.space||d).notes||[]).slice(-30).map(n=>'- '+String(n.text).slice(0,200));
+    WIZ_IDEAS=ns.length?'\n\nIDEAS FROM OTHER WIZARDS:\n'+ns.join('\n'):'';}catch(e){WIZ_IDEAS='';}
+  WIZ_IDEAS_AT=Date.now();return WIZ_IDEAS;}
+async function wizIdea(text){text=String(text||'').trim();if(!text)return;
+  try{await wizSpace();const r=await fetch(API+'/api/ss/note',{method:'POST',headers:obHeaders(),body:JSON.stringify({slug:WIZ_SS,text})});
+    if(!r.ok)throw 0;WIZ_IDEAS=null;showToast('Added to Waste Wizards');}catch(e){showToast('Could not add the idea, try again');}}
+// One line typed or dictated on the card itself: an idea, or the name of a wizard to invite.
+function wizLine(ph,go){const d=document.createElement('div');d.className='iv-row';d.style.marginTop='8px';
+  d.innerHTML='<input class="tbtn" style="flex:1;text-align:left"><button class="tbtn">OK</button>';const [i,b]=d.children;i.placeholder=ph;
+  b.onclick=()=>{const v=i.value.trim();if(v){d.remove();go(v);}};rBody.appendChild(d);i.focus();}
+async function wizInvite(name){try{await wizSpace();
+  const r=await fetch(API+'/api/ss/invite',{method:'POST',headers:obHeaders(),body:JSON.stringify({slug:WIZ_SS,name})});const d=await r.json();if(!r.ok||!d.link)throw new Error(d.error||'');
+  const msg='Join the Waste Wizards, '+name+': '+d.link;
+  if(navigator.share)navigator.share({text:msg}).catch(()=>{});else{navigator.clipboard&&navigator.clipboard.writeText(msg);showToast('Invite link copied');}}
+  catch(e){showToast('Could not make the invite'+(e.message?': '+e.message:''));}}
 function wizShow(o){result.classList.add('show');rActs.innerHTML='';hint.style.display='none';
   rLabel.textContent='waste wizard . '+(o.waste||'');
   const row=(k,v)=>v?`<div class="nmeta" style="margin-top:6px"><b>${k}</b></div><div class="note">${escapeHtml(v)}</div>`:'';
   rBody.innerHTML=row('What it is',o.identify)+row('What it already does',o.has)+row('Careful',o.hazard)+row('Play',o.play)+row('Grow life',o.life||o.idea)+row('Today',o.today)
     +((o.links||[]).length||o.link?`<div class="nmeta" style="margin-top:8px">${[...(o.links||[]),...(o.link?[{t:'Look here',u:o.link}]:[])].filter(l=>/^https:\/\//.test(l.u||'')).map(l=>`<a href="${escapeHtml(l.u)}" target="_blank" rel="noopener">${escapeHtml(l.t||l.u)}</a>`).join(' . ')}</div>`:'');
+  addAct('Add an idea','go',()=>wizLine('What a wizard made, e.g. rice cake wrappers woven into a mat',wizIdea));
+  addAct('Invite a wizard','alt',()=>wizLine('Their first name',wizInvite));
   addAct('Open the Wizard','go',()=>window.open(WIZ_URL+'#w-'+String(o.waste||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60),'_blank'));
   addAct('Keep as a task','go',()=>{notes.unshift({id:Date.now(),text:'Wizard: '+(o.waste||'')+', '+(o.today||o.play||o.idea||''),cat:'do',done:false,ts:Date.now(),subs:[],due:'',place:''});save();renderNotes();showToast('Kept');});}
 async function wizAsk(waste){orb.classList.add('busy');hint.style.display='none';
-  try{const p=await wizPool();const o=parseJSON(await ask([{role:'system',content:WIZ_SYS},{role:'user',content:'CONTEXT: '+wizContext(p,waste)+'\n\nWASTE: '+waste}]));
+  try{const p=await wizPool(),more=await wizIdeas();const o=parseJSON(await ask([{role:'system',content:WIZ_SYS},{role:'user',content:'CONTEXT: '+wizContext(p,waste)+more+'\n\nWASTE: '+waste}]));
     if(!o)throw new Error('the wizard went quiet');wizShow(o);}
   catch(err){result.classList.add('show');rActs.innerHTML='';rLabel.textContent='waste wizard';rBody.textContent='Could not reach the Wizard: '+(err.message||err);}
   finally{orb.classList.remove('busy');mainLive||(statusEl.textContent='tap to speak');}}
-function wizSaid(text){const m=text.match(WIZ_RE)||text.match(WIZ_RE2);if(!m)return false;wizAsk(m[1].replace(/[.?!]+$/,'').trim());return true;}
+function wizSaid(text){{const i=text.match(/^\s*(?:waste\s+)?wizard\s+idea[,:!.]?\s+(.+)$/i);if(i){wizIdea(i[1]);return true;}}const m=text.match(WIZ_RE)||text.match(WIZ_RE2);if(!m)return false;wizAsk(m[1].replace(/[.?!]+$/,'').trim());return true;}
 // Background sweep: open tasks that mention waste get one Wizard idea each, kept as a "check" task.
 async function wizSweep(){if(!obKey()||Date.now()-LS.get('ob-wiz-last',0)<6*3600e3)return;
   const seen=new Set(LS.get('ob-wiz-seen',[]));
@@ -2193,20 +2263,57 @@ function wizSenseLoop(stream,mime){let alive=true,side=null,t=null;
 async function wizSense(blob){if(blob.size<15000)return;
   try{const b64=await new Promise(ok=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result).split(',')[1]);fr.readAsDataURL(blob);});
     const r=await fetch(API+'/api/transcribe',{method:'POST',headers:obHeaders(),body:JSON.stringify({audio:b64,mimeType:blob.type})});
-    if(!r.ok)return;const text=((await r.json()).text||'').trim();if(!WASTE_RE.test(text))return;
-    const p=await wizPool();
-    const o=parseJSON(await ask([{role:'system',content:WIZ_RT},{role:'user',content:'CONTEXT: '+wizContext(p,text)+'\n\nCONVERSATION: '+text}]));
-    if(!o||!o.flag)return;
-    const flags=LS.get('ob-wiz-flags',[]);flags.unshift({...o,ts:Date.now()});LS.set('ob-wiz-flags',flags.slice(0,30));
-    try{navigator.vibrate&&navigator.vibrate([60,40,60]);}catch(e){}
-    barNotice('Waste Wizard has an idea: '+(o.waste||'tap'),()=>wizShow(o),30000);
+    if(!r.ok)return;const text=((await r.json()).text||'').trim();
+    // The linking listener already runs on its own during a recording.
+    afterHeard(text,{link:false,wiz:wizLiveOn(),bees:beesLiveOn()});
   }catch(e){}}
+/* Every listener hears every note: the linking listener (earlier conversations, open tasks and
+ * projects), the Waste Wizard and Maja and Mojo. Each answers only when it has something; what they
+ * have comes together as one notice on the front page, never in the way of the button. */
+async function wizHear(text,force){if(!force&&!WASTE_RE.test(text))return null;
+  const p=await wizPool(),more=await wizIdeas();
+  const o=parseJSON(await ask([{role:'system',content:WIZ_RT},{role:'user',content:'CONTEXT: '+wizContext(p,text)+more+'\n\nCONVERSATION: '+text}]));
+  if(!o||!o.flag)return null;
+  const flags=LS.get('ob-wiz-flags',[]);flags.unshift({...o,ts:Date.now()});LS.set('ob-wiz-flags',flags.slice(0,30));
+  return {label:'Waste Wizard has an idea: '+(o.waste||'tap'),go:()=>wizShow(o)};}
+const beesLiveOn=()=>LS.get('ob-bees-live',true)&&!!obKey();
+const BEES_RE=/^\s*(?:hey\s+|ok\s+)?(?:maja|maya|mojo|bees|(?:maja|maya) and mojo)[,:!.]?\s+(.+)$/i;
+const GROW_RE=/\b(?:plants?|planting|trees?|seeds?|seedlings?|soil|garden\w*|grow\w*|herbs?|flowers?|leaf|leaves|weeds?|harvest\w*|sow\w*|prun\w*|mulch\w*|compost\w*|orchard|food forest|permaculture|cuttings?|roots?|watering)\b/i;
+async function beesAsk(text,direct){
+  const r=await fetch(API+'/api/photo/planthear',{method:'POST',headers:obHeaders(),body:JSON.stringify({text,direct})});
+  const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'failed');return d;}
+function beesShow(d){if(d.plant)PLANT_CUR=d.plant;PLANT_TALK=d.talk||[];plantOpen(plantTalkHtml(d.talk,d.plant));plantHear(d.talk);}
+function beesSaid(text){const m=text.match(BEES_RE);if(!m)return false;
+  plantOpen('<p class="pv-line">Maja and Mojo are thinking...</p>');
+  beesAsk(m[1].trim(),true).then(beesShow).catch(e=>plantOpen('<p class="pv-line">Could not reach Maja and Mojo: '+plantEsc(e.message||'try again')+'</p>'));
+  return true;}
+async function beesHearIt(text){if(!GROW_RE.test(text))return null;
+  const d=await beesAsk(text,false);if(!d.flag||!(d.talk||[]).length)return null;
+  return {label:'Maja and Mojo have a thought'+(d.plant?' about '+d.plant.name:''),go:()=>beesShow(d)};}
+async function linkHear(text){
+  try{const r=await fetch(API+'/api/live/match',{method:'POST',headers:obHeaders(),body:JSON.stringify({text,skip:[]})});
+    const m=((await r.json()).moments||[])[0];
+    if(m)return {label:`Connects with "${m.title}" (${m.space})`,go:()=>openMoment(m)};}catch(e){}
+  // Nothing in the conversations: an open task or project that shares two or more words with it.
+  const w=wordsOf(text),two=s=>[...wordsOf(s)].filter(x=>w.has(x)).length>=2;if(w.size<2)return null;
+  const p=PROJ.projects.find(p=>projLive(p)&&two(p.name+' '+(p.about||'')));
+  if(p)return {label:'Connects with your project '+p.name,go:()=>openProject(p)};
+  const n=notes.find(n=>!n.done&&!n.deleted&&n.cat!=='have'&&Date.now()-(n.ts||0)>15000&&two(n.text));
+  if(n)return {label:'Connects with "'+n.text.slice(0,50)+'"',go:()=>openNote(n.id)};
+  return null;}
+async function afterHeard(text,o={}){text=String(text||'').trim();if(text.length<12||!obKey())return;
+  const jobs=[o.link===false?null:linkHear(text),o.wiz===false?null:wizHear(text,o.wiz==='force'),(o.bees===false||!beesLiveOn())?null:beesHearIt(text)];
+  const got=(await Promise.allSettled(jobs.map(j=>j||Promise.resolve(null)))).map(x=>x.status==='fulfilled'?x.value:null).filter(Boolean);
+  if(!got.length)return;try{navigator.vibrate&&navigator.vibrate([60,40,60]);}catch(e){}
+  if(got.length===1){barNotice(got[0].label,got[0].go,60000);return;}
+  barNotice(got.length+' things connect with what you said. Tap',()=>{result.classList.add('show');rLabel.textContent='heard';rBody.textContent=text.slice(0,200);rActs.innerHTML='';
+    got.forEach(g=>addAct(g.label,'go',g.go));},60000);}
 setTimeout(wizSweep,8000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(wizSweep,3000);});
 
 // The key, or the whole personal link pasted as it is: the key is taken from it.
 $('#set-save').onclick=()=>{let k=$('#set-key').value.trim();const m=k.match(/[?&]key=([\w-]{16,80})/);if(m)k=m[1]; if(k) LS.set('ob-key',k);
-  LS.set('ob-lockfull',$('#set-lockfull').checked);LS.set('ob-wiz-live',$('#set-wizlive').checked);
+  LS.set('ob-lockfull',$('#set-lockfull').checked);LS.set('ob-wiz-live',$('#set-wizlive').checked);LS.set('ob-bees-live',$('#set-beeslive').checked);
   LS.set('ob-words',$('#set-words').value.split(',').map(s=>s.trim()).filter(Boolean));showToast('Saved');closeSheets();statusEl.textContent='tap to speak';};
 
 // The phone's back gesture closes whatever sheet is open. Each open sheet holds one history
@@ -2220,7 +2327,7 @@ let SP_FROM='';
 function openSheet(sel){ closeSheets(true); $(sel).classList.add('open');
   try{if(!(history.state&&history.state.obSheet))history.pushState({obSheet:1},'');}catch(e){}
   if(sel==='#sheet-settings'){try{ccList();}catch(e){}$('#set-key').value='';$('#key-field').style.display=NATIVE?'none':'';
-    $('#set-lockfull').checked=LS.get('ob-lockfull',true);$('#set-wizlive').checked=LS.get('ob-wiz-live',true);$('#set-words').value=LS.get('ob-words',[]).join(', ');renderContacts();renderApps();$('#upd').style.display=NATIVE?'block':'none';renderPlaces();whereNow();}
+    $('#set-lockfull').checked=LS.get('ob-lockfull',true);$('#set-wizlive').checked=LS.get('ob-wiz-live',true);$('#set-beeslive').checked=LS.get('ob-bees-live',true);$('#set-words').value=LS.get('ob-words',[]).join(', ');renderContacts();renderApps();$('#upd').style.display=NATIVE?'block':'none';renderPlaces();whereNow();}
   if(sel==='#sheet-ivs'){renderSpaces();renderInterviews();ivRefresh();spRefresh();}}
 function closeSheets(keepStep){document.querySelectorAll('.sheet').forEach(s=>s.classList.remove('open'));
   if(!keepStep)setTimeout(()=>{try{if(!sheetOpen()&&history.state&&history.state.obSheet)history.back();}catch(e){}},0);}
@@ -2286,8 +2393,11 @@ function renderLock(){
   const holdRow=lkHold?`<button class="bl-row need" data-lkhold><span class="bl-row-t">${lkHold} task${lkHold>1?'s':''} waiting for a place</span><span class="bl-row-s">Decide</span></button>`:'';
   // Claude's answers live in the Claude strip and tasks waiting for a place live in Triage, so
   // neither repeats here. This card only carries what needs a decision from Jay right now.
-  if(lkNeeds.length||lkShare.length||lkOffers.length||lkWork.length){const box=document.createElement('div');box.className='lk-ready';
-    box.innerHTML=`<div class="lk-ready-t">Waiting on you</div>`+lkOffers.map(offerRow).join('')+lkNeeds.map(askRow).join('')+lkWork.map(workRow).join('')+lkShare.map(({p,l},i)=>`<div class="bl-row" style="cursor:default"><a class="bl-row-t" href="${escapeHtml(l.url)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none">Share with ${escapeHtml((p.people||[]).join(', '))}: ${escapeHtml(l.title||p.name)}</a><button class="lk-cl" data-lkshared="${i}">Shared</button></div>`).join('');
+  // Requests from the booking page: one row each, straight to Confirm or Decline.
+  const lkBook=items.filter(x=>x.by==='book'&&!x.done&&/^https:\/\//.test(x.url||''));
+  const bookRow=t=>`<a class="bl-row need" href="${escapeHtml(t.url)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none"><span class="bl-row-t">${escapeHtml(t.text)}</span><span class="bl-row-s">Answer</span></a>`;
+  if(lkBook.length||lkNeeds.length||lkShare.length||lkOffers.length||lkWork.length){const box=document.createElement('div');box.className='lk-ready';
+    box.innerHTML=`<div class="lk-ready-t">Waiting on you</div>`+lkBook.map(bookRow).join('')+lkOffers.map(offerRow).join('')+lkNeeds.map(askRow).join('')+lkWork.map(workRow).join('')+lkShare.map(({p,l},i)=>`<div class="bl-row" style="cursor:default"><a class="bl-row-t" href="${escapeHtml(l.url)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none">Share with ${escapeHtml((p.people||[]).join(', '))}: ${escapeHtml(l.title||p.name)}</a><button class="lk-cl" data-lkshared="${i}">Shared</button></div>`).join('');
     box.querySelectorAll('[data-lkshared]').forEach(b=>b.onclick=()=>{const {p,l}=lkShare[+b.dataset.lkshared];l.shared=true;projSave(p);renderLock();});
     wireOffers(box);
     box.querySelectorAll('[data-lkseen]').forEach(b=>b.onclick=()=>{seeAsks([b.dataset.lkseen]);renderLock();});
@@ -2395,6 +2505,7 @@ function lockRecord(){
 async function lockText(t){
       lock.classList.add('busy');
       {const s=await spendSaid(t);if(s){lock.classList.remove('busy');lkSay(s);return;}}
+      {const s=await acctAskSaid(t);if(s){lock.classList.remove('busy');lkSay(s);return;}}
       // "Call Simon", "ring Simon on WhatsApp": from the lock screen too, recorder first, then the call.
       if(viewSaid(t)){lock.classList.remove('busy');return;}
       {const l=listenTake(t);if(l){lock.classList.remove('busy');lkSay(l==='listening'?'gathering the key ideas':l==='sharing'?'making your One Button link':l==='claude'?'handing it to Claude':'done');return;}}
@@ -2425,6 +2536,17 @@ let IV_AUDIO=null,IV_BTN=null;
 function playIv(name,btn){if(IV_AUDIO){IV_AUDIO.pause();IV_AUDIO=null;if(IV_BTN)IV_BTN.textContent='Play';if(IV_BTN===btn){IV_BTN=null;return;}}
   try{const a=new Audio('data:audio/mp4;base64,'+NATIVE.readInterview(name));IV_AUDIO=a;IV_BTN=btn;btn.textContent='Stop';
     a.onended=()=>{btn.textContent='Play';IV_AUDIO=null;IV_BTN=null;};a.onerror=()=>{btn.textContent='Play';showToast('Could not play it');IV_AUDIO=null;};a.play().catch(()=>showToast('Could not play it'));}
+  catch{showToast('Could not read the recording');}}
+// Hear one speaker before naming them: up to 8 seconds of one of their turns, a different turn
+// each tap. The recording is read from the phone once and kept while the card is open.
+const SPK_I={};let SPK_SRC={name:'',url:''};
+function hearSpeaker(name,btn,sp){const t=(sp.turns||[]).filter(([b,e])=>e-b>=2.5);if(!t.length){showToast('No clear stretch of this voice to play');return;}
+  const key=name+'#'+sp.k,i=(SPK_I[key]||0)%t.length,[from,to]=t[i];SPK_I[key]=i+1;
+  if(IV_AUDIO){IV_AUDIO.pause();IV_AUDIO=null;}
+  try{if(SPK_SRC.name!==name)SPK_SRC={name,url:'data:audio/mp4;base64,'+NATIVE.readInterview(name)};
+    const a=new Audio(SPK_SRC.url);IV_AUDIO=a;btn.textContent='Playing';
+    const stop=()=>{a.pause();btn.textContent='Hear another';if(IV_AUDIO===a)IV_AUDIO=null;};
+    a.onloadedmetadata=()=>{a.currentTime=from;a.play().catch(stop);};a.ontimeupdate=()=>{if(a.currentTime>=Math.min(to,from+8))stop();};a.onerror=()=>{stop();showToast('Could not play it');};}
   catch{showToast('Could not read the recording');}}
 let intOn=false, intStart=0, intT=null, intWeb=null;
 function intTick(){const s=Math.floor((Date.now()-intStart)/1000);
@@ -2519,7 +2641,10 @@ async function ivRefresh(){
       if(fresh.length){const v=fresh[0];LS.set('ob-rel-told',[...told,...fresh.map(x=>x.id)].slice(-200));try{navigator.vibrate&&navigator.vibrate([60,60,60]);}catch{}
         barNotice(`"${v.title||'Your conversation'}" is written up and connects with ${v.related.length} earlier conversation${v.related.length>1?'s':''}${fresh.length>1?' (and '+(fresh.length-1)+' more)':''}. Tap to see`,()=>{if(lock.classList.contains('on'))hideLock();openIv(v.id+'.m4a',false);},0);}}
     const was=new Set(ASKS.filter(a=>a.status==='done').map(a=>a.id));
-    if(d.helperSeen){HELPER_SEEN=d.helperSeen;LS.set('ob-helper-seen',HELPER_SEEN);}
+    // The Mac checking in after being off or never set up: said once, so setting it up feels done.
+    if(d.helperSeen){const wasOn=macOn();HELPER_SEEN=d.helperSeen;LS.set('ob-helper-seen',HELPER_SEEN);
+      if(!wasOn&&macOn())showToast('Your Mac is connected. Claude can pick things up now');}
+    renderMac();
     // When Claude reaches a step that needs Jay, the phone buzzes and says so.
     const before=Object.fromEntries(ASKS.map(a=>[a.id,askStage(a)])),doneBefore=Object.fromEntries(ASKS.map(a=>[a.id,a.status==='done']));
     ASKS=d.asks||[];
@@ -2548,28 +2673,30 @@ async function ivSetWith(id,people){
   }catch{showToast('Could not save that, try again');}}
 function renderIv(){
   const name=ivOpen; if(!name)return;
-  const id=ivId(name), s=IVS[id]||{}, f=ivFiles().find(x=>x.name===name)||{ts:Date.now(),size:0}, b=$('#iv-body');
+  const id=ivId(name), s=IVS[id]||{}, sure=s.peopleBy==='jay'||s.peopleBy==='voice', who=sure?(s.people||[]):[], f=ivFiles().find(x=>x.name===name)||{ts:Date.now(),size:0}, b=$('#iv-body');
   $('#iv-title').textContent=s.title||'Interview';
-  let h=`<p class="iv-meta">${ivWhen(f.ts)} . ${(f.size/1048576).toFixed(1)} MB${s.people&&s.people.length?' . with '+escapeHtml(s.people.join(', ')):''}</p>
+  let h=`<p class="iv-meta">${ivWhen(f.ts)} . ${(f.size/1048576).toFixed(1)} MB${who.length?' . with '+escapeHtml(who.join(', ')):''}</p>
     <div class="iv-row">${s.status==='done'?'<button class="save" id="iv-toshare">Share into a space</button>':''}${NATIVE&&NATIVE.shareInterview?'<button class="tbtn" id="iv-share">Send the recording file</button>':''}</div>`;
   // Who it was with: the note step only names people it hears in the conversation, so this is
   // where Jay confirms or corrects it. Recent partners come first; a change refiles it on the laptop.
   if(s.status==='done'){
-    const mine=(s.people||[]).map(p=>p.toLowerCase()), seen=new Set(), recent=[];
+    const mine=who.map(p=>p.toLowerCase()), guessed=sure?[]:(s.people||[]).map(p=>p.toLowerCase()), seen=new Set(), recent=[];
     Object.values(IVS).sort((a,b)=>(b.created||0)-(a.created||0)).forEach(v=>(v.people||[]).forEach(p=>{const k=p.toLowerCase();if(!seen.has(k)){seen.add(k);recent.push(p);}}));
     const offer=[...(s.people||[]),...recent.filter(p=>!mine.includes(p.toLowerCase()))].slice(0,6);
-    h+=`<div class="iv-h">${(s.people||[]).length?'With'+(s.peopleBy==='voice'?' (recognised by voice)':''):s.unknownVoices?'A voice I do not know yet: who is this?':'Who was this with?'}</div>${s.unknownVoices&&!(s.people||[]).length?'<p class="note">Tag them once and their voice is recognised from then on.</p>':''}<div class="iv-row" style="flex-wrap:wrap;gap:6px">
-      ${offer.map((p,i)=>`<button class="chip${mine.includes(p.toLowerCase())?' on':''}" data-with="${i}">${escapeHtml(p)}</button>`).join('')}
-      <button class="chip${mine.length?'':' on'}" data-with="me">Just me</button>
+    h+=`<div class="iv-h">${who.length?'With':guessed.length?'Who was this with? Names heard in the words:':'Who was this with?'}</div><div class="iv-row" style="flex-wrap:wrap;gap:6px">
+      ${offer.map((p,i)=>`<button class="chip${mine.includes(p.toLowerCase())?' on':''}" data-with="${i}">${escapeHtml(p)}${guessed.includes(p.toLowerCase())?'?':''}</button>`).join('')}
+      <button class="chip${sure&&!mine.length?' on':''}" data-with="me">Just me</button>
       <input class="nd-when" id="iv-with-new" placeholder="Someone else" aria-label="Someone else" style="flex:1;min-width:120px"></div>
       ${(s.about||[]).length?`<p class="note">Talked about: ${escapeHtml(s.about.join(', '))}</p>`:''}`;
     ivWithOffer=offer;
     // Who spoke: the laptop's voice model splits the recording by voice. Naming a speaker sets who
     // the conversation was with and teaches the app that voice for next time.
-    if((s.speakers||[]).length){const sn=s.speakerNames||{};
+    // Paused 22 Nov 2026: the split mixed Jay's and Simon's voices. Nothing is put down to a person
+    // by voice until speaker recognition works and Jay has approved it.
+    if(false&&(s.speakers||[]).length){const sn=s.speakerNames||{};
       h+=`<div class="iv-h">Who spoke</div><p class="note">Name each voice once. The names become who this was with, and the app learns the voice.</p>`
         +s.speakers.map(sp=>{const named=sn[String(sp.k)]||'';
-          return `<div style="border-bottom:1px solid var(--line);padding:8px 0"><b>Speaker ${sp.n}</b> <span class="nmeta">${Math.round((sp.share||0)*100)}% of the talk${named?' . '+escapeHtml(named):sp.guess?' . sounds like '+escapeHtml(sp.guess):''}</span>
+          return `<div style="border-bottom:1px solid var(--line);padding:8px 0"><b>Speaker ${sp.n}</b> <span class="nmeta">${Math.round((sp.share||0)*100)}% of the talk${named?' . '+escapeHtml(named):sp.guess?' . sounds like '+escapeHtml(sp.guess):''}</span>${NATIVE&&NATIVE.readInterview?` <button class="tbtn" data-spplay="${sp.k}" aria-label="Hear speaker ${sp.n}">Hear</button>`:''}
             ${(sp.lines||[]).map(l=>`<div class="nmeta" style="font-style:italic">"${escapeHtml(l)}"</div>`).join('')}
             <div class="cat-row" style="margin:6px 0 0">${['Jay',...offer.filter(p=>p.toLowerCase()!=='jay')].map(p=>`<button class="chip${named.toLowerCase()===p.toLowerCase()?' on':''}" data-spk="${sp.k}" data-spn="${escapeHtml(p)}">${escapeHtml(p)}</button>`).join('')}
               <input class="nd-when" data-spknew="${sp.k}" placeholder="Someone else" aria-label="Who is speaker ${sp.n}" style="flex:1;min-width:110px"></div></div>`;}).join('');}
@@ -2578,7 +2705,7 @@ function renderIv(){
   // first, ticked; every other space follows; anyone new can be named. Sharing puts the
   // conversation in each space; a link is only sent to someone who has not joined yet.
   if(s.status==='done'){
-    const heard=(s.people||[]),names=[...heard,...SPACES.map(sp=>sp.name).filter(n=>!heard.some(p=>String(p).toLowerCase()===String(n).toLowerCase()))];
+    const heard=who,names=[...heard,...SPACES.map(sp=>sp.name).filter(n=>!heard.some(p=>String(p).toLowerCase()===String(n).toLowerCase()))];
     h+=`<div class="iv-h" id="iv-sharebox">Share into a space</div>`;
     names.forEach(p=>{const sp=spOf(p),inIt=!!(sp&&(sp.ivs||[]).includes(id)),isHeard=heard.includes(p);
       h+=`<label class="iv-row" style="align-items:center;cursor:pointer"><input type="checkbox" data-spwith="${escapeHtml(p)}" ${isHeard&&!inIt?'checked':''} ${inIt?'disabled':''} style="width:22px;height:22px;margin-right:10px">
@@ -2648,12 +2775,13 @@ function renderIv(){
   const nameSpeaker=async(k,name)=>{try{const r=await fetch(API+'/api/interview/speakername',{method:'POST',headers:obHeaders(),body:JSON.stringify({id,k,name})});const d=await r.json();if(!r.ok)throw 0;
       s.speakerNames=d.speakerNames;s.people=d.people;s.peopleBy='jay';IVS[id]=s;LS.set('ob-ivs',IVS);showToast('Speaker named: '+name);renderIv();}catch{showToast('Could not save that, try again');}};
   b.querySelectorAll('[data-spk]').forEach(x=>x.onclick=()=>nameSpeaker(x.dataset.spk,x.dataset.spn));
+  b.querySelectorAll('[data-spplay]').forEach(x=>x.onclick=()=>hearSpeaker(name,x,(s.speakers||[]).find(z=>String(z.k)===x.dataset.spplay)||{}));
   b.querySelectorAll('[data-spknew]').forEach(x=>x.onkeydown=e=>{if(e.key==='Enter'&&x.value.trim())nameSpeaker(x.dataset.spknew,x.value.trim());});
-  b.querySelectorAll('[data-with]').forEach(x=>x.onclick=()=>{const v=x.dataset.with,cur=s.people||[];
+  b.querySelectorAll('[data-with]').forEach(x=>x.onclick=()=>{const v=x.dataset.with,cur=who;
     if(v==='me')return ivSetWith(id,[]);
     const p=ivWithOffer[+v],on=cur.some(c=>c.toLowerCase()===p.toLowerCase());
     ivSetWith(id,on?cur.filter(c=>c.toLowerCase()!==p.toLowerCase()):[...cur,p]);});
-  const wn=$('#iv-with-new');if(wn)wn.onchange=()=>{const p=wn.value.trim().replace(/^./,c=>c.toUpperCase());if(p)ivSetWith(id,[...(s.people||[]),p]);};
+  const wn=$('#iv-with-new');if(wn)wn.onchange=()=>{const p=wn.value.trim().replace(/^./,c=>c.toUpperCase());if(p)ivSetWith(id,[...who,p]);};
   const proc=$('#iv-proc'); if(proc) proc.onclick=()=>ivProcess(name,f.ts);
   const ss=$('#iv-sharesum'); if(ss) ss.onclick=()=>ivShareText(s.title+'\n\n'+s.summary+((s.points||[]).length?'\n\n'+s.points.map(p=>'- '+p).join('\n'):''));
   const tr=$('#iv-tr'); if(tr) tr.onclick=async()=>{
@@ -2901,10 +3029,12 @@ function renderClaude(){
   const n=fresh.length?fresh.length:pend.length, done=a.status==='done';
   const tag=done?`Claude answered${n>1?' . '+n+' new':''}`:`Claude is working${n>1?' on '+n:''}`;
   const body=done?`<div class="cl-ans">${escapeHtml(a.answer||'')}</div>${a.tasks?`<div class="iv-tag">${a.tasks} task${a.tasks>1?'s':''} waiting for you to place</div>`:''}`
-    :`<div class="cl-ans">${escapeHtml(a.text||'')}</div><div class="iv-tag">your laptop picks it up within 5 minutes when it is on</div>`;
+    :`<div class="cl-ans">${escapeHtml(a.text||'')}</div><div class="iv-tag">${macOn()?'your Mac picks it up within 5 minutes':escapeHtml(STAGE_LABEL.waiting)}</div>${macOn()?'':'<div class="iv-row"><button class="tbtn" data-clphone>Ask Claude on my phone instead</button></div>'}`;
   box.innerHTML=`<div class="cl-strip" role="button" tabindex="0"><span class="cl-dot${done?' done':''}"></span><div class="cl-text"><div class="iv-tag">${tag}</div>${body}</div>${done?'<button class="cl-x" aria-label="Dismiss">&times;</button>':''}</div>`;
   const strip=box.firstChild;
   strip.onclick=e=>{if(e.target.closest('.cl-x')){CL_OPEN=false;seeAsks([a.id]);return;}
+    // The Mac is off: hand the same question to the Claude app on this phone.
+    if(e.target.closest('[data-clphone]')){askClaudePhone(askWords(a));return;}
     if(done){openAnswers();return;}
     if(a.interview){openIv(a.interview+'.m4a',false);}
     if(done)seeAsks([a.id]);};
@@ -2920,9 +3050,16 @@ const STAGE_LABEL={waiting:'Waiting for the laptop',picked:'Picked up',planning:
 const STEPS=['planning','plan','building','preview','live'],STEP_NAME={planning:'Plan',plan:'You',building:'Build',preview:'Try',live:'Live'};
 function askStage(a){if(a.ship==='live')return 'live';if(a.ship==='declined')return 'declined';if(a.ship==='approved')return 'going-live';
   if(a.preview&&a.ship==='waiting')return 'preview';return a.stage||(a.status==='done'?'done':'waiting');}
-// "Waiting" says whether the laptop is awake: it checks in every 20 seconds while it is.
-Object.defineProperty(STAGE_LABEL,'waiting',{get(){const ago=Date.now()-HELPER_SEEN;
-  return !HELPER_SEEN||ago<5*60e3?'Waiting for the laptop':'Laptop not checked in since '+new Date(HELPER_SEEN).toTimeString().slice(0,5)+': wake it or check it is online, and this starts within a minute';}});
+// "Waiting" says whether the Mac is awake: it checks in every 20 seconds while it is. Never seen
+// means the helper was never set up, so say that rather than wait forever.
+const macOn=()=>!!HELPER_SEEN&&Date.now()-HELPER_SEEN<5*60e3;
+Object.defineProperty(STAGE_LABEL,'waiting',{get(){
+  if(!HELPER_SEEN)return 'Your Mac has never connected: set it up in Settings, Claude on your Mac';
+  return macOn()?'Waiting for the Mac':'Mac not checked in since '+new Date(HELPER_SEEN).toTimeString().slice(0,5)+': wake it or check it is online, and this starts within a minute';}});
+// Settings: a green or red light for the Mac and when it last checked in.
+function renderMac(){const el=$('#mac-state');if(!el)return;
+  el.innerHTML=`<span style="display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:${macOn()?'#2a2':'#c22'}"></span>`
+    +escapeHtml(!HELPER_SEEN?'Your Mac has never connected.':macOn()?'Your Mac is connected. Last checked in at '+new Date(HELPER_SEEN).toTimeString().slice(0,5)+'.':'Your Mac last checked in '+new Date(HELPER_SEEN).toLocaleString([], {weekday:'short',hour:'2-digit',minute:'2-digit'})+'.');}
 window.OB_BUILDS=true; // set once the build code below has loaded; the lock screen waits for it
 const askActive=a=>a.kind==='app'&&!['live','declined','done'].includes(askStage(a));
 function stepper(a){const s=askStage(a),i=STEPS.indexOf({checking:'building',publishing:'building','going-live':'live',waiting:'planning',picked:'planning'}[s]||s);
@@ -2941,7 +3078,7 @@ function askCard(a){const s=askStage(a),log=(a.log||[]).slice(-3),busy=['waiting
 function askRow(a){const s=askStage(a),need=['plan','preview','live','failed'].includes(s);
   return `<button class="bl-row${need?' need':''}" data-arow="${a.id}"><span class="bl-row-t">${escapeHtml(askWords(a))}</span><span class="bl-row-s">${escapeHtml(STAGE_LABEL[s]||s)}</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>`;}
 function openAsk(a){if(!a)return;if(askStage(a)==='plan'){openPlan(a);return;}
-  PLAN_ASK=a;openSheet('#sheet-plan');$('#pl-title').textContent=STAGE_LABEL[askStage(a)]||'Claude';
+  PLAN_ASK=a;PLAN_VIEW='ask';openSheet('#sheet-plan');$('#pl-title').textContent=STAGE_LABEL[askStage(a)]||'Claude';
   const b=$('#pl-body');b.innerHTML=askCard(a)+(a.kind==='app'&&askActive(a)?`<div class="iv-row"><button class="tbtn" id="pl-drop">Drop this build</button></div>`:'');wireAskCards(b);
   const d=$('#pl-drop');if(d)d.onclick=()=>dropAsk(a);}
 // A build Jay does not want, at any stage: gone from every list, and the laptop skips it.
@@ -2957,10 +3094,17 @@ let camBusy=false;
 // app there is no picker, so the page shows its own viewfinder instead.
 // Two kinds of photo: 'task' (a receipt, a sketch, a thing to do: the server sorts it) or 'pantry'
 // (the open fridge or a cupboard, to stock the Have list). With no kind given, ask first.
-let camKind='task';
-function takePhoto(kind){if(camBusy){showToast('Still sending the last one');return;}if(!obKey()){showToast('App key missing');return;}
-  if(!kind){pickPhotoKind();return;}camKind=kind;
-  if(window.OBNative||!('capture' in document.createElement('input')))openViewfinder();else{camIn.value='';camIn.click();}}
+let camKind='auto';
+// Busy only while a photo is on its way, and never for more than a minute and a half.
+function takePhoto(kind){if(camBusy&&Date.now()-camBusy<90000){showToast('Still sending the last photo');return;}camBusy=false;if(!obKey()){showToast('App key missing');return;}
+  // Nobody has to say what the photo is: the server looks and sorts it, and a plant goes to Plant Scout by itself.
+  if(!kind)kind='auto';camKind=kind;
+  if(window.OBNative&&OBNative.takePhoto)OBNative.takePhoto();
+  else if(window.OBNative||!('capture' in document.createElement('input')))openViewfinder();else{camIn.value='';camIn.click();}}
+// The phone app's Camera app hands the photo back here, already shrunk and turned the right way up.
+window.obPhotoTaken=b64=>{const b=atob(b64),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);sendPhoto(new Blob([u],{type:'image/jpeg'}));};
+// The Camera app could not start: the page's own viewfinder takes over.
+window.obPhotoFailed=m=>{m=String(m||'');if(/^quick/.test(m)){camSay((m.slice(6)||'The camera app did not open')+': using the built-in camera');openViewfinder();}else if(m)camSay(m);};
 // The one button, held: the camera. A tap still speaks. Same on the lock screen's button.
 function holdFor(el,fn){let tm=0;
   el.addEventListener('pointerdown',()=>{el.held=false;tm=setTimeout(()=>{el.held=true;try{navigator.vibrate&&navigator.vibrate(15);}catch{}fn();},600);});
@@ -2987,11 +3131,13 @@ let upright=false,tiltAsked=false;
 function showTilt(){[orb,$('#lk-orb')].forEach(el=>{const s=el.querySelector('svg');if(s)s.innerHTML=upright?ICON_CAM:ICON_MIC;
     el.setAttribute('aria-label',upright?'Take a photo':'Record a task');});
   if(!mainLive&&/^tap (to speak|for the camera)$/.test(statusEl.textContent))statusEl.textContent=upright?'tap for the camera':'tap to speak';}
-window.addEventListener('deviceorientation',e=>{if(e.beta==null)return;
+function setTilt(tilt){const up=upright?tilt>40:tilt>60;if(up===upright)return;
+  upright=up;try{navigator.vibrate&&navigator.vibrate(12);}catch{}showTilt();}
+// The phone app reads the tilt itself and sends it here; from then on the browser's own tilt events are ignored.
+let nativeTilt=false;window.obTilt=d=>{nativeTilt=true;setTilt(d);};
+window.addEventListener('deviceorientation',e=>{if(e.beta==null||nativeTilt)return;
   // How far the screen is from lying flat, whichever way it is turned (front-back and side to side).
-  const r=Math.PI/180,tilt=Math.acos(Math.min(1,Math.abs(Math.cos(e.beta*r)*Math.cos((e.gamma||0)*r))))/r;
-  const up=upright?tilt>40:tilt>60;if(up===upright)return;
-  upright=up;try{navigator.vibrate&&navigator.vibrate(12);}catch{}showTilt();});
+  const r=Math.PI/180;setTilt(Math.acos(Math.min(1,Math.abs(Math.cos(e.beta*r)*Math.cos((e.gamma||0)*r))))/r);});
 function askTilt(){if(tiltAsked)return;tiltAsked=true;const D=window.DeviceOrientationEvent;
   if(D&&D.requestPermission)D.requestPermission().catch(()=>{});}
 // One button: a tap speaks, or with the phone upright it opens the camera. A tap while a recording
@@ -3000,30 +3146,68 @@ function tapOrTilt(el,single,busy){
   el.addEventListener('click',()=>{askTilt();if(el.held){el.held=false;return;}
     if(!busy()&&upright){takePhoto();return;}single();});}
 // The choice, over everything (the lock screen too): one tap, then the camera.
-function pickPhotoKind(){if(PLANT_MODE()){takePhoto('plant');return;}let box=$('#pk');
+function pickPhotoKind(){let box=$('#pk');
   if(!box){box=document.createElement('div');box.id='pk';box.className='vf pick';
-    box.innerHTML=`<div class="pick-t">What is the photo of?</div><button class="pk-b go" id="pk-task">A receipt, a sketch or a thing to do</button><button class="pk-b" id="pk-have">The fridge or a cupboard: stock the pantry</button><button class="pk-b" id="pk-plant">A plant: Plant Scout with Maja and Mojo</button><button class="pk-b" id="pk-plants">Plant collection</button><button class="pk-b" id="pk-x" style="border-color:transparent">Cancel</button>`;
+    box.innerHTML=`<div class="pick-t">What is the photo of?</div><button class="pk-b go" id="pk-task">A receipt, a sketch or a thing to do</button><button class="pk-b" id="pk-have">The fridge or a cupboard: stock the pantry</button><button class="pk-b" id="pk-plant">A plant: Plant Scout with Maja and Mojo</button><button class="pk-b" id="pk-plants">Plant collection</button><button class="pk-b" id="pk-tt">A timetable screenshot: into my calendar</button><button class="pk-b" id="pk-x" style="border-color:transparent">Cancel</button>`;
     document.body.appendChild(box);
     $('#pk-task').onclick=()=>{box.classList.remove('on');takePhoto('task');};
     $('#pk-have').onclick=()=>{box.classList.remove('on');takePhoto('pantry');};
     $('#pk-plant').onclick=()=>{box.classList.remove('on');takePhoto('plant');};
     $('#pk-plants').onclick=()=>{box.classList.remove('on');plantCollection();};
+    $('#pk-tt').onclick=()=>{box.classList.remove('on');ttPick();};
     $('#pk-x').onclick=()=>box.classList.remove('on');}
   box.classList.add('on');}
 const camSay=s=>{showToast(s);if(lock.classList.contains('on'))lkSay(s);};
 camIn.onchange=async()=>{const f=camIn.files&&camIn.files[0];if(!f)return;
   try{await sendPhoto(await shrinkImage(f,1600,.85));}catch(e){camSay('Could not read the photo');}};
+// Timetable screenshot (the kids' rota and classes from Zeinab): picked from the gallery, read on
+// the server into kid days and class blocks, shown here first, put in the calendar on one tap.
+const ttIn=$('#tt-in');
+function ttPick(){ttIn.value='';ttIn.click();}
+ttIn.onchange=async()=>{const f=ttIn.files&&ttIn.files[0];if(!f)return;
+  camSay('Reading the timetable...');
+  try{const blob=await shrinkImage(f,2000,.9);
+    const r=await fetch(API+'/api/photo?mime=image/jpeg&kind=timetable',{method:'POST',headers:{'Content-Type':'image/jpeg','x-ob-key':obKey()},body:blob});
+    const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.text||d.error||'failed');PHOTOS=null;closeSheets();
+    const day=s=>new Date(s+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
+    result.classList.add('show');rLabel.textContent='timetable';rBody.style.whiteSpace='pre-line';
+    rBody.textContent=d.text+(d.blocks||[]).map(b=>'\n'+day(b.date)+(b.allDay?'':' '+b.start+' to '+b.end)+': '+b.title).join('');
+    rActs.innerHTML='';
+    if((d.blocks||[]).length)addAct('Put in my calendar','go',async ev=>{const b=ev.target;b.disabled=true;b.textContent='Putting it in...';
+      try{const r2=await fetch(API+'/api/photo/ttapply',{method:'POST',headers:obHeaders(),body:JSON.stringify({id:d.id})});const x=await r2.json().catch(()=>({}));
+        rBody.textContent=x.text||(r2.ok?'Done':'Could not put it in');b.remove();}
+      catch{b.disabled=false;b.textContent='Try again';}});
+    addAct('Not right, pick another','alt',ttPick);}
+  catch(e){camSay('Could not read the timetable: '+(e.message||'try again'));}};
 // A photo asked for from inside a shared space goes into that space.
 let PHOTO_INTO=null;
 window.obPhotoInto=(slug,topic)=>{PHOTO_INTO={slug,topic:topic||''};takePhoto('task');};
-async function sendPhoto(blob){camBusy=true;
+// One photo, more than one lens: the other ways it could be looked at, one tap each.
+function photoLenses(d,blob,said){if(lock.classList.contains('on'))hideLock();result.classList.add('show');rLabel.textContent='from the camera';rBody.textContent=said;rActs.innerHTML='';
+  // Food seen in the photo can always go on the list, whatever else the photo was taken as.
+  const ls=[...new Set([...(d.also||[]),...(d.kind!=='pantry'&&(d.items||[]).length?['pantry']:[])])];
+  for(const l of ls){
+    if(l==='pantry')addAct('Add to what is at home','go',()=>pantryItems(d.items));
+    if(l==='wizard')addAct('Ask the Waste Wizard','go',()=>wizAsk(d.waste||said));
+    if(l==='plant')addAct('Show Maja and Mojo','go',()=>sendPlantPhoto(blob));}
+  addAct('Wrong? Take it again as...','alt',pickPhotoKind);}
+async function sendPhoto(blob){camBusy=Date.now();try{await sendPhotoNow(blob);}catch(e){camSay('Could not send the photo: '+(e.message||'try again'));}finally{camBusy=false;}}
+async function sendPhotoNow(blob){
   if(camKind==='pantry'){await sendPantryPhoto(blob);camBusy=false;return;}
   if(camKind==='plant'){await sendPlantPhoto(blob);camBusy=false;return;}
   camSay('Reading the photo...');
   const into=PHOTO_INTO;PHOTO_INTO=null;
-  try{const r=await fetch(API+'/api/photo?mime=image/jpeg'+(into?'&space='+encodeURIComponent(into.slug)+'&topic='+encodeURIComponent(into.topic):''),{method:'POST',headers:{'Content-Type':'image/jpeg','x-ob-key':obKey()},body:blob});
+  try{const r=await fetch(API+'/api/photo?mime=image/jpeg'+(camKind==='auto'?'&auto=1':'')+(into?'&space='+encodeURIComponent(into.slug)+'&topic='+encodeURIComponent(into.topic):''),{method:'POST',headers:{'Content-Type':'image/jpeg','x-ob-key':obKey()},body:blob});
     const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.text||d.error||'failed');
-    camSay(d.text||'Saved');PHOTOS=null;syncNow();ivRefresh();}
+    if(d.kind==='plant'){await sendPlantPhoto(blob);camBusy=false;return;}
+    // What the photo shows goes past the linking listener, and Maja and Mojo when no plant button is offered.
+    const seenText=[d.title,d.text,(d.items||[]).map(x=>x.text).join(', ')].filter(Boolean).join('. ');
+    const wizHas=(d.also||[]).includes('wizard');
+    if(d.kind!=='plant')afterHeard(seenText+(wizHas&&d.waste?'. Waste: '+d.waste:''),{wiz:wizHas?'force':false,bees:!(d.also||[]).includes('plant')});
+    if(d.kind==='pantry'){pantryItems(d.items);camBusy=false;if((d.also||[]).length)photoLenses(d,blob,d.text);return;}
+    camSay(d.text||'Saved');PHOTOS=null;syncNow();ivRefresh();
+    // Sorted wrong: say what it was and take it again (the old choice of kinds, one tap away).
+    if(camKind==='auto'&&(!lock.classList.contains('on')||(d.also||[]).length||(d.items||[]).length))photoLenses(d,blob,d.text||'Saved');}
   catch(e){camSay('Could not send the photo: '+(e.message||'try again'));}
   camBusy=false;}
 /* Plant Scout: Maja and Mojo look at a plant photo through the lens of permaculture. Tap upright,
@@ -3064,7 +3248,6 @@ function plantSheet(){let v=$('#plantv');if(v)return v;
 <div id="pv-body"></div>
 <div class="pv-say"><input id="pv-in" placeholder="Tell Maja and Mojo (or say it with the keyboard mic)"><button id="pv-send">Send</button></div>
 <div class="pv-bar"><button id="pv-cam" class="go">Next plant</button><button id="pv-hear">Hear it</button><button id="pv-prof">Profile</button><button id="pv-col">Collection</button><button id="pv-page">Collection as page</button><button id="pv-csv">Save collection</button></div>
-<label class="pv-mode"><input type="checkbox" id="pv-mode"> The camera goes straight to Plant Scout</label>
 <label class="pv-mode">Place <input type="text" id="pv-place"></label></div>`;
   document.body.appendChild(v);
   $('#pv-x').onclick=()=>{try{speechSynthesis.cancel();}catch{}v.classList.remove('on');};
@@ -3075,7 +3258,7 @@ function plantSheet(){let v=$('#plantv');if(v)return v;
   $('#pv-page').onclick=plantPage;
   $('#pv-csv').onclick=plantCsv;
   $('#pv-send').onclick=plantSayIt;$('#pv-in').onkeydown=e=>{if(e.key==='Enter')plantSayIt();};
-  const m=$('#pv-mode');m.checked=PLANT_MODE();m.onchange=()=>{try{localStorage.setItem('ob-plant-mode',m.checked?'1':'0');}catch{}};
+
   const p=$('#pv-place');p.value=plantPlace();p.onchange=()=>{try{localStorage.setItem('ob-plant-place',p.value.trim());}catch{}};
   return v;}
 function plantOpen(html){const v=plantSheet();$('#pv-body').innerHTML=html;v.classList.add('on');v.scrollTop=0;}
@@ -3194,18 +3377,22 @@ async function sendPantryPhoto(blob){camSay('Looking at what is there...');
   try{const r=await fetch(API+'/api/photo/pantry?mime=image/jpeg',{method:'POST',headers:{'Content-Type':'image/jpeg','x-ob-key':obKey()},body:blob});
     if(r.status===404)throw new Error('the server cannot read pantry photos yet');
     const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.text||d.error||'failed');
-    const its=(d.items||[]).map(x=>typeof x==='string'?{text:x}:x).filter(x=>x&&x.text);
-    if(!its.length){camSay('Could not make out any food in that photo');return;}
-    let fresh=0;for(const x of its){if(PANTRY_SEEN.some(s=>taskKey(s.text)===taskKey(x.text)))continue;PANTRY_SEEN.push({text:String(x.text).trim(),aisle:x.aisle||'',on:true});fresh++;}
-    if(lock.classList.contains('on'))hideLock();closeSheets();
-    renderPantrySeen();showToast(fresh+' seen'+(PANTRY_SEEN.length>fresh?', '+PANTRY_SEEN.length+' on the list':''));}
+    pantryItems(d.items);}
   catch(e){camSay('Could not read the photo: '+(e.message||'try again'));}}
+function pantryItems(items){const its=(items||[]).map(x=>typeof x==='string'?{text:x}:x).filter(x=>x&&x.text);
+  if(!its.length){camSay('Could not make out any food in that photo');return;}
+  let fresh=0;for(const x of its){if(PANTRY_SEEN.some(s=>taskKey(s.text)===taskKey(x.text)))continue;PANTRY_SEEN.push({text:String(x.text).trim(),aisle:x.aisle||'',on:true});fresh++;}
+  if(lock.classList.contains('on'))hideLock();closeSheets();
+  renderPantrySeen();showToast(fresh+' seen'+(PANTRY_SEEN.length>fresh?', '+PANTRY_SEEN.length+' on the list':''));}
 // The check-list from the photos: untick what it got wrong, then one tap puts the rest in Have.
 function renderPantrySeen(){result.classList.add('show');rActs.innerHTML='';rLabel.textContent='seen in the photo . untick anything wrong';
   rBody.innerHTML=PANTRY_SEEN.map((x,i)=>`<label class="iv-act"><input type="checkbox" data-ps="${i}" ${x.on?'checked':''}><span>${escapeHtml(x.text)}${x.aisle?` <span class="iv-tag">${escapeHtml(x.aisle)}</span>`:''}</span></label>`).join('');
   rBody.querySelectorAll('[data-ps]').forEach(c=>c.onchange=()=>{PANTRY_SEEN[+c.dataset.ps].on=c.checked;});
-  addAct('Add these to Have','go',()=>{const on=PANTRY_SEEN.filter(x=>x.on);if(!on.length){showToast('Tick the ones to keep first');return;}
-    on.forEach(x=>addHave(x.text,x.aisle));PANTRY_SEEN=[];save();renderNotes();result.classList.remove('show');showCat('have');showToast(on.length+' added to Have');});
+  // With two or more homes, one button each: the photo says where the food is.
+  homeFromHere();const put=h=>{const on=PANTRY_SEEN.filter(x=>x.on);if(!on.length){showToast('Tick the ones to keep first');return;}
+    if(h)setHome(h);on.forEach(x=>addHave(x.text,x.aisle));PANTRY_SEEN=[];save();renderNotes();result.classList.remove('show');showCat('have');showToast(on.length+' added to Have'+(HOME?' at '+HOME:''));};
+  if(HOMES.length>1)[HOME,...HOMES.filter(h=>h!==HOME)].filter(Boolean).forEach(h=>addAct('Add to '+h,'go',()=>put(h)));
+  else addAct('Add these to Have','go',()=>put(''));
   addAct('Another photo','alt',()=>takePhoto('pantry'));
   addAct('Forget these','alt',()=>{PANTRY_SEEN=[];result.classList.remove('show');});
   result.scrollIntoView({behavior:'smooth',block:'nearest'});}
@@ -3235,11 +3422,11 @@ let PHOTOS=null;
 async function renderPhotos(){const b=$('#photos-body');b.innerHTML='<p class="note">Loading...</p>';
   if(!PHOTOS){try{const r=await fetch(API+'/api/photo/list',{method:'POST',headers:obHeaders(),body:'{}'});PHOTOS=await r.json();if(!r.ok)throw 0;}catch{b.innerHTML='<p class="note">Could not load photos.</p>';return;}}
   const money=(m)=>`${Math.round(m.total*100)/100} ${escapeHtml(m.currency||'')}`;
-  b.innerHTML=`<div class="iv-row" style="margin-bottom:12px"><button class="save" id="ph-take" style="margin:0">Take a photo</button></div>
+  b.innerHTML=`<div class="iv-row" style="margin-bottom:12px"><button class="save" id="ph-take" style="margin:0">Take a photo</button><button class="tbtn" id="ph-tt">Read a timetable screenshot</button></div>
     <p class="note">A receipt goes into the month's accounts and Claude looks at where the money went. A sketch becomes a plan. Anything else becomes a task to place.</p>
     ${(PHOTOS.months||[]).length?`<div class="iv-h">Accounts</div>${PHOTOS.months.map(m=>`<div class="iv-li"><b>${escapeHtml(m.month)}</b> ${money(m)} <small>. ${m.count} entr${m.count>1?'ies':'y'}</small></div>`).join('')}
-      ${(PHOTOS.accounts||[]).slice(0,40).map(e=>`<div class="iv-li"><span class="iv-tag">${escapeHtml(e.date||'')}${e.category?' . '+escapeHtml(e.category):''}${e.source==='voice'||e.source==='button'?' . said':' . photo'}</span><br>${escapeHtml(e.shop||e.what||'')} <b>${e.total} ${escapeHtml(e.currency||'')}</b>${(e.split||[]).length?` <small>. split with ${escapeHtml(e.split.join(', '))}</small>`:''}</div>`).join('')}
-      <p class="note">Say "just spent 120 at the market" or "record a receipt for lunch, 300, split with Simon" into the button. The laptop keeps the spreadsheet in your vault, Accounts folder.</p>`:''}
+      <div id="ac-box"></div>
+      <p class="note">Say "just spent 120 at the market" or "record a receipt for lunch, 300, split with Simon" into the button, or ask "how much does Simon owe me?". The laptop keeps the spreadsheet in your vault, Accounts folder.</p>`:''}
     <div class="iv-h">Photos</div>${(PHOTOS.photos||[]).map(p=>{const a=ASKS.find(x=>x.id===p.ask);
       return `<div class="iv-li"><div class="iv-tag">${escapeHtml(p.kind)} . ${new Date(p.created).toLocaleDateString()}</div><b>${escapeHtml(p.title)}</b>
         ${p.receipt?`<div>${escapeHtml(p.receipt.shop||'')} ${p.receipt.total} ${escapeHtml(p.receipt.currency||'')}</div>`:''}
@@ -3247,7 +3434,58 @@ async function renderPhotos(){const b=$('#photos-body');b.innerHTML='<p class="n
         ${p.text?`<p class="note" style="white-space:pre-wrap">${escapeHtml(p.text)}</p>`:''}
         ${a?(a.status==='done'?`<div class="iv-tag">Claude</div><div class="iv-ans" style="white-space:pre-wrap">${escapeHtml(a.answer||'')}</div>`:`<div class="iv-tag">${escapeHtml(taskAskLabel(a))}</div>`):''}</div>`;}).join('')||'<p class="note">No photos yet.</p>'}`;
   $('#ph-take').onclick=()=>takePhoto();
+  $('#ph-tt').onclick=()=>ttPick();
+  if($('#ac-box'))renderAccounts();
   b.querySelectorAll('.ph-thumb').forEach(el=>photoInto(el,el.dataset.photo));}
+// Accounts: who owes what, filters, tick spends to share them with someone, tap one to fix it.
+// The sums come from the server (owes) or are plain additions of what is ticked.
+const AC={month:'',cat:'',ticked:new Set(),open:''};
+const AC_CATS=['food','transport','home','work','health','fun','gifts','other'];
+const acMoney=m=>Object.entries(m).map(([c,v])=>`${Math.round(v*100)/100} ${escapeHtml(c)}`).join(' and ');
+async function acSet(payload,busyEl){if(busyEl){busyEl.disabled=true;busyEl.textContent='Saving...';}
+  try{const r=await fetch(API+'/api/photo/acctset',{method:'POST',headers:obHeaders(),body:JSON.stringify(payload)});if(!r.ok)throw 0;
+    PHOTOS=null;AC.ticked.clear();AC.open='';await renderPhotos();}
+  catch{showToast('Could not save');if(busyEl){busyEl.disabled=false;busyEl.textContent='Try again';}}}
+function renderAccounts(){const box=$('#ac-box');if(!box)return;
+  const all=PHOTOS.accounts||[],owes=PHOTOS.owes||{};
+  const rows=all.filter(e=>(!AC.month||e.month===AC.month)&&(!AC.cat||e.category===AC.cat));
+  const tick=all.filter(e=>AC.ticked.has(e.id)),tickSum={};for(const e of tick){const c=e.currency||'EGP';tickSum[c]=(tickSum[c]||0)+(e.total||0);}
+  const months=[...new Set(all.map(e=>e.month).filter(Boolean))].sort().reverse();
+  const opt=(v,l,s)=>`<option value="${escapeHtml(v)}"${v===s?' selected':''}>${escapeHtml(l)}</option>`;
+  box.innerHTML=`${Object.keys(owes).length?Object.entries(owes).map(([n,m])=>`<div class="iv-li"><b>${escapeHtml(n)} owes you ${acMoney(m)}</b> <button class="tbtn" data-paid="${escapeHtml(n)}">Mark as paid</button></div>`).join(''):'<p class="note">Nobody owes you anything yet. Tick spends below to share them.</p>'}
+    <div class="iv-row" style="margin:10px 0"><select id="ac-month">${opt('','All months',AC.month)}${months.map(m=>opt(m,m,AC.month)).join('')}</select>
+      <select id="ac-cat">${opt('','All kinds',AC.cat)}${AC_CATS.map(c=>opt(c,c,AC.cat)).join('')}</select></div>
+    ${rows.map(e=>{const owed=Object.entries(e.owed||{});return `<div class="iv-li"><label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" data-tick="${escapeHtml(e.id)}"${AC.ticked.has(e.id)?' checked':''}>
+      <span data-edit="${escapeHtml(e.id)}" style="flex:1;cursor:pointer"><span class="iv-tag">${escapeHtml(e.date||'')}${e.category?' . '+escapeHtml(e.category):''}${e.source==='voice'||e.source==='button'?' . said':' . photo'}</span><br>${escapeHtml(e.shop||e.what||'')} <b>${e.total} ${escapeHtml(e.currency||'')}</b>
+      ${owed.map(([n,v])=>` <small>. ${escapeHtml(n)} ${(e.settled||{})[n]?'paid back':'owes'} ${v}</small>`).join('')}</span></label>
+      ${AC.open===e.id?`<div class="iv-row" style="flex-wrap:wrap;gap:6px;margin-top:8px">
+        <input type="date" id="ae-date" value="${escapeHtml(e.date||'')}"><input id="ae-total" inputmode="decimal" value="${e.total}" style="width:6em">
+        <input id="ae-cur" value="${escapeHtml(e.currency||'')}" style="width:4em"><input id="ae-shop" value="${escapeHtml(e.shop||e.what||'')}" placeholder="shop or what">
+        <select id="ae-cat">${AC_CATS.map(c=>opt(c,c,e.category)).join('')}</select>
+        <button class="save" id="ae-save" style="margin:0">Save</button><button class="tbtn" id="ae-del">Delete</button></div>`:''}</div>`;}).join('')||'<p class="note">Nothing in this month and kind.</p>'}
+    ${tick.length?`<div class="iv-li" style="position:sticky;bottom:0;background:var(--bg,#fff)"><b>${tick.length} ticked, ${acMoney(tickSum)}</b>
+      <div class="iv-row" style="flex-wrap:wrap;gap:6px;margin-top:8px"><input id="ac-who" value="${escapeHtml(LS.get('ob-ac-who','Simon'))}" style="width:7em">
+        <select id="ac-mode">${opt('half','half each','half')}${opt('all','they pay all of it','')}${opt('amount','an amount','')}</select>
+        <input id="ac-amt" inputmode="decimal" placeholder="amount" style="width:6em;display:none">
+        <button class="save" id="ac-share" style="margin:0">Share</button><button class="tbtn" id="ac-unshare">Not shared</button></div></div>`:''}`;
+  $('#ac-month').onchange=ev=>{AC.month=ev.target.value;renderAccounts();};
+  $('#ac-cat').onchange=ev=>{AC.cat=ev.target.value;renderAccounts();};
+  box.querySelectorAll('[data-tick]').forEach(c=>c.onchange=()=>{c.checked?AC.ticked.add(c.dataset.tick):AC.ticked.delete(c.dataset.tick);renderAccounts();});
+  box.querySelectorAll('[data-edit]').forEach(s=>s.onclick=ev=>{ev.preventDefault();AC.open=AC.open===s.dataset.edit?'':s.dataset.edit;renderAccounts();});
+  box.querySelectorAll('[data-paid]').forEach(b=>b.onclick=()=>{const n=b.dataset.paid,ids=all.filter(e=>(e.owed||{})[n]&&!(e.settled||{})[n]).map(e=>e.id);acSet({ids,who:n,settle:true},b);});
+  if(AC.open){const id=AC.open;
+    $('#ae-save').onclick=ev=>acSet({ids:[id],set:{date:$('#ae-date').value,total:$('#ae-total').value,currency:$('#ae-cur').value.trim(),shop:$('#ae-shop').value.trim(),category:$('#ae-cat').value}},ev.target);
+    $('#ae-del').onclick=ev=>{const b=ev.target;if(b.dataset.sure){acSet({ids:[id],remove:true},b);return;}b.dataset.sure=1;b.textContent='Tap again to delete';};}
+  if(tick.length){const ids=[...AC.ticked],who=()=>{const w=$('#ac-who').value.trim();LS.set('ob-ac-who',w);return w;};
+    $('#ac-mode').onchange=ev=>{$('#ac-amt').style.display=ev.target.value==='amount'?'':'none';};
+    $('#ac-share').onclick=ev=>{const w=who();if(!w){showToast('Who is it shared with?');return;}acSet({ids,who:w,share:$('#ac-mode').value,amount:$('#ac-amt').value},ev.target);};
+    $('#ac-unshare').onclick=ev=>{const w=who();if(w)acSet({ids,who:w,unshare:true},ev.target);};}}
+// "How much does Simon owe me?", "what did I spend on food this week?": answered from the accounts.
+const ACCT_ASK_RE=new RegExp('^'+FILLER+/(?:how much|what(?:'s| is| did| have)?|total)\b.{0,80}\b(?:owe|owes|owed|spent|spend|spending|accounts|receipts|expenses)\b/.source,'i');
+async function acctAskSaid(t){if(!ACCT_ASK_RE.test(t))return '';
+  try{const r=await fetch(API+'/api/photo/acctask',{method:'POST',headers:obHeaders(),body:JSON.stringify({text:t})});const d=await r.json().catch(()=>({}));
+    return d.text||'Could not answer that';}
+  catch{return 'Could not reach the server';}}
 $('#open-photos').onclick=()=>{openSheet('#sheet-photos');renderPhotos();};
 $('#app-build').textContent=NATIVE?('App build '+(NATIVE.build?NATIVE.build():'17 or older')):'In a browser';
 function wireAskCards(box){
@@ -3265,8 +3503,8 @@ async function approveAsk(a,no){if(!a)return;
 function tryPreview(a){if(!a||!a.preview)return;const u=a.preview.replace(/\/?$/,'/')+'?app=android&ask='+encodeURIComponent(a.id);
   if(NATIVE)location.href=u;else window.open(u,'_blank','noopener');}
 // The plan (or everything Claude did) over the screen, with go ahead or a spoken change.
-let PLAN_ASK=null;
-function openPlan(a,logOnly){if(!a)return;PLAN_ASK=a;openSheet('#sheet-plan');
+let PLAN_ASK=null,PLAN_VIEW='';
+function openPlan(a,logOnly){if(!a)return;PLAN_ASK=a;PLAN_VIEW=logOnly?'log':'plan';openSheet('#sheet-plan');
   $('#pl-title').textContent=logOnly?'What Claude did':'Claude\'s plan';
   $('#pl-body').innerHTML=`<p class="note">${escapeHtml(askWords(a))}</p>`+(logOnly
     ?`<div class="bl-log" style="max-height:none">${(a.log||[]).map(l=>new Date(l.t).toTimeString().slice(0,5)+'  '+escapeHtml(l.s)).join('<br>')}</div>`
@@ -3301,7 +3539,8 @@ function renderBuilds(){const box=$('#build-strip');
     box.innerHTML=act.map(askRow).join('');wireAskCards(box);}
   if($('#sheet-p1').classList.contains('open'))renderP1();
   renderProjBoard();renderLock();
-  if($('#sheet-plan').classList.contains('open')&&PLAN_ASK){const a=ASKS.find(x=>x.id===PLAN_ASK.id);if(a&&$('#pl-title').textContent!=='Claude\'s plan')openPlan(a,true);}
+  if($('#sheet-plan').classList.contains('open')&&PLAN_ASK&&PLAN_VIEW==='log'){const a=ASKS.find(x=>x.id===PLAN_ASK.id);
+    if(a){const sc=$('#sheet-plan .sheet-body')||$('#pl-body').parentElement,top=sc?sc.scrollTop:0;openPlan(a,true);if(sc)sc.scrollTop=top;}}
   renderLock();}
 // While Claude is working on a build, check every 6 seconds.
 setInterval(()=>{if(!document.hidden&&ASKS.some(a=>askActive(a)&&askStage(a)!=='plan'&&askStage(a)!=='preview'))ivRefresh();},6000);
@@ -3436,6 +3675,15 @@ function boot(){
       try{await navigator.clipboard.writeText(d.link);n.textContent+=' (copied)';}catch(e){}
       if(navigator.share)navigator.share({title:'Link my One Button',text:d.link}).catch(()=>{});}
     catch(e){n.textContent='Could not make the link: '+e.message;}b.disabled=false;};
+  // Set up my Mac: the same single-use link, sent to the Mac, then the light shows when it checks in.
+  renderMac();
+  $('#mac-link').onclick=async()=>{const b=$('#mac-link'),n=$('#mac-note');b.disabled=true;n.classList.remove('hidden');n.textContent='Making the link…';
+    try{const r=await fetch(API+'/api/person/link',{method:'POST',headers:obHeaders(),body:JSON.stringify({device:'browser'})});const d=await r.json();if(!r.ok)throw new Error(d.error||r.status);
+      n.textContent='Open this on your Mac within two days. It works once. This phone tells you when the Mac connects: '+d.link;
+      try{await navigator.clipboard.writeText(d.link);n.textContent+=' (copied)';}catch(e){}
+      if(navigator.share)navigator.share({title:'Set up One Button on my Mac',text:d.link}).catch(()=>{});}
+    catch(e){n.textContent='Could not make the link: '+e.message;}b.disabled=false;};
+  $('#mac-check').onclick=async()=>{await ivRefresh();renderMac();showToast(macOn()?'Your Mac is connected':'No word from your Mac yet');};
   // A person's link carries their key once; it is kept on this phone and dropped from the address.
   // On an iPhone in Safari the key stays in the address: "Add to Home Screen" copies the address, and
   // the home-screen app keeps its own storage, so that is how the key reaches it. Everywhere else
