@@ -2957,7 +2957,7 @@ const keyOk = async (req) => { const p = await whoIs(req); return !!(p && p.name
  * voice (Kokoro's George) when fal answers; otherwise the page has the phone read them. */
 const PODCAST_SYS = (names, topic) => `You make a short audio episode from conversations between ${names}${topic ? `, about ${topic}` : ""}, for the people in them to listen back. Lines start with a marker like [c2@431] (conversation c2, second 431). Only conversations marked "has recording" can be played. Reply with JSON only:
 {"title": "at most 8 words",
- "intro": "spoken, 50 to 90 words: a distillation of what was actually said and found, the ideas, questions and decisions themselves, stated plainly as things. You may name who was in it in passing (Jay and Muhammad worked out that...), but never greet anyone, never address the listener, never call it an episode, a listen-back or a conversation, never set a scene. End on the thought that leads into the first moment.",
+ "intro": "spoken by the Symbiont, the many voices of the network speaking as one (always we, never I), 90 to 140 words in three movements. First the frame: a distillation of what was actually said and found, the ideas, questions and decisions themselves, stated plainly as things; people may be named in passing (Jay and Muhammad worked out that...). Then the mission: in a sentence or two, what these ideas are for and what they could grow into. Last the invitation: ask the listener to dive deeper, to open up the moments that call to them, to add their voice to what is interesting, and to build on these ideas and stories. Never greet anyone, never call it an episode, a listen-back or a podcast, never set a scene. Written to be spoken by a choir: short, clear sentences with a gentle rhythm.",
  "clips": [{"ref": "c2@431", "until": 520, "about": "3 to 6 words naming what this moment is about"}]}
 After the intro the episode is only the recordings: no narration between them, so choose moments that explain themselves. 5 to 8 clips, each 40 to 90 seconds, starting where a speaker begins a thought and ending after they finish it, never mid-sentence. Pick the moments where an idea is laid out, lands or turns, spread across the conversations, in an order that tells the story. Never anything negative or reflective about any person's personality, character or state of mind. Written to be heard: short sentences, no markers in the spoken text, no em dashes.`;
 const podRef = (slug, topic) => listRef().collection("podcasts").doc(slug + "__" + (topic || "all"));
@@ -2989,14 +2989,72 @@ async function spStream(req, res) {
   } else { res.status(200).set("Content-Length", String(size)); f.createReadStream().on("error", () => res.end()).pipe(res); }
 }
 // The podcast voice is the Metamyth one: Kokoro, British English, "bm_george" at 0.95 speed, on fal.
-async function voice(text) {
+async function voice(text, who = "bm_george") {
   const r = await fetch("https://fal.run/fal-ai/kokoro/british-english", { method: "POST", headers: { Authorization: "Key " + FAL_KEY.value(), "Content-Type": "application/json" },
-    body: JSON.stringify({ prompt: String(text).replace(/\s+/g, " ").trim().slice(0, 4000), voice: "bm_george", speed: 0.95 }) });
+    body: JSON.stringify({ prompt: String(text).replace(/\s+/g, " ").trim().slice(0, 4000), voice: who, speed: 0.95 }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.audio || !j.audio.url) throw new Error((j.detail && String(j.detail).slice(0, 80)) || "voice " + r.status);
   const a = await fetch(j.audio.url);
   if (!a.ok) throw new Error("voice file " + a.status);
   return Buffer.from(await a.arrayBuffer());
+}
+
+/* The Symbiont: the introduction spoken by many voices as one. George leads; three more speak the
+ * same words a little softer, each stretched to his length so they land together, a few hundredths
+ * of a second apart. Under them, a quiet bed of birdsong and moving leaves, made here (nothing
+ * borrowed), fading in before the words and out after. Kokoro's audio is 16-bit mono at 24 kHz. */
+const SYMBIONT = [["bm_george", 1], ["bf_emma", 0.55], ["bf_lily", 0.42], ["bm_lewis", 0.42]];
+function wavSamples(buf) {
+  let o = 12;
+  while (o < buf.length - 8) { const id = buf.toString("ascii", o, o + 4), size = buf.readUInt32LE(o + 4); if (id === "data") { const n = Math.min(size, buf.length - o - 8) >> 1, out = new Float32Array(n); for (let i = 0; i < n; i++) out[i] = buf.readInt16LE(o + 8 + i * 2) / 32768; return out; } o += 8 + size; }
+  throw new Error("no audio in the voice file");
+}
+function wavFrom(f, rate = 24000) {
+  const b = Buffer.alloc(44 + f.length * 2);
+  b.write("RIFF", 0); b.writeUInt32LE(36 + f.length * 2, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(f.length * 2, 40);
+  for (let i = 0; i < f.length; i++) b.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round(f[i] * 32767))), 44 + i * 2);
+  return b;
+}
+const stretchTo = (f, n) => { const out = new Float32Array(n), r = (f.length - 1) / Math.max(1, n - 1); for (let i = 0; i < n; i++) { const x = i * r, k = Math.floor(x), t = x - k; out[i] = f[k] * (1 - t) + (f[k + 1] || 0) * t; } return out; };
+// Leaves: noise softened twice and lifted out of the low rumble, swelling and settling like gusts.
+// Birds: now and then a short call of a few rising or falling whistles with a little trill.
+function natureBed(n, rate = 24000) {
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const out = new Float32Array(n); let a = 0, b = 0, lo = 0;
+  for (let i = 0; i < n; i++) {
+    const w = rnd() * 2 - 1; a += 0.18 * (w - a); b += 0.18 * (a - b); lo += 0.01 * (b - lo);
+    const t = i / rate, gust = 0.55 + 0.25 * Math.sin(t * 0.43) + 0.2 * Math.sin(t * 1.13 + 1.7);
+    out[i] = (b - lo) * 0.9 * gust;
+  }
+  for (let at = rate * 0.6; at < n; at += rate * (1.4 + rnd() * 2.6)) {
+    const notes = 2 + Math.floor(rnd() * 5), base = 2600 + rnd() * 2800, up = rnd() < 0.5;
+    let s = Math.floor(at);
+    for (let k = 0; k < notes && s < n; k++) {
+      const len = Math.floor(rate * (0.05 + rnd() * 0.09)), f0 = base * (1 + (rnd() - 0.5) * 0.15), sweep = (up ? 1 : -1) * (500 + rnd() * 900);
+      let ph = 0;
+      for (let j = 0; j < len && s + j < n; j++) {
+        const x = j / len, f = f0 + sweep * x + 90 * Math.sin(2 * Math.PI * 28 * j / rate);
+        ph += 2 * Math.PI * f / rate; out[s + j] += Math.sin(ph) * Math.sin(Math.PI * x) ** 2 * 0.22;
+      }
+      s += len + Math.floor(rate * (0.03 + rnd() * 0.07));
+    }
+  }
+  return out;
+}
+async function symbiontVoice(text, rate = 24000) {
+  const takes = await Promise.all(SYMBIONT.map(([who]) => voice(text, who).then(wavSamples).catch(() => null)));
+  if (!takes[0]) throw new Error("the leading voice did not come");
+  const n = takes[0].length, pre = Math.round(rate * 1.6), post = Math.round(rate * 2.4), total = pre + n + post + Math.round(rate * 0.1);
+  const mix = new Float32Array(total);
+  takes.forEach((f, v) => { if (!f) return; const g = SYMBIONT[v][1], lag = Math.round(rate * 0.025 * v), s = stretchTo(f, n); for (let i = 0; i < n; i++) mix[pre + lag + i] += s[i] * g; });
+  let peak = 0; for (let i = 0; i < total; i++) peak = Math.max(peak, Math.abs(mix[i]));
+  const gain = peak ? 0.85 / peak : 1, bed = natureBed(total, rate);
+  for (let i = 0; i < total; i++) {
+    const fadeIn = Math.min(1, i / pre), fadeOut = Math.min(1, (total - i) / post);
+    mix[i] = mix[i] * gain + bed[i] * 0.18 * fadeIn * fadeOut;
+  }
+  return wavFrom(mix, rate);
 }
 async function spPodcast(req, body, visitor) {
   const slug = String(body.slug || ""), topic = String(body.topic || "").slice(0, 40);
@@ -3009,7 +3067,7 @@ async function spPodcast(req, body, visitor) {
   const words = tp ? (tp.words || []).map((w) => String(w).toLowerCase()) : [];
   const fits = (c) => !tp || c.topic === topic || ((d.convTopics || {})[c.id] || []).includes(topic) || words.some((w) => [c.title, c.summary, ...(c.points || [])].join(" ").toLowerCase().includes(w));
   const convs = (d.convs || []).filter((c) => !c.held && fits(c));
-  const key = "v4|" + convs.map((c) => c.id).join(",") + "|" + marks.filter((m) => m.kind === "private").length;
+  const key = "v5|" + convs.map((c) => c.id).join(",") + "|" + marks.filter((m) => m.kind === "private").length;
   const ref = podRef(slug, topic), had = (await ref.get()).data();
   // Signed addresses are made fresh each time; the episode itself is kept until the conversations change.
   const lockedIds = new Set((await locksCol().get()).docs.map((x) => x.id));
@@ -3018,8 +3076,8 @@ async function spPodcast(req, body, visitor) {
   if (had && had.key === key && !body.fresh) {
     // Made with the phone's voice because George's was not reachable: try again, at most every ten minutes.
     if (had.voice === "phone" && Date.now() - (had.voiceTried || 0) > 600e3) {
-      try { await Promise.all(had.parts.map(async (x, n) => { if (x.kind !== "say") return; const f = podFile(slug, had.id, n); await f.save(await voice(x.text), { contentType: "audio/wav", resumable: false }); x.file = f.name; }));
-        had.voice = "george"; had.voiceWhy = ""; }
+      try { await Promise.all(had.parts.map(async (x, n) => { if (x.kind !== "say") return; const f = podFile(slug, had.id, n); await f.save(await symbiontVoice(x.text), { contentType: "audio/wav", resumable: false }); x.file = f.name; }));
+        had.voice = "symbiont"; had.voiceWhy = ""; }
       catch (e) { had.parts.forEach((x) => { delete x.file; }); had.voiceWhy = String(e.message || e); }
       had.voiceTried = Date.now(); await ref.set(had);
     }
@@ -3111,11 +3169,11 @@ async function makeEpisode(o) {
   let voiced = true, why = "";
   await Promise.all(parts.map(async (x, n) => {
     if (x.kind !== "say" || !voiced) return;
-    try { const wav = await voice(x.text); const f = podFile(o.podSlug, id, n); await f.save(wav, { contentType: "audio/wav", resumable: false }); x.file = f.name; }
+    try { const wav = await symbiontVoice(x.text); const f = podFile(o.podSlug, id, n); await f.save(wav, { contentType: "audio/wav", resumable: false }); x.file = f.name; }
     catch (e) { voiced = false; why = String(e.message || e); }
   }));
   if (!voiced) parts.forEach((x) => { delete x.file; });
-  const episode = { key, id, title: String(ep.title || o.fallback).slice(0, 120), topic: o.topic, made: Date.now(), by: o.byId, parts, files, voice: voiced ? "george" : "phone", voiceWhy: why };
+  const episode = { key, id, title: String(ep.title || o.fallback).slice(0, 120), topic: o.topic, made: Date.now(), by: o.byId, parts, files, voice: voiced ? "symbiont" : "phone", voiceWhy: why };
   await ref.set(episode);
   return episode;
 }
@@ -3179,7 +3237,7 @@ async function vibeEpisode(req, body) {
   const convs = await vibeConvs([day]);
   if (!convs.length) return [200, { none: true, title: "Quiet day", parts: [] }];
   const marks = {}; for (const c of convs) if (c.src.slug && !marks[c.src.slug]) marks[c.src.slug] = await marksOf(c.src.slug);
-  const key = "v4|" + convs.map((c) => c.src.iv ? c.src.iv.id + ":" + c.audio : c.src.slug + ":" + c.src.c.id).join(","), ref = listRef().collection("podcasts").doc("vibe__" + day);
+  const key = "v5|" + convs.map((c) => c.src.iv ? c.src.iv.id + ":" + c.audio : c.src.slug + ":" + c.src.c.id).join(","), ref = listRef().collection("podcasts").doc("vibe__" + day);
   const lockedIds = new Set((await locksCol().get()).docs.map((x) => x.id));
   const withLinks = (ep) => ({ ...ep, locked: Object.fromEntries(Object.entries(ep.files || {}).filter(([, path]) => lockedIds.has(lockIdOf(path))).map(([cid]) => [cid, true])), audio: Object.fromEntries(Object.entries(ep.files || {}).map(([cid, path]) => [cid, STREAM_BASE + seal(path)])),
     parts: (ep.parts || []).map((x) => ({ ...x, src: x.file ? STREAM_BASE + seal(x.file) : "" })) });
