@@ -457,6 +457,10 @@
   <div class="sheet-bar"><h2>Flow funding</h2><button class="sheet-x" data-close>&times;</button></div>
   <div class="sheet-body" id="flow-body"></div>
 </div>
+<div class="sheet" id="sheet-team">
+  <div class="sheet-bar"><h2 id="team-title">Team times</h2><button class="sheet-x" data-close>&times;</button></div>
+  <div class="sheet-body" id="team-body"></div>
+</div>
 <div class="sheet" id="sheet-flares">
   <div class="sheet-bar"><h2>Vibe flares</h2><button class="sheet-x" data-close>&times;</button></div>
   <div class="sheet-body">
@@ -521,7 +525,7 @@
     <button class="save" id="set-save">Save</button>
     <p class="note">Off: the lock screen shows only how many tasks are open. Words to listen for, separated by commas, get spelled right when you speak them. Names of your people, places and projects are listened for already.</p>
     <div style="height:26px"></div>
-    <div class="iv-row" style="margin-bottom:18px"><button class="tbtn" id="open-photos">Photos and accounts</button><button class="tbtn" id="open-flow">Flow funding</button><button class="tbtn" id="open-flares">Vibe flares</button><button class="tbtn" id="open-listen">Listen to key ideas</button><button class="tbtn" id="open-answers">Claude's answers</button><button class="tbtn" id="open-features">What's new and what it can do</button><button class="tbtn" id="link-device">Link another device</button></div>
+    <div class="iv-row" style="margin-bottom:18px"><button class="tbtn" id="open-photos">Photos and accounts</button><button class="tbtn" id="open-flow">Flow funding</button><button class="tbtn" id="open-team">Team times</button><button class="tbtn" id="open-flares">Vibe flares</button><button class="tbtn" id="open-listen">Listen to key ideas</button><button class="tbtn" id="open-answers">Claude's answers</button><button class="tbtn" id="open-features">What's new and what it can do</button><button class="tbtn" id="link-device">Link another device</button></div>
     <p class="note hidden" id="link-note"></p>
     <button class="lk-upd hidden" id="set-upd" hidden style="margin:0 0 18px"></button>
     <label class="set-h">My places</label>
@@ -913,9 +917,12 @@ const SPEND_RE=new RegExp('^'+FILLER+"(?:(?:i |i've |i have )?just (?:spent|paid
 // "View my accounts", "show my receipts", "show my photos": the Photos and accounts sheet.
 const VIEW_RE=new RegExp('^'+FILLER+/(?:view|show|open|see)(?: me)?(?: my| the)? (?:accounts|receipts|spending|expenses|photos)\b/.source,'i');
 function viewSaid(t){if(FLOW_RE.test(t)){hideLock();closeSheets();openSheet('#sheet-flow');renderFlow();return true;}
+  if(TEAM_RE.test(t)){hideLock();closeSheets();openSheet('#sheet-team');renderTeam();return true;}
   if(!VIEW_RE.test(t))return false;hideLock();closeSheets();openSheet('#sheet-photos');renderPhotos();return true;}
 // "Show my flow funding", "open the land commons": the flow funding tracker.
 const FLOW_RE=new RegExp('^'+FILLER+/(?:view|show|open|see)(?: me)?(?: my| the)? (?:flow funding|land commons?|commons tracker)\b/.source,'i');
+// "Show team times", "find our next meeting time": the team calendar.
+const TEAM_RE=new RegExp('^'+FILLER+/(?:(?:view|show|open|see)(?: me)?(?: my| the| our)? (?:team times?|team calendar|group calendar|team availability)|find (?:a |the |our )?(?:next |best )*meeting time|find (?:the |our )?(?:next |best )+time)\b/.source,'i');
 // Words that are plainly for the main brain, not a task: questions, apps, people, the calendar.
 const ACT_RE=new RegExp('^'+FILLER+/(?:play|put on|open|take me|navigate|directions|get me a ride|tell|message|text|whatsapp|ping|dm|book|schedule|what|what's|whats|how|who|when|where|why|is|are|do|does|can|could|should|which)\b/.source,'i');
 async function spendSaid(t){if(!SPEND_RE.test(t))return '';
@@ -3757,6 +3764,76 @@ async function renderFlow(){const b=$('#flow-body');b.innerHTML='<p class="note"
   b.querySelectorAll('[data-fldrop]').forEach(d=>d.onclick=async()=>{if(!d.dataset.sure){d.dataset.sure=1;d.textContent='Tap again to delete';return;}
     try{const r=await fetch(API+'/api/flow/drop',{method:'POST',headers:obHeaders(),body:JSON.stringify({id:d.dataset.fldrop})});if(!r.ok)throw 0;renderFlow();}catch{showToast('Could not delete');}});}
 $('#open-flow').onclick=()=>{openSheet('#sheet-flow');renderFlow();};
+// Team times: the team calendar app (Canopy /book/team) inside One Button. Paste the team link once; each
+// person's day shows side by side, and one tap finds the next time that suits everyone's own timings.
+const TM_COL={f:'#3BB273',p:'#A8D5A2',u:'#F2A33A',x:'#ddd'},TM_WORD={f:'free',p:'free, with family',u:'at a push',x:'not free'};
+let TM={data:null,day:0,mins:60,skip:0};
+const tmLink=s=>({t:(String(s).match(/(?:[?&]t=|^\s*)([a-z0-9-]{2,30}\.[\w-]+)/)||[])[1]||'',me:(String(s).match(/[?&]me=(tp[a-z0-9]+\.[\w-]+)/)||[])[1]||''});
+async function tmCall(route,body){const r=await fetch(API+'/api/team/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Could not reach the team');return d;}
+const tmAt=(row,t)=>{const r=row.runs.find(x=>t>=x.s&&t<x.e);return r?[r.l,r.w]:['x',''];};
+// The best times, in order: nobody not free, then the fewest people at a push, then the soonest.
+// People still to add their calendar are left out. Times that overlap one already listed are dropped.
+function tmBest(rows,mins){const ppl=rows.filter(r=>!r.pending&&r.runs.length),step=15*6e4,len=mins*6e4,out=[];if(!ppl.length)return out;
+  const end=Math.min(...ppl.map(r=>r.runs[r.runs.length-1].e));
+  for(let t=Math.ceil(Date.now()/step)*step;t+len<=end;t+=step){let push=0,ok=true;
+    for(const r of ppl){for(let s=t;s<t+len;s+=step){const l=tmAt(r,s)[0];if(l==='x'){ok=false;break;}if(l==='u'){push++;break;}}if(!ok)break;}
+    if(ok)out.push({s:t,push});}
+  out.sort((a,b)=>a.push-b.push||a.s-b.s);
+  return out.filter((c,i)=>!out.slice(0,i).some(o=>Math.abs(o.s-c.s)<len)).slice(0,10);}
+async function renderTeam(){const b=$('#team-body'),t=LS.get('ob-team','');
+  if(!t){$('#team-title').textContent='Team times';
+    b.innerHTML=`<p class="note">Paste the link to your team's times, from the team page. Everyone's calendar then shows here.</p>
+      <div class="iv-row"><input id="tm-link" placeholder="team link" style="flex:1"><button class="save" id="tm-use" style="margin:0">Use</button></div>`;
+    $('#tm-use').onclick=()=>{const l=tmLink($('#tm-link').value);if(!l.t){showToast('That is not a team link');return;}
+      LS.set('ob-team',l.t);LS.set('ob-team-me',l.me);renderTeam();};return;}
+  b.innerHTML='<p class="note">Loading...</p>';
+  try{TM.data=await tmCall('view',{t});}
+  catch(e){b.innerHTML=`<p class="note">${escapeHtml(e.message)}</p><button class="tbtn" id="tm-forget">Use another team link</button>`;
+    $('#tm-forget').onclick=()=>{LS.set('ob-team','');LS.set('ob-team-me','');renderTeam();};return;}
+  tmDraw();}
+function tmDraw(){const b=$('#team-body'),d=TM.data,me=LS.get('ob-team-me',''),step=15*6e4;
+  $('#team-title').textContent=d.name||'Team times';
+  const day=new Date();day.setHours(0,0,0,0);day.setDate(day.getDate()+TM.day);const a=day.getTime()+7*36e5,z=day.getTime()+22*36e5;
+  const bar=r=>{let h='';for(let s=a;s<z;s+=step){const [l,w]=tmAt(r,s);h+=`<span title="${escapeHtml(TM_WORD[l]+(w?': '+w:''))}" style="flex:1;background:${TM_COL[l]}"></span>`;}return h;};
+  const pending=d.rows.filter(r=>r.pending);
+  b.innerHTML=`<div class="iv-row" style="align-items:center"><button class="tbtn" id="tm-prev"${TM.day?'':' disabled'}>Back</button>
+      <b style="flex:1;text-align:center">${day.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'short'})}</b><button class="tbtn" id="tm-next"${TM.day<13?'':' disabled'}>Next</button></div>
+    <p class="note">7:00 to 22:00 your time. Green free, light green free with family, orange at a push, grey not free.</p>
+    ${d.rows.map(r=>`<div class="iv-li"><b>${escapeHtml(r.name)}</b> <small>. ${r.pending?'still to add their calendar':r.cal?'from '+escapeHtml(r.cal):escapeHtml(r.calWhy||'no calendar')}</small>
+      ${r.pending?'':`<div style="display:flex;height:18px;border:1px solid var(--line);margin-top:4px">${bar(r)}</div>`}</div>`).join('')}
+    <div class="iv-h">Next best time</div>
+    <div class="iv-row"><select id="tm-mins" aria-label="How long">${[[30,'30 minutes'],[60,'1 hour'],[90,'1 and a half hours']].map(([m,l])=>`<option value="${m}"${m===TM.mins?' selected':''}>${l}</option>`).join('')}</select>
+      <button class="save" id="tm-find" style="margin:0">Find the next best time</button></div><div id="tm-best"></div>
+    <div class="iv-h">${me?'My calendar':'Add my calendar'}</div>
+    ${me?'':`<div class="iv-row">${pending.length?`<select id="tm-who" aria-label="Who you are"><option value="">I am new here</option>${pending.map(r=>`<option value="${escapeHtml(r.id)}">I am ${escapeHtml(r.name)}</option>`).join('')}</select>`:''}<input id="tm-name" placeholder="my name"></div>`}
+    <div class="iv-row"><select id="tm-kind" aria-label="Kind of calendar"><option value="google">Google Calendar address</option><option value="ics">Calendar link (Apple, Outlook)</option><option value="calendly">Calendly link</option></select>
+      <input id="tm-ref" placeholder="address or link" style="flex:1"><button class="save" id="tm-save" style="margin:0">Save</button></div>
+    <p class="note">For Google, share the calendar with One Button as See only free/busy. Only busy times are read, never what is in them.</p>
+    <button class="tbtn" id="tm-forget">Use another team link</button>`;
+  $('#tm-prev').onclick=()=>{TM.day--;tmDraw();};$('#tm-next').onclick=()=>{TM.day++;tmDraw();};
+  $('#tm-forget').onclick=()=>{LS.set('ob-team','');LS.set('ob-team-me','');TM.data=null;renderTeam();};
+  const showBest=()=>{const box=$('#tm-best'),all=tmBest(d.rows,TM.mins),c=all[TM.skip];
+    if(!c){box.innerHTML=`<p class="note">${TM.skip?'No more times in the next three weeks.':'No time in the next three weeks suits everyone.'}</p>`;return;}
+    const when=new Date(c.s).toLocaleString('en-GB',{weekday:'long',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+    const left=d.rows.filter(r=>r.pending||!r.runs.length).map(r=>r.name);
+    box.innerHTML=`<div class="iv-li"><b>${escapeHtml(when)}</b> <small>. ${TM.mins} minutes</small>
+      ${d.rows.filter(r=>!r.pending&&r.runs.length).map(r=>{const [l,w]=tmAt(r,c.s);return `<div>${escapeHtml(r.name)}: ${TM_WORD[l]}${w?' ('+escapeHtml(w)+')':''}</div>`;}).join('')}
+      ${left.length?`<div class="note">Left out, no calendar yet: ${escapeHtml(left.join(', '))}</div>`:''}</div>
+      <div class="iv-row"><button class="save" id="tm-cal" style="margin:0">Add to calendar</button><button class="tbtn" id="tm-other">Another time</button></div>`;
+    $('#tm-cal').onclick=()=>{location.href=gcal({title:`${d.name} call`,start:c.s,minutes:TM.mins,message:'With '+d.rows.map(r=>r.name).join(', ')});};
+    $('#tm-other').onclick=()=>{TM.skip++;showBest();};};
+  $('#tm-find').onclick=()=>{TM.mins=+$('#tm-mins').value;TM.skip=0;showBest();};
+  $('#tm-save').onclick=async ev=>{const btn=ev.target,cal={kind:$('#tm-kind').value,ref:$('#tm-ref').value.trim()},tz=Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if(!cal.ref){showToast('Paste the calendar address or link');return;}
+    btn.disabled=true;btn.textContent='Saving...';
+    try{const t=LS.get('ob-team',''),who=$('#tm-who')?$('#tm-who').value:'',name=me?'':$('#tm-name').value.trim();
+      if(!me&&!who&&!name){showToast('Say your name');btn.disabled=false;btn.textContent='Save';return;}
+      const r=me?await tmCall('me',{k:me,profile:{cal,tz}}):who?await tmCall('claim',{t,id:who,name,tz,cal}):await tmCall('join',{t,name,tz,cal});
+      if(r.k)LS.set('ob-team-me',r.k);
+      showToast(r.check&&!r.check.ok?'Saved, but '+(r.check.why||'the calendar could not be read'):'Saved. Your calendar is in');renderTeam();}
+    catch(e){showToast(e.message);btn.disabled=false;btn.textContent='Try again';}};}
+$('#open-team').onclick=()=>{openSheet('#sheet-team');renderTeam();};
 // Vibe flares: moods tagged to a spot by anyone with One Button, a colour for each kind, fading after
 // three hours. Tap one in the list to fly the map to it.
 const FLARE_KINDS=[['calm','Calm','#4FA3E0'],['music','Music','#E8457A'],['food','Food','#F2A33A'],['talk','Talk','#9B5DE5'],['nature','Nature','#3BB273'],['help','Help needed','#E63946']];

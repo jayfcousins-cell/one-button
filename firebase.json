@@ -29,6 +29,7 @@
       { "source": "/api/live/**", "function": "oneButton", "region": "us-central1" },
       { "source": "/api/flow/**", "function": "oneButton", "region": "us-central1" },
       { "source": "/api/flare/**", "function": "oneButton", "region": "us-central1" },
+      { "source": "/api/team/**", "function": "oneButton", "region": "us-central1" },
       { "source": "/.well-known/oauth-protected-resource", "function": "oneButton", "region": "us-central1" },
       { "source": "/.well-known/oauth-protected-resource/**", "function": "oneButton", "region": "us-central1" },
       { "source": "/.well-known/oauth-authorization-server", "function": "oneButton", "region": "us-central1" },
