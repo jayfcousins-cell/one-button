@@ -449,6 +449,16 @@
   <div class="sheet-bar"><h2>Flow funding</h2><button class="sheet-x" data-close>&times;</button></div>
   <div class="sheet-body" id="flow-body"></div>
 </div>
+<div class="sheet" id="sheet-flares">
+  <div class="sheet-bar"><h2>Vibe flares</h2><button class="sheet-x" data-close>&times;</button></div>
+  <div class="sheet-body">
+    <div id="vf-box" style="height:40vh;border:2px solid var(--ink,#1A1A1A);background:#f4f1ea"></div>
+    <div id="vf-kinds" style="margin:8px 0"></div>
+    <div class="iv-row"><input class="nd-when" id="vf-words" maxlength="140" placeholder="What is the vibe? e.g. drumming on the beach" aria-label="Flare words" style="flex:1"><button class="save" id="vf-drop">Drop a flare here</button></div>
+    <div id="vf-list"></div>
+    <p class="note">Everyone with One Button sees flares within 10 km. Your spot is rounded to about 100 metres and the flare fades after three hours.</p>
+  </div>
+</div>
 <div class="sheet" id="sheet-note">
   <div class="sheet-bar"><h2>Task</h2><button class="sheet-x" data-close>&times;</button></div>
   <div class="sheet-body">
@@ -502,7 +512,7 @@
     <button class="save" id="set-save">Save</button>
     <p class="note">Off: the lock screen shows only how many tasks are open. Words to listen for, separated by commas, get spelled right when you speak them. Names of your people, places and projects are listened for already.</p>
     <div style="height:26px"></div>
-    <div class="iv-row" style="margin-bottom:18px"><button class="tbtn" id="open-photos">Photos and accounts</button><button class="tbtn" id="open-flow">Flow funding</button><button class="tbtn" id="open-listen">Listen to key ideas</button><button class="tbtn" id="open-answers">Claude's answers</button><button class="tbtn" id="open-features">What's new and what it can do</button><button class="tbtn" id="link-device">Link another device</button></div>
+    <div class="iv-row" style="margin-bottom:18px"><button class="tbtn" id="open-photos">Photos and accounts</button><button class="tbtn" id="open-flow">Flow funding</button><button class="tbtn" id="open-flares">Vibe flares</button><button class="tbtn" id="open-listen">Listen to key ideas</button><button class="tbtn" id="open-answers">Claude's answers</button><button class="tbtn" id="open-features">What's new and what it can do</button><button class="tbtn" id="link-device">Link another device</button></div>
     <p class="note hidden" id="link-note"></p>
     <button class="lk-upd hidden" id="set-upd" hidden style="margin:0 0 18px"></button>
     <label class="set-h">My places</label>
@@ -3688,6 +3698,39 @@ async function renderFlow(){const b=$('#flow-body');b.innerHTML='<p class="note"
   b.querySelectorAll('[data-fldrop]').forEach(d=>d.onclick=async()=>{if(!d.dataset.sure){d.dataset.sure=1;d.textContent='Tap again to delete';return;}
     try{const r=await fetch(API+'/api/flow/drop',{method:'POST',headers:obHeaders(),body:JSON.stringify({id:d.dataset.fldrop})});if(!r.ok)throw 0;renderFlow();}catch{showToast('Could not delete');}});}
 $('#open-flow').onclick=()=>{openSheet('#sheet-flow');renderFlow();};
+// Vibe flares: moods tagged to a spot by anyone with One Button, a colour for each kind, fading after
+// three hours. Tap one in the list to fly the map to it.
+const FLARE_KINDS=[['calm','Calm','#4FA3E0'],['music','Music','#E8457A'],['food','Food','#F2A33A'],['talk','Talk','#9B5DE5'],['nature','Nature','#3BB273'],['help','Help needed','#E63946']];
+let VF_MAP=null,VF_LAYER=null,VF_KIND='calm',VF_AT=null;
+const flareKind=k=>FLARE_KINDS.find(x=>x[0]===k)||FLARE_KINDS[0];
+async function renderFlares(){const list=$('#vf-list');list.innerHTML='<p class="note">Looking for flares nearby...</p>';
+  $('#vf-kinds').innerHTML=FLARE_KINDS.map(([k,l,c])=>`<button class="chip${k===VF_KIND?' on':''}" data-vfk="${k}" style="border-left:6px solid ${c}">${l}</button>`).join('');
+  $('#vf-kinds').querySelectorAll('[data-vfk]').forEach(b=>b.onclick=()=>{VF_KIND=b.dataset.vfk;$('#vf-kinds').querySelectorAll('.chip').forEach(x=>x.classList.toggle('on',x===b));});
+  try{await leaflet();}catch(e){list.innerHTML='<p class="note">The map could not load. Check the connection and try again.</p>';return;}
+  VF_AT=LAST_FIX||await fixNow();const start=VF_AT||{lat:28.4936,lng:34.5136};
+  if(!VF_MAP){VF_MAP=L.map('vf-box',{zoomControl:true}).setView([start.lat,start.lng],14);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(VF_MAP);VF_LAYER=L.layerGroup().addTo(VF_MAP);}
+  else VF_MAP.setView([start.lat,start.lng],14);
+  setTimeout(()=>VF_MAP.invalidateSize(),250);
+  let flares;try{const r=await fetch(API+'/api/flare/list',{method:'POST',headers:obHeaders(),body:JSON.stringify(VF_AT?{lat:VF_AT.lat,lng:VF_AT.lng}:{})});const d=await r.json();if(!r.ok)throw 0;flares=d.flares||[];}
+  catch{list.innerHTML='<p class="note">Could not load flares.</p>';return;}
+  VF_LAYER.clearLayers();
+  flares.forEach(f=>{const [,l,c]=flareKind(f.kind);
+    L.circle([f.lat,f.lng],{radius:120,color:c,weight:1,fillColor:c,fillOpacity:.25}).addTo(VF_LAYER);
+    L.circleMarker([f.lat,f.lng],{radius:9,color:'#1A1A1A',weight:2,fillColor:c,fillOpacity:1}).bindPopup(`<b>${escapeHtml(l)}</b>${f.words?'<br>'+escapeHtml(f.words):''}<br>${escapeHtml(f.by)}, ${age(f.at)}`).addTo(VF_LAYER);});
+  list.innerHTML=flares.length?flares.map(f=>{const [,l,c]=flareKind(f.kind);
+    return `<div class="note-item" data-vfgo="${escapeHtml(f.id)}" style="border-left:6px solid ${c}"><div class="ntext" style="flex:1">${escapeHtml(l)}${f.words?': '+escapeHtml(f.words):''}<div class="nmeta">${escapeHtml(f.by)} . ${age(f.at)}${f.d!=null&&VF_AT?' . '+(f.d<1000?f.d+' m':(f.d/1000).toFixed(1)+' km')+' away':''}</div></div>${f.mine?`<button class="tbtn" data-vfdrop="${escapeHtml(f.id)}" aria-label="Take down this flare">&times;</button>`:''}</div>`;}).join('')
+    :'<p class="note">No flares nearby right now. Drop one to start the vibe.</p>';
+  list.querySelectorAll('[data-vfgo]').forEach(x=>x.onclick=e=>{if(e.target.closest('[data-vfdrop]'))return;const f=flares.find(y=>y.id===x.dataset.vfgo);if(f)VF_MAP.setView([f.lat,f.lng],17);});
+  list.querySelectorAll('[data-vfdrop]').forEach(d=>d.onclick=async()=>{if(!d.dataset.sure){d.dataset.sure=1;d.textContent='Tap again to take down';return;}
+    try{const r=await fetch(API+'/api/flare/drop',{method:'POST',headers:obHeaders(),body:JSON.stringify({id:d.dataset.vfdrop})});if(!r.ok)throw 0;renderFlares();}catch{showToast('Could not take it down');}});}
+$('#vf-drop').onclick=async()=>{const btn=$('#vf-drop');btn.disabled=true;btn.textContent='Finding you...';
+  const f=await fixNow();if(!f){showToast('Could not get your location');btn.disabled=false;btn.textContent='Drop a flare here';return;}
+  try{const r=await fetch(API+'/api/flare/add',{method:'POST',headers:obHeaders(),body:JSON.stringify({lat:f.lat,lng:f.lng,kind:VF_KIND,words:$('#vf-words').value})});const d=await r.json();if(!r.ok)throw d.error||0;
+    $('#vf-words').value='';showToast('Flare up for three hours');renderFlares();}
+  catch(e){showToast(typeof e==='string'?e:'Could not drop the flare');}
+  btn.disabled=false;btn.textContent='Drop a flare here';};
+$('#open-flares').onclick=()=>{openSheet('#sheet-flares');renderFlares();};
 $('#app-build').textContent=NATIVE?('App build '+(NATIVE.build?NATIVE.build():'17 or older')):'In a browser';
 function wireAskCards(box){
   box.querySelectorAll('[data-arow]').forEach(b=>b.onclick=()=>openAsk(ASKS.find(a=>a.id===b.dataset.arow)));const A=id=>ASKS.find(a=>a.id===id);

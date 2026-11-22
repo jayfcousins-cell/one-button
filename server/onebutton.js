@@ -2599,6 +2599,42 @@ async function flowDrop(body) {
   return [200, { ok: true }];
 }
 
+/* ---------- Vibe flares ----------
+ * A flare is a mood tagged to a spot, seen by everyone with a key, not kept on one list. The spot
+ * is rounded to about 100 m so it never gives away a doorstep, and each flare fades after three
+ * hours. Only the one who dropped it can take it down early. */
+const flareCol = () => admin.firestore().collection("onebutton_flares");
+const FLARE_KINDS = ["calm", "music", "food", "talk", "nature", "help"];
+const FLARE_LIFE = 3 * 3600e3;
+const flareSpot = (v, max) => { const n = Number(v); return Number.isFinite(n) && Math.abs(n) <= max ? +n.toFixed(3) : null; };
+async function flareAdd(body) {
+  const lat = flareSpot(body.lat, 90), lng = flareSpot(body.lng, 180);
+  const kind = FLARE_KINDS.includes(body.kind) ? body.kind : "calm", words = String(body.words || "").trim().slice(0, 140);
+  if (lat == null || lng == null) return [400, { error: "no spot" }];
+  const at = Date.now(), id = String(at), by = who().name;
+  if ((await flareCol().where("by", "==", by).get()).docs.filter((d) => d.data().until > at).length >= 5) return [429, { error: "Five flares at once is the most" }];
+  const flare = { id, lat, lng, kind, words, by, at, until: at + FLARE_LIFE };
+  await flareCol().doc(id).set(flare);
+  return [200, { ok: true, flare }];
+}
+// Live flares within 10 km of the spot asked about, nearest first.
+async function flareList(body) {
+  const lat = flareSpot(body.lat, 90), lng = flareSpot(body.lng, 180), now = Date.now(), me = who().name;
+  const near = (f) => { if (lat == null || lng == null) return true; const r = (x) => x * Math.PI / 180, h = Math.sin(r(f.lat - lat) / 2) ** 2 + Math.cos(r(lat)) * Math.cos(r(f.lat)) * Math.sin(r(f.lng - lng) / 2) ** 2;
+    return (f.d = Math.round(2 * 6371e3 * Math.asin(Math.sqrt(h)))) <= 10000; };
+  const flares = (await flareCol().where("until", ">", now).get()).docs.map((d) => d.data()).filter(near).sort((a, b) => (a.d || 0) - (b.d || 0)).slice(0, 100);
+  return [200, { flares: flares.map((f) => ({ ...f, mine: f.by === me })) }];
+}
+async function flareDrop(body) {
+  const id = String(body.id || "");
+  if (!ID_RE.test(id)) return [400, { error: "bad id" }];
+  const ref = flareCol().doc(id), f = (await ref.get()).data();
+  if (!f) return [200, { ok: true }];
+  if (f.by !== who().name) return [403, { error: "only the one who dropped it" }];
+  await ref.delete();
+  return [200, { ok: true }];
+}
+
 /* ---------- Search and listening ---------- */
 // Words in, moments out: each hit is a conversation, the second it happens and the line around it.
 function findIn(transcript, segments, q) {
@@ -4876,6 +4912,12 @@ async function routed(req, res, body, sp, send, me) {
     const fl = req.path.match(/\/flow\/(add|list|drop)$/);
     if (fl) {
       try { send(fl[1] === "add" ? await flowAdd(body) : fl[1] === "drop" ? await flowDrop(body) : await flowList()); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
+      return;
+    }
+    const vf = req.path.match(/\/flare\/(add|list|drop)$/);
+    if (vf) {
+      if (vf[1] !== "list" && me.via === "claude") { res.status(403).json({ error: "only from One Button itself" }); return; }
+      try { send(vf[1] === "add" ? await flareAdd(body) : vf[1] === "drop" ? await flareDrop(body) : await flareList(body)); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
       return;
     }
     const ap = req.path.match(/\/app\/(upload|info|latest)$/);
