@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#FFFFFF" />
+<title>Scenes from the SymbioScene</title>
+<meta name="description" content="Public conversations from One Button: share your seeds, find your guilds." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;700;800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  /* Mycelial Minimalism, same as One Button and the seed spaces: white paper, ink, spark accent,
+     hairlines, square corners. The Agnesiv skin (skin.js) paints over it when switched on. */
+  :root{--paper:#FFFFFF;--surface:#F5F5F5;--ink:#1A1A1A;--muted:#555555;--line:rgba(26,26,26,.15);--spark:#E6FF00}
+  *{box-sizing:border-box}
+  [hidden],.hidden{display:none!important}
+  body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.6 "Inter",system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+  .wrap{max-width:760px;margin:0 auto;padding:0 16px 64px}
+  .bar{display:flex;justify-content:space-between;align-items:baseline;padding:20px 0 8px;position:sticky;top:0;z-index:20;background:var(--paper)}
+  .mark{font:700 18px "Inter Tight",sans-serif;letter-spacing:-.01em}
+  .mark b{box-shadow:inset 0 -6px 0 var(--spark)}
+  .tag{font:500 13px "IBM Plex Mono",monospace;letter-spacing:.4px;text-transform:uppercase;color:var(--muted)}
+  h1{font:800 34px/1.1 "Inter Tight",sans-serif;letter-spacing:-.02em;margin:12px 0 6px}
+  h2{font:700 22px "Inter Tight",sans-serif;margin:40px 0 4px;letter-spacing:-.01em}
+  h3{font:700 18px "Inter Tight",sans-serif;margin:4px 0 6px}
+  .lede{color:var(--muted);margin:0 0 10px}
+  .box{border:1px solid var(--line);padding:14px 16px;margin:12px 0}
+  .box.mine{border:2px solid var(--ink)}
+  .q{border-left:2px solid var(--spark);padding:2px 0 2px 12px;margin:8px 0;font-style:italic;color:var(--muted)}
+  .why{background:var(--surface);padding:8px 10px;margin-top:8px;font-size:16px}
+  .seed{display:block;border:1px solid var(--ink);padding:10px 12px;margin:8px 0}
+  .seed .tag{display:block;margin-bottom:2px}
+  .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+  ul{padding-left:20px;margin:6px 0}
+  button,a.btn{font:600 16px "Inter",sans-serif;background:var(--paper);color:var(--ink);border:1px solid var(--ink);padding:10px 16px;min-height:44px;cursor:pointer;border-radius:0;display:inline-flex;align-items:center;gap:6px;text-decoration:none}
+  button:hover,a.btn:hover{background:var(--surface)}
+  button.go{background:var(--ink);color:var(--paper)}
+  button:disabled{opacity:.55;cursor:wait}
+  button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--spark);outline-offset:2px}
+  input[type=text],textarea{font:16px "Inter",sans-serif;padding:10px;border:1px solid var(--ink);background:var(--paper);color:var(--ink);width:100%;margin:4px 0 10px}
+  textarea{min-height:140px}
+  label.tick{display:flex;gap:10px;align-items:flex-start;margin:8px 0;cursor:pointer}
+  label.tick input{width:22px;height:22px;flex:none;margin-top:2px}
+  .say{background:var(--spark);padding:10px 12px;margin:12px 0}
+  .rec{font-variant-numeric:tabular-nums}
+  details summary{cursor:pointer;font-weight:600;margin:6px 0}
+  .words{white-space:pre-wrap;font-size:16px;max-height:none}
+  .foot{margin-top:40px;color:var(--muted);font-size:15px}
+  a{color:var(--ink)}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+<script src="/skins/skin.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar"><div class="mark">Scenes from the <b>SymbioScene</b></div><span class="tag">One Button</span></div>
+
+  <h1>Share your seeds, find your guilds</h1>
+  <p class="lede">Conversations people chose to make public. Each one is a scene: what was found, the seeds others can build on, and the guilds gathering around them.</p>
+
+  <!-- A person's own result, from their private return link. -->
+  <section id="result" class="hidden" aria-live="polite"></section>
+
+  <!-- By invitation: add a conversation. -->
+  <section id="add" class="hidden">
+    <h2>Add your conversation</h2>
+    <p class="lede">You have an invitation. Record, upload or paste a conversation. It becomes a public scene; you get back its seeds, what resonates with it, and guilds to join.</p>
+    <label for="a-title"><b>What was it about?</b> (optional)</label>
+    <input type="text" id="a-title" placeholder="A few words" />
+    <div class="row" role="group" aria-label="How to add it">
+      <button id="a-rec" type="button">Record now</button>
+      <button id="a-file" type="button">Upload a recording</button>
+      <input type="file" id="a-file-in" accept="audio/*,video/*" class="hidden" />
+      <span class="rec" id="a-rec-state"></span>
+    </div>
+    <label for="a-words" style="display:block;margin-top:12px"><b>Or paste the words</b></label>
+    <textarea id="a-words" placeholder="The transcript of the conversation"></textarea>
+    <label for="a-people"><b>Who was there?</b> (optional, names with commas)</label>
+    <input type="text" id="a-people" placeholder="For example: Maya, Sam" />
+    <label class="tick"><input type="checkbox" id="a-consent" /><span><b>Everyone in this conversation agreed to make it public.</b> Required.</span></label>
+    <label class="tick"><input type="checkbox" id="a-names" /><span>Show our names on the scene. Otherwise it stays anonymous.</span></label>
+    <label class="tick"><input type="checkbox" id="a-full" /><span>Publish the full words too, not only the summary and seeds.</span></label>
+    <div class="row"><button class="go" id="a-go" type="button">Make the scene</button></div>
+    <p class="say hidden" id="a-say" aria-live="polite"></p>
+    <p class="foot">Seeds are shared under <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="noopener">CC BY-SA 4.0</a>: anyone may build on them, crediting the commons and sharing alike. Seeds never name anyone.</p>
+  </section>
+
+  <section id="one" class="hidden"></section>
+
+  <h2>Scenes</h2>
+  <p class="lede" id="scenes-none" hidden>No public scenes yet. They appear here as people choose to share.</p>
+  <div id="scenes"></div>
+
+  <h2>Seeds in the commons</h2>
+  <p class="lede">Ideas, projects and questions from these conversations, free for anyone to build on.</p>
+  <div id="seeds"></div>
+
+  <h2>Guilds</h2>
+  <p class="lede">Groups gathering around a theme. Ask to join one; a member vouches you in.</p>
+  <div id="guilds"></div>
+
+  <section id="host" class="hidden">
+    <h2>Invite someone</h2>
+    <p class="lede">Only you see this. Each link lets one person add one conversation.</p>
+    <input type="text" id="h-note" placeholder="Who it is for (only for you)" />
+    <div class="row"><button id="h-go" type="button">Make an invitation link</button></div>
+    <p class="say hidden" id="h-say"></p>
+  </section>
+
+  <p class="foot">Made with One Button. Everything here was made public by the people in it.</p>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+// Reading goes through the site; adding goes straight to the server (a long recording takes more than a minute).
+const API='/api/scenes/',FN='https://us-central1-canopy-website-ef7a8.cloudfunctions.net/oneButton/api/scenes/';
+const Q=new URLSearchParams(location.search),INVITE=Q.get('invite')||'',RET=Q.get('r')||'',ONE=Q.get('scene')||'';
+const KEY=(()=>{try{return JSON.parse(localStorage.getItem('ob-key')||'""');}catch(e){return '';}})();
+const post=(base,route,body={},headers={})=>fetch(base+route,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)}).then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Something went wrong, try again');return j;});
+const seedHtml=s=>`<div class="seed"><span class="tag">${esc(s.kind||'idea')}</span><b>${esc(s.title)}</b><div>${esc(s.about)}</div>${s.guild?`<a href="/s/?s=${encodeURIComponent(s.guild)}">In a guild</a>`:''}</div>`;
+const sceneHtml=(s,full)=>`<article class="box"><span class="tag">${esc(s.kind==='scene'?'Scene':s.kind==='highlight'?'Highlight':'A moment')}${s.when?' . '+esc(s.when):''}${(s.people||[]).length?' . '+esc(s.people.join(', ')):''}</span>
+  <h3>${s.link&&!full?`<a href="${esc(s.link)}">${esc(s.title)}</a>`:esc(s.title)}</h3>
+  ${s.summary?`<p>${esc(s.summary)}</p>`:''}${(s.points||[]).length?`<ul>${s.points.map(p=>`<li>${esc(p)}</li>`).join('')}</ul>`:''}
+  ${(s.quotes||[]).map(q=>`<div class="q">"${esc(q)}"</div>`).join('')}
+  ${full&&(s.seeds||[]).length?`<h3 style="margin-top:14px">Seeds</h3>${s.seeds.map(seedHtml).join('')}`:''}
+  ${full&&s.words?`<details><summary>Read all the words</summary><div class="words">${esc(s.words)}</div></details>`:''}</article>`;
+const guildHtml=g=>`<div class="box"><h3>${esc(g.name)}</h3>${g.about?`<p>${esc(g.about)}</p>`:''}${g.why?`<div class="why">${esc(g.why)}</div>`:''}<div class="row"><a class="btn" href="${esc(g.link||('/s/?s='+g.slug))}">Ask to join</a><span class="tag">${g.members||0} member${g.members===1?'':'s'}</span></div></div>`;
+
+// The commons: scenes, seeds, guilds.
+post(API,'list',ONE?{scene:ONE}:{}).then(d=>{
+  $('#scenes').innerHTML=d.scenes.map(s=>sceneHtml(s,false)).join('');$('#scenes-none').hidden=!!d.scenes.length;
+  $('#seeds').innerHTML=d.seeds.length?d.seeds.map(seedHtml).join(''):'<p class="lede">None yet.</p>';
+  $('#guilds').innerHTML=d.guilds.length?d.guilds.map(guildHtml).join(''):'<p class="lede">None yet.</p>';
+  if(d.one){$('#one').innerHTML=sceneHtml(d.one,true);$('#one').classList.remove('hidden');}
+  // Jay only: take a scene down.
+  if(KEY)d.scenes.forEach((s,i)=>{if(s.kind!=='scene')return;const el=$('#scenes').children[i];const b=document.createElement('button');b.textContent='Take down';b.type='button';
+    b.onclick=async()=>{b.disabled=true;try{await post(API,'remove',{id:s.id},{'x-ob-key':KEY});el.remove();}catch(e){b.disabled=false;b.textContent=e.message;}};el.appendChild(b);});
+}).catch(e=>{$('#scenes').innerHTML=`<p class="lede">${esc(e.message)}</p>`;});
+
+// A return link: the person's own scene and what came back for it.
+if(RET)post(API,'result',{r:RET}).then(d=>{const b=$('#result');
+  b.innerHTML=`<h2>Your scene</h2>${sceneHtml(d.scene,true)}
+    <h2>What resonates</h2>${d.resonant.length?d.resonant.map(x=>`<div class="box"><span class="tag">${esc(x.kind)}</span><h3>${x.link?`<a href="${esc(x.link)}">${esc(x.title)}</a>`:esc(x.title)}</h3><p>${esc(x.about)}</p><div class="why">${esc(x.why)}</div></div>`).join(''):'<p class="lede">Nothing close yet. As more scenes arrive, this link shows what grows near yours.</p>'}
+    <h2>Your guilds</h2>${d.guilds.length?d.guilds.map(guildHtml).join(''):'<p class="lede">No guild fits yet.</p>'}
+    <p class="say">Keep this link: it is how you come back to your scene.</p>`;
+  b.classList.remove('hidden');}).catch(e=>{$('#result').innerHTML=`<p class="say">${esc(e.message)}</p>`;$('#result').classList.remove('hidden');});
+
+// By invitation: check the link, then let them add.
+let REC=null,BLOB=null,CHUNKS=[],T0=0,TICK=0;
+if(INVITE)post(API,'check',{invite:INVITE}).then(d=>{if(d.ok){$('#add').classList.remove('hidden');}
+  else{$('#result').innerHTML='<p class="say">This invitation has been used or is not valid. Ask the person who sent it for a new one.</p>';$('#result').classList.remove('hidden');}}).catch(()=>{});
+const recState=t=>{$('#a-rec-state').textContent=t;};
+$('#a-rec').onclick=async()=>{
+  if(REC){REC.stop();return;}
+  try{const st=await navigator.mediaDevices.getUserMedia({audio:true});CHUNKS=[];REC=new MediaRecorder(st);
+    REC.ondataavailable=e=>e.data.size&&CHUNKS.push(e.data);
+    REC.onstop=()=>{st.getTracks().forEach(t=>t.stop());clearInterval(TICK);BLOB=new Blob(CHUNKS,{type:REC.mimeType||'audio/webm'});REC=null;$('#a-rec').textContent='Record again';recState('Recorded, '+Math.round((Date.now()-T0)/60000)+' min. Ready to make the scene.');};
+    REC.start(1000);T0=Date.now();$('#a-rec').textContent='Stop';TICK=setInterval(()=>{const s=Math.round((Date.now()-T0)/1000);recState('Recording '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0'));},1000);
+  }catch(e){recState('The microphone is not available here. Upload a recording or paste the words.');}};
+$('#a-file').onclick=()=>$('#a-file-in').click();
+$('#a-file-in').onchange=e=>{const f=e.target.files[0];if(!f)return;BLOB=f;recState('Chosen: '+f.name);};
+$('#a-go').onclick=async()=>{const say=$('#a-say'),go=$('#a-go');
+  const meta={title:$('#a-title').value.trim(),people:$('#a-people').value,consent:$('#a-consent').checked,showNames:$('#a-names').checked,showWords:$('#a-full').checked};
+  const words=$('#a-words').value.trim();
+  if(!meta.consent){say.textContent='Please tick that everyone in the conversation agreed to make it public.';say.classList.remove('hidden');return;}
+  if(!BLOB&&!words){say.textContent='Record, upload or paste the conversation first.';say.classList.remove('hidden');return;}
+  go.disabled=true;go.textContent='Making the scene...';say.textContent=BLOB?'Turning the recording into words, then finding its seeds. This takes a minute or two.':'Finding its seeds and what resonates. About a minute.';say.classList.remove('hidden');
+  try{let d;
+    if(BLOB){const m=btoa(unescape(encodeURIComponent(JSON.stringify(meta)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+      const r=await fetch(FN+'add?invite='+encodeURIComponent(INVITE)+'&mime='+encodeURIComponent(BLOB.type||'audio/webm')+'&meta='+m,{method:'POST',headers:{'Content-Type':BLOB.type||'audio/webm'},body:BLOB});
+      d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Something went wrong, try again');}
+    else d=await post(FN,'add',{invite:INVITE,words,...meta});
+    location.replace('/scenes/?r='+encodeURIComponent(d.ret));
+  }catch(e){go.disabled=false;go.textContent='Make the scene';say.textContent=e.message;}};
+
+// Jay only: invitation links.
+if(KEY){$('#host').classList.remove('hidden');
+  $('#h-go').onclick=async()=>{const b=$('#h-go'),say=$('#h-say');b.disabled=true;
+    try{const d=await post(API,'invite',{note:$('#h-note').value.trim()},{'x-ob-key':KEY});
+      say.innerHTML=`<b>Send this link:</b><br><a href="${esc(d.link)}">${esc(d.link)}</a>`;say.classList.remove('hidden');
+      try{await navigator.clipboard.writeText(d.link);say.insertAdjacentHTML('beforeend','<br>Copied.');}catch(e){}}
+    catch(e){say.textContent=e.message;say.classList.remove('hidden');}b.disabled=false;};}
+</script>
+</body>
+</html>

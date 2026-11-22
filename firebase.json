@@ -1,4 +1,4 @@
-﻿{
+{
   "hosting": {
     "site": "one-button-jay",
     "public": ".",
@@ -12,6 +12,7 @@
       { "source": "/api/learn", "function": "oneButton", "region": "us-central1" },
       { "source": "/api/vibe", "function": "oneButton", "region": "us-central1" },
       { "source": "/api/vibe/**", "function": "oneButton", "region": "us-central1" },
+      { "source": "/api/scenes/**", "function": "oneButton", "region": "us-central1" },
       { "source": "/api/transcribe", "function": "oneButton", "region": "us-central1" },
       { "source": "/api/sync", "function": "oneButton", "region": "us-central1" },
       { "source": "/api/interview/**", "function": "oneButton", "region": "us-central1" },

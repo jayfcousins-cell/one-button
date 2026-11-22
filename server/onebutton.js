@@ -3926,6 +3926,101 @@ async function spSeedTo(req, body, visitor) {
   await ref.update({ seedSpace: to, status: member ? "public" : "offered", offeredBy: by.id, offeredAt: Date.now() });
   return [200, { ok: true, status: member ? "public" : "offered" }];
 }
+/* ---------- Scenes from the SymbioScene: the public gateway ----------
+ * Everything that is public in One Button, in one open place: highlights and moments people agreed
+ * to publish, public seeds, seed spaces (the guilds), and scenes added here. Anyone can look.
+ * Adding a conversation is by invitation only: Jay mints a one-use link. The person confirms that
+ * everyone in it agreed to make it public; the scene, its seeds and what resonates come back on a
+ * private return link. Seeds are CC BY-SA 4.0 and name nobody; names show only if they choose. */
+const scenesCol = () => admin.firestore().collection("onebutton_scenes");
+const sceneInvites = () => admin.firestore().collection("onebutton_scene_invites");
+const SCENE_SYS = `You make a public scene from a conversation that everyone in it agreed to share. Reply with JSON only:
+{"title": "at most 8 words", "summary": "60 to 100 words, the ideas and findings themselves, stated plainly", "points": ["3 to 5 short points"], "quotes": ["up to 3 short word-for-word lines worth keeping, naming nobody"],
+ "seeds": [{"kind": "idea" or "project" or "question", "title": "at most 10 words", "about": "one or two plain sentences someone outside could understand and act on", "quote": "the short word-for-word line it rests on"}]}
+2 to 6 seeds, the strongest only. In seeds never name anyone: say "one person" or "they". Nothing private, nothing about anyone's money, health or family. Never anything negative about any person. Warm, exact, no em dashes.`;
+const RESONATE_SYS = `You find what resonates. You get new seeds from a conversation and a numbered list of public items (seeds, highlights, scenes) and guilds (groups gathered around a theme). Reply with JSON only:
+{"resonant": [{"n": 3, "why": "one plain sentence on how it connects"}], "guilds": [{"slug": "the guild slug", "why": "one plain sentence"}]}
+Up to 6 resonant items and up to 3 guilds, only real connections, strongest first. Empty lists if nothing fits. No em dashes.`;
+const sceneLine = (s) => ({ id: s.id, kind: "scene", title: s.title, when: s.when, summary: s.summary, points: s.points || [], quotes: s.quotes || [], people: s.showNames ? s.people || [] : [], words: s.showWords ? s.transcript || "" : "", seeds: s.seeds || [], link: "/scenes/?scene=" + s.id });
+async function publicCommons() {
+  const [hl, bites, seeds, guilds, scenes] = await Promise.all([hlRef().orderBy("publishedAt", "desc").limit(60).get(), bitesRef().orderBy("publishedAt", "desc").limit(60).get(),
+    seedsCol().where("status", "==", "public").limit(120).get(), ssCol().get(), scenesCol().where("public", "==", true).limit(120).get()]);
+  return {
+    scenes: [...scenes.docs.map((d) => sceneLine(d.data())),
+      ...hl.docs.map((d) => d.data()).map((h) => ({ id: h.id, kind: "highlight", title: h.title, when: h.when || "", summary: "", points: (h.points || []).map((p) => (p && p.text) || p).slice(0, 6), quotes: (h.quotes || []).map((q) => (q && q.text) || q).slice(0, 3), people: [], seeds: [], link: "/h/?id=" + h.id, at: h.publishedAt || 0 })),
+      ...bites.docs.map((d) => d.data()).map((b) => ({ id: b.id, kind: "moment", title: b.convTitle || "A moment", when: "", summary: b.text || "", points: [], quotes: [], people: [], seeds: [], link: "/b/?id=" + b.id, at: b.publishedAt || 0 }))],
+    seeds: seeds.docs.map((d) => d.data()).map((x) => ({ id: x.id, kind: x.kind, title: x.title, about: x.about, guild: x.seedSpace || "" })),
+    guilds: guilds.docs.map((d) => d.data()).map((x) => ({ slug: x.slug, name: x.name, about: x.about || "", words: x.words || [], members: Object.keys(x.members || {}).length, link: "/s/?s=" + x.slug })),
+  };
+}
+async function scenesList(body) {
+  const c = await publicCommons();
+  if (body.scene) { const s = (await scenesCol().doc(String(body.scene).slice(0, 40)).get()).data(); return [200, { ...c, one: s && s.public ? sceneLine(s) : null }]; }
+  return [200, c];
+}
+async function scenesInvite(req, body) {
+  if (!(await keyOk(req))) return [403, { error: "only from your own One Button" }];
+  const code = crypto.randomBytes(9).toString("base64url");
+  await sceneInvites().doc(code).set({ code, note: String(body.note || "").slice(0, 120), created: Date.now(), used: false });
+  return [200, { code, link: OB_SITE + "/scenes/?invite=" + code }];
+}
+async function scenesCheck(body) {
+  const x = (await sceneInvites().doc(String(body.invite || "").slice(0, 40)).get()).data();
+  return [200, { ok: !!(x && !x.used) }];
+}
+// Words arrive pasted, or as a recording (raw body, ?invite=&mime=), which is turned into words here.
+async function scenesAdd(req, body) {
+  const ip = clientIp(req);
+  if (!(await checkRateLimit(6, "obscene_" + ip))) return [429, { error: "That is enough for today; try again tomorrow." }];
+  const code = String((req.query && req.query.invite) || body.invite || "").slice(0, 40), invRef = sceneInvites().doc(code), inv = code ? (await invRef.get()).data() : null;
+  if (!inv || inv.used) return [403, { error: "This invitation has been used or is not valid. Ask for a new one." }];
+  let words = "", meta = body;
+  if (req.query && req.query.mime) {
+    const buf = req.rawBody; if (!buf || !buf.length) return [400, { error: "no recording" }];
+    if (buf.length > GROQ_MAX) return [413, { error: "That recording is too long; up to about 90 minutes." }];
+    const tr = await transcribeBuffer(buf, String(req.query.mime).split(";")[0]); if (tr.status !== 200) return [502, { error: "The recording could not be turned into words; try again, or paste the words." }];
+    words = tr.json.text; try { meta = JSON.parse(Buffer.from(String(req.query.meta || ""), "base64url").toString() || "{}"); } catch { meta = {}; }
+  } else words = String(body.words || "");
+  words = words.trim().slice(0, 80000);
+  if (words.split(/\s+/).length < 80) return [400, { error: "There are not enough words to make a scene from. Add a longer conversation." }];
+  if (!meta.consent) return [400, { error: "Please confirm that everyone in the conversation agreed to make it public." }];
+  const out = await chat({ messages: [{ role: "system", content: SCENE_SYS }, { role: "user", content: `${meta.title ? "Called: " + String(meta.title).slice(0, 120) + "\n\n" : ""}${words}` }] }, 3000);
+  let sc = null; try { sc = parseJSON(JSON.parse(out.text).choices[0].message.content); } catch {}
+  if (!sc || !sc.summary) return [502, { error: "The scene did not come together this time; try again." }];
+  const at = Date.now(), id = "sc" + at.toString(36) + crypto.randomBytes(3).toString("hex"), ret = crypto.randomBytes(12).toString("base64url");
+  const seeds = (Array.isArray(sc.seeds) ? sc.seeds : []).slice(0, 6).map((x, i) => ({ id: id + "-" + i, kind: ["idea", "project", "question"].includes(x.kind) ? x.kind : "idea", title: String(x.title || "").slice(0, 120), about: String(x.about || "").slice(0, 600), quote: String(x.quote || "").slice(0, 240) }));
+  // What it meets: the public commons, numbered, and the guilds.
+  const c = await publicCommons(), items = [...c.seeds.map((x) => ({ ...x, t: "seed" })), ...c.scenes.map((x) => ({ ...x, t: x.kind }))].slice(0, 160);
+  let res = { resonant: [], guilds: [] };
+  if (items.length || c.guilds.length) {
+    const list = items.map((x, n) => `${n}. [${x.t}] ${x.title}: ${String(x.about || x.summary || (x.points || []).join("; ")).slice(0, 240)}`).join("\n");
+    const g = c.guilds.map((x) => `${x.slug}: ${x.name}. ${x.about} (${(x.words || []).join(", ")})`).join("\n");
+    const r2 = await chat({ messages: [{ role: "system", content: RESONATE_SYS }, { role: "user", content: `New seeds:\n${seeds.map((x) => `- ${x.title}: ${x.about}`).join("\n")}\n\nPublic items:\n${list}\n\nGuilds:\n${g}` }] }, 1500);
+    try { res = parseJSON(JSON.parse(r2.text).choices[0].message.content) || res; } catch {}
+  }
+  const resonant = (res.resonant || []).filter((x) => items[x.n]).slice(0, 6).map((x) => { const it = items[x.n]; return { kind: it.t, title: it.title, about: it.about || it.summary || (it.points || []).join("; "), link: it.link || (it.guild ? "/s/?s=" + it.guild : ""), why: String(x.why || "").slice(0, 240) }; });
+  const guilds = (res.guilds || []).map((x) => ({ g: c.guilds.find((y) => y.slug === x.slug), why: String(x.why || "").slice(0, 240) })).filter((x) => x.g).slice(0, 3).map((x) => ({ ...x.g, why: x.why }));
+  const people = (Array.isArray(meta.people) ? meta.people : String(meta.people || "").split(",")).map((x) => String(x).trim().slice(0, 60)).filter(Boolean).slice(0, 12);
+  const scene = { id, ret, title: String(sc.title || meta.title || "A scene").slice(0, 120), when: new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }), summary: String(sc.summary).slice(0, 1200),
+    points: (sc.points || []).map(String).slice(0, 6), quotes: (sc.quotes || []).map(String).slice(0, 3), seeds, people, showNames: !!meta.showNames, showWords: !!meta.showWords, transcript: words,
+    resonant, guilds, invite: code, public: true, licence: LICENCE, created: at };
+  await scenesCol().doc(id).set(scene);
+  await invRef.update({ used: true, usedAt: at, scene: id });
+  return [200, { ok: true, ret, link: OB_SITE + "/scenes/?r=" + ret }];
+}
+// Jay can take a scene down (it stays stored, no longer shown).
+async function scenesRemove(req, body) {
+  if (!(await keyOk(req))) return [403, { error: "only from your own One Button" }];
+  const ref = scenesCol().doc(String(body.id || "").slice(0, 40)); if (!(await ref.get()).exists) return [404, { error: "no such scene" }];
+  await ref.update({ public: false, removed: Date.now() }); return [200, { ok: true }];
+}
+async function scenesResult(body) {
+  const r = String(body.r || "").slice(0, 40); if (!r) return [400, { error: "no link" }];
+  const q = await scenesCol().where("ret", "==", r).limit(1).get(); if (q.empty) return [404, { error: "This return link is not known." }];
+  const s = q.docs[0].data();
+  return [200, { scene: sceneLine(s), resonant: s.resonant || [], guilds: s.guilds || [] }];
+}
+
 async function ssList() {
   return [200, { spaces: (await ssCol().get()).docs.map((d) => { const x = d.data(); return { slug: x.slug, name: x.name, about: x.about || "", words: x.words || [], members: Object.keys(x.members || {}).length, parent: x.parent || "" }; }) }];
 }
@@ -4864,6 +4959,10 @@ exports.oneButton = onRequest(
         await spaceRef(slug).delete(); res.json({ ok: true, slug });
       } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
       return; }
+    // Scenes from the SymbioScene: open to look at, adding by invitation (scenesAdd checks it).
+    const scn = req.path.match(/\/api\/scenes\/(list|invite|check|add|result|remove)$/);
+    if (scn) { try { const fn = { list: () => scenesList(body), invite: () => scenesInvite(req, body), check: () => scenesCheck(body), add: () => scenesAdd(req, body), result: () => scenesResult(body), remove: () => scenesRemove(req, body) }[scn[1]];
+      const [code, out] = await fn(); res.status(code).json(out); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); } return; }
     // The evening vibe: /api/vibe plays a day, /api/vibe/list names the last week's.
     const vb = req.path.match(/\/api\/vibe(\/list)?$/);
     if (vb) { try { const [code, out] = vb[1] ? await vibeList(req) : await vibeEpisode(req, body); res.status(code).json(out); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); } return; }
