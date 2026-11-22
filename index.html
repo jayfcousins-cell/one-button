@@ -263,6 +263,13 @@
   .bl-row-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .bl-row-s{flex:none;font:600 12px "IBM Plex Mono",monospace;color:var(--muted)}
   .bl-row.need .bl-row-s{color:var(--forest-2,#2F5D3A)}
+  .tri-text{font-size:20px;line-height:1.45;margin:6px 0 10px}
+  .tri-card{transition:opacity .2s,transform .2s}
+  .tri-card.tri-go{opacity:0;transform:translateX(-24px)}
+  .tri-acts{gap:8px;align-items:stretch}
+  .tri-acts>*{min-height:44px}
+  .tri-acts .save{width:auto;margin-top:0;padding:12px 18px}
+  @media (prefers-reduced-motion:reduce){.tri-card{transition:none}}
   .lock .bl-row{border-color:rgba(255,255,255,.15)}
   .lock .bl-row-s{color:rgba(255,255,255,.7)}
   .lock .bl-row.need .bl-row-s{color:var(--spark)}
@@ -547,6 +554,10 @@
   </div>
 </div>
 
+<div class="sheet" id="sheet-tri">
+  <div class="sheet-bar"><h2>Triage</h2><button class="sheet-x" data-close aria-label="Close">&times;</button></div>
+  <div class="sheet-body" id="tri-body"></div>
+</div>
 <div class="sheet" id="sheet-ivs">
   <div class="sheet-bar"><h2>Conversations</h2><button class="sheet-x" data-close>&times;</button></div>
   <div class="sheet-body">
@@ -899,7 +910,8 @@ function listenFrame(){try{const f=$('#sp-frame').contentWindow;return $('#sheet
 /* "Share One Button" (or "share One Button with Simon"): makes a single-use link to the app with a
  * shared space already in it, plus the film, ready to send. With no name, whoever opens it names
  * themselves. */
-const SHARE_RE=/^\s*(?:hey\s+)?(?:please\s+)?(?:share|send)\s+(?:the\s+|my\s+)?one[\s-]*button(?:\s+app)?(?:\s+(?:with|to)\s+(.+?))?[.?!\s]*$/i;
+// Also "can you send 1 button to Agnes please": the words often come back with a digit and extra words.
+const SHARE_RE=new RegExp('^'+FILLER+/(?:share|send)\s+(?:the\s+|my\s+)?(?:one|1)[\s-]*button(?:\s+app)?(?:\s+(?:with|to)\s+(.+?))?(?:,?\s+please)?[.?!\s]*$/.source,'i');
 /* Claude on the phone: "ask Claude on my phone what to bring to Simon tomorrow" keeps the question
  * here (the laptop leaves it alone) and opens the Claude app with it and the moments that bear on
  * it. Claude answers through the One Button connector, and the answer arrives like any other. */
@@ -922,7 +934,8 @@ async function obShareApp(name){
     const v=await r.json(); if(!r.ok)throw new Error(v.error||r.status);
     const t=`${name?'Hi '+name.split(' ')[0]+', h':'H'}ere is One Button: one button you hold and speak into, and it turns what you say into tasks, notes and shared spaces. Tap this to get your own, with a space for the two of us already in it. It works once, on one phone, for 7 days: ${v.link}
 The short film about it: ${FILM_URL}`;
-    try{ivShareText(t);}catch(e){}
+    // The phone app sends the film itself with the words as its caption; elsewhere, the words and link.
+    try{if(NATIVE&&NATIVE.shareFilm){showToast('Getting the film ready');NATIVE.shareFilm(FILM_URL,t);}else ivShareText(t);}catch(e){}
     // Kept as a task too, in case the share sheet could not open (lock screen, no tap).
     notes.unshift({id:Date.now(),text:'Send One Button'+(name?' to '+name:'')+': '+t,cat:'do',done:false,ts:Date.now(),subs:[],due:'',place:''});save();renderNotes();
     showToast('One Button link ready'+(name?' for '+name:''));return 'link ready';
@@ -1189,30 +1202,8 @@ function renderNotes(){
   const FRESH=3*864e5,now3=Date.now();
   const fromConv=n=>!!n.from&&n.from!=='button';
   const triage=filter==='all'?items.filter(n=>n.hold||(!n.triaged&&!n.every&&(fromConv(n)||n.ask||n.photo)&&(n.ts||0)>now3-FRESH)):[];items=items.filter(n=>!triage.includes(n));
-  if(triage.length&&filter==='all'){
-    const askOf=n=>n.ask?ASKS.find(a=>a.id===n.ask):null;
-    const srcOf=n=>{const a=askOf(n);if(n.project&&PROJ.projects.find(p=>p.id===n.project))return ['p:'+n.project,PROJ.projects.find(p=>p.id===n.project).name];
-      const iv=(fromConv(n)?n.from:'')||(a&&a.interview)||'';if(iv)return ['c:'+iv,(IVS[iv]&&IVS[iv].title)||(IVS[iv+'.m4a']&&IVS[iv+'.m4a'].title)||'A conversation'];
-      const ph=n.photo||(a&&a.photo)||'';if(ph)return ['i:'+ph,'From a photo'];
-      if(a)return ['a:'+a.id,'Claude: '+askWords(a)];return ['s','Said straight in'];};
-    const groups=new Map();for(const n of triage){const [k,label]=srcOf(n);(groups.get(k)||groups.set(k,{label,kind:k[0],ns:[]}).get(k)).ns.push(n);}
-    const order={p:0,c:1,i:2,a:3,s:4},kindLabel={p:'Project',c:'Conversation',i:'Photo',a:'Claude',s:'Spoken'};
-    const hd=document.createElement('div');hd.className='iv-h';hd.textContent='Triage . '+triage.length+' to place';hd.style.cssText='padding:8px 10px;border-left:3px solid var(--spark);background:var(--cream-2)';list.appendChild(hd);
-    const live=PROJ.projects.filter(projLive);
-    for(const g of [...groups.values()].sort((a,b)=>order[a.kind]-order[b.kind]||a.label.localeCompare(b.label))){
-      const gh=document.createElement('div');gh.className='nmeta';gh.style.cssText='margin:12px 0 2px;font-weight:600';gh.textContent=kindLabel[g.kind]+' . '+g.label;list.appendChild(gh);
-      for(const n of g.ns){const row=noteRow(n);list.appendChild(row);
-        // Where it rests: who wrote it and, for a conversation, the moment and the words.
-        if(n.by==='claude'||(n.prov&&n.prov.quote)){const pv=document.createElement('div');pv.className='nmeta';pv.style.cssText='margin:-4px 0 6px 28px;font-style:italic';
-          pv.textContent=(n.by==='claude'?'Written by Claude on the laptop. ':'')+(n.prov&&n.prov.quote?(n.prov.at?'At '+Math.floor(n.prov.at/60)+':'+String(n.prov.at%60).padStart(2,'0')+': ':'')+'"'+n.prov.quote.slice(0,140)+'"':'');list.appendChild(pv);}
-        const acts=document.createElement('div');acts.className='cat-row';acts.style.cssText='margin:0 0 10px 28px;gap:6px;align-items:center';
-        const place=(patch,msg)=>{Object.assign(n,patch,{triaged:true,updated:Date.now()});save();renderNotes();showToast(msg);};
-        acts.innerHTML=`<button class="tbtn" data-tr-front>Front page</button><select class="chip" data-tr-proj aria-label="Project" style="max-width:46%"><option value="">Project...</option>${live.map(p=>`<option value="${p.id}" ${n.project===p.id?'selected':''}>${escapeHtml(p.name)}</option>`).join('')}</select><button class="tbtn" data-tr-drop>Drop</button>`;
-        acts.querySelector('[data-tr-front]').onclick=()=>place({hold:false},'On the front page');
-        acts.querySelector('[data-tr-proj]').onchange=e=>{if(e.target.value)place({project:e.target.value,hold:false},'Filed in '+e.target.selectedOptions[0].textContent);};
-        acts.querySelector('[data-tr-drop]').onclick=()=>place({deleted:true},'Dropped');
-        list.appendChild(acts);}}
-    const hd2=document.createElement('div');hd2.className='iv-h';hd2.style.marginTop='18px';hd2.textContent='On the front page';list.appendChild(hd2);}
+  // Triage is one row here; tapping it goes through them one at a time (renderTri).
+  if(filter==='all'){const r=triRow();if(r)list.appendChild(r);}
   // The projects ticked for the main screen come first, each with its own to-dos under it;
   // everything else follows by kind of action.
   const top=document.documentElement.classList.contains('backend')?[]:PROJ.projects.filter(p=>p.main&&projLive(p)),inTop=new Set();
@@ -1428,6 +1419,13 @@ const projLive=p=>!['Done','Dropped'].includes(p.status);
 // People Jay works with closely get a project of their own. Conversations with them or naming them,
 // and projects that mention them, are filed into it once; anything he takes out stays out.
 const PERSON_PROJ=[{name:'Cordell Collaboration',person:'Cordell'}];
+// Names as Jay means them: Danny in a recording is Denny, and Maja (Maya) and Mojo are the AI
+// companions, not people, so they are never offered as someone to share with or make a space for.
+function whoIs(p){return {danny:'Denny'}[String(p).toLowerCase()]||p;}
+function isPerson(p){return !['maya','maja','mojo'].includes(String(p).toLowerCase());}
+function peopleOf(a){const seen=new Set();return (a||[]).filter(isPerson).map(whoIs).filter(p=>{const k=String(p).toLowerCase();return !seen.has(k)&&seen.add(k);});}
+// A space that stands for a person on the lists: not the companions, and not the old Danny one.
+function spPerson(sp){return isPerson(sp.name)&&whoIs(sp.name)===sp.name;}
 const personOf=p=>p.person||(PERSON_PROJ.find(x=>x.name===p.name)||{}).person||'';
 const names=(t,who)=>!!who&&new RegExp('\\b'+who+'\\b','i').test(String(t||''));
 let projLoaded=false,filing=false;
@@ -1520,8 +1518,8 @@ function seedSpacesRefresh(){fetch(API+'/api/ss/list',{method:'POST',headers:{'C
 // Which conversation spaces a project belongs to: the people of the conversations it came from,
 // or a person named on the project itself.
 function spacesOfProject(p){const names=new Set();
-  const IV=ivsNow();for(const id of (p.from||[])){const s=IV[id]||IV[String(id).replace(/\.m4a$/,'')];for(const x of ((s&&s.people)||[]))names.add(String(x).toLowerCase());}
-  for(const x of [p.person,...(p.people||[])])if(x)names.add(String(x).toLowerCase());
+  const IV=ivsNow();for(const id of (p.from||[])){const s=IV[id]||IV[String(id).replace(/\.m4a$/,'')];for(const x of peopleOf(s&&s.people))names.add(String(x).toLowerCase());}
+  for(const x of peopleOf([p.person,...(p.people||[])].filter(Boolean)))names.add(String(x).toLowerCase());
   return SPACES.filter(sp=>names.has(String(sp.name).toLowerCase())||names.has(String(sp.person).toLowerCase()));}
 function renderProjBoard(){const box=$('#proj-main');if(!box)return;
   if(!document.documentElement.classList.contains('backend')){box.innerHTML='';return;}
@@ -1536,8 +1534,8 @@ function renderProjBoard(){const box=$('#proj-main');if(!box)return;
   const unplaced=tops.filter(p=>!inSpace.get(p.id).length);
   const cats=[...new Set(unplaced.map(p=>p.kind||''))].sort((a,b)=>(!a)-(!b)||a.localeCompare(b));
   // People: everyone in a space, and everyone tagged in Jay's own recordings, most recent first.
-  const ppl=new Map();for(const sp of SPACES)ppl.set(String(sp.name).toLowerCase(),{name:sp.name,n:sp.convs||0,at:sp.updated||0,sp});
-  for(const [id,s] of Object.entries(ivsNow())){if(!s||s.status!=='done'||String(id).startsWith('import-'))continue;for(const x of (s.people||[])){const k=String(x).toLowerCase(),o=ppl.get(k)||{name:x,n:0,at:0};o.n+=o.sp?0:1;o.at=Math.max(o.at,s.created||0);ppl.set(k,o);}}
+  const ppl=new Map();for(const sp of SPACES.filter(spPerson))ppl.set(String(sp.name).toLowerCase(),{name:sp.name,n:sp.convs||0,at:sp.updated||0,sp});
+  for(const [id,s] of Object.entries(ivsNow())){if(!s||s.status!=='done'||String(id).startsWith('import-'))continue;for(const x of peopleOf(s.people)){const k=String(x).toLowerCase(),o=ppl.get(k)||{name:x,n:0,at:0};o.n+=o.sp?0:1;o.at=Math.max(o.at,s.created||0);ppl.set(k,o);}}
   const people=[...ppl.values()].sort((a,b)=>b.at-a.at).slice(0,16);
   const spaces=[...WITH_ME.map(sp=>({sp,label:sp.name+' and you',meta:`${sp.convs} conversation${sp.convs===1?'':'s'}`})),
     ...SPACES.map(sp=>({sp,label:'Jay and '+sp.name,meta:`${sp.convs} conversation${sp.convs===1?'':'s'} . ${sp.joined?'joined':'not joined yet'}${sp.fresh?' . '+sp.fresh+' new from them':''}`}))];
@@ -2396,14 +2394,9 @@ function renderLock(){
   // Requests from the booking page: one row each, straight to Confirm or Decline.
   const lkBook=items.filter(x=>x.by==='book'&&!x.done&&/^https:\/\//.test(x.url||''));
   const bookRow=t=>`<a class="bl-row need" href="${escapeHtml(t.url)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none"><span class="bl-row-t">${escapeHtml(t.text)}</span><span class="bl-row-s">Answer</span></a>`;
-  if(lkBook.length||lkNeeds.length||lkShare.length||lkOffers.length||lkWork.length){const box=document.createElement('div');box.className='lk-ready';
-    box.innerHTML=`<div class="lk-ready-t">Waiting on you</div>`+lkBook.map(bookRow).join('')+lkOffers.map(offerRow).join('')+lkNeeds.map(askRow).join('')+lkWork.map(workRow).join('')+lkShare.map(({p,l},i)=>`<div class="bl-row" style="cursor:default"><a class="bl-row-t" href="${escapeHtml(l.url)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none">Share with ${escapeHtml((p.people||[]).join(', '))}: ${escapeHtml(l.title||p.name)}</a><button class="lk-cl" data-lkshared="${i}">Shared</button></div>`).join('');
-    box.querySelectorAll('[data-lkshared]').forEach(b=>b.onclick=()=>{const {p,l}=lkShare[+b.dataset.lkshared];l.shared=true;projSave(p);renderLock();});
-    wireOffers(box);
-    box.querySelectorAll('[data-lkseen]').forEach(b=>b.onclick=()=>{seeAsks([b.dataset.lkseen]);renderLock();});
-    box.querySelectorAll('[data-lkread]').forEach(b=>b.onclick=()=>openAnswer(b.dataset.lkread));
-    const hb=box.querySelector('[data-lkhold]');if(hb)hb.onclick=()=>{hideLock();showCat('all');window.scrollTo(0,0);};
-    wireAskCards(box);lkList.appendChild(box);}
+  // Everything waiting on Jay is one Triage row; what Claude is still on stays in view.
+  {const r=triRow();if(r)lkList.appendChild(r);}
+  if(lkWork.length){const box=document.createElement('div');box.innerHTML=lkWork.map(workRow).join('');lkList.appendChild(box);}
   const open=LS.get('ob-lockopen',{});
   // First the daily rhythm, then whatever belongs to the place the phone is at, then the kinds.
   const loose=items.filter(n=>!inPr(n)&&!n.hold),here=HERE?loose.filter(n=>!n.routine&&placeOf(n)&&placeOf(n).id===HERE.id):[];
@@ -2634,7 +2627,7 @@ async function ivRefresh(){
     if(!r.ok)return; const d=await r.json();
     for(const iv of d.interviews||[]){const mine=IVS[iv.id]||{};
       if(mine.status==='working'&&iv.status!=='done'&&iv.status!=='error')continue;
-      IVS[iv.id]={...mine,...iv};}
+      IVS[iv.id]={...mine,...iv,people:peopleOf(iv.people||mine.people)};}
     // A conversation just written up that connects with earlier ones: said once, on the front page
     // and the lock screen, and one tap opens its card with the moments.
     {const told=LS.get('ob-rel-told',[]),fresh=(d.interviews||[]).filter(v=>v.status==='done'&&(v.related||[]).length&&!told.includes(v.id)&&Date.now()-(v.processed||v.created||0)<12*3600e3);
@@ -2682,7 +2675,7 @@ function renderIv(){
   if(s.status==='done'){
     const mine=who.map(p=>p.toLowerCase()), guessed=sure?[]:(s.people||[]).map(p=>p.toLowerCase()), seen=new Set(), recent=[];
     Object.values(IVS).sort((a,b)=>(b.created||0)-(a.created||0)).forEach(v=>(v.people||[]).forEach(p=>{const k=p.toLowerCase();if(!seen.has(k)){seen.add(k);recent.push(p);}}));
-    const offer=[...(s.people||[]),...recent.filter(p=>!mine.includes(p.toLowerCase()))].slice(0,6);
+    const offer=[...peopleOf(s.people),...peopleOf(recent).filter(p=>!mine.includes(p.toLowerCase()))].slice(0,6);
     h+=`<div class="iv-h">${who.length?'With':guessed.length?'Who was this with? Names heard in the words:':'Who was this with?'}</div><div class="iv-row" style="flex-wrap:wrap;gap:6px">
       ${offer.map((p,i)=>`<button class="chip${mine.includes(p.toLowerCase())?' on':''}" data-with="${i}">${escapeHtml(p)}${guessed.includes(p.toLowerCase())?'?':''}</button>`).join('')}
       <button class="chip${sure&&!mine.length?' on':''}" data-with="me">Just me</button>
@@ -2705,7 +2698,7 @@ function renderIv(){
   // first, ticked; every other space follows; anyone new can be named. Sharing puts the
   // conversation in each space; a link is only sent to someone who has not joined yet.
   if(s.status==='done'){
-    const heard=who,names=[...heard,...SPACES.map(sp=>sp.name).filter(n=>!heard.some(p=>String(p).toLowerCase()===String(n).toLowerCase()))];
+    const heard=peopleOf(who),names=[...heard,...SPACES.filter(spPerson).map(sp=>sp.name).filter(n=>!heard.some(p=>String(p).toLowerCase()===String(n).toLowerCase()))];
     h+=`<div class="iv-h" id="iv-sharebox">Share into a space</div>`;
     names.forEach(p=>{const sp=spOf(p),inIt=!!(sp&&(sp.ivs||[]).includes(id)),isHeard=heard.includes(p);
       h+=`<label class="iv-row" style="align-items:center;cursor:pointer"><input type="checkbox" data-spwith="${escapeHtml(p)}" ${isHeard&&!inIt?'checked':''} ${inIt?'disabled':''} style="width:22px;height:22px;margin-right:10px">
@@ -2755,7 +2748,7 @@ function renderIv(){
   b.querySelectorAll('[data-rel]').forEach(x=>x.onclick=()=>openMoment(s.related[+x.dataset.rel]));
   // Connect: this conversation bears on something said with that person, so it is offered to the
   // space with them (ticked in Share into a space); nothing goes until Share with ticked.
-  const connect=person=>{const box=[...b.querySelectorAll('[data-spwith]')].find(c=>c.dataset.spwith.toLowerCase()===String(person).toLowerCase());
+  const connect=named=>{if(!isPerson(named))return;const person=whoIs(named),box=[...b.querySelectorAll('[data-spwith]')].find(c=>c.dataset.spwith.toLowerCase()===String(person).toLowerCase());
     if(box&&!box.disabled)box.checked=true;else if(!box){const n=$('#iv-spnew');if(n)n.value=person;}
     const x=$('#iv-sharebox');if(x)x.scrollIntoView({behavior:'smooth',block:'start'});
     showToast(box&&box.disabled?'Already in your space with '+person:'Ticked '+person+'. Share with ticked puts it in your space with them');};
@@ -2763,8 +2756,10 @@ function renderIv(){
   if(s.status==='done'&&LIVE&&LIVE.stopped&&(LIVE.connect||[]).length){const c=LIVE.connect;LIVE.connect=[];c.forEach(connect);}
   const ts2=$('#iv-toshare'); if(ts2) ts2.onclick=()=>{const x=$('#iv-sharebox');if(x)x.scrollIntoView({behavior:'smooth',block:'start'});};
   const st2=$('#iv-shareto'); if(st2) st2.onclick=async()=>{
-    const names=[...b.querySelectorAll('[data-spwith]:checked')].map(c=>c.dataset.spwith);
-    const extra=($('#iv-spnew').value||'').trim(); if(extra)names.push(extra);
+    const ticked=[...b.querySelectorAll('[data-spwith]:checked')].map(c=>c.dataset.spwith);
+    const extra=($('#iv-spnew').value||'').trim(); if(extra)ticked.push(extra);
+    const names=peopleOf(ticked);
+    if(extra&&!isPerson(extra)){showToast('Maja and Mojo are your AI companions, so they do not get a space');if(!names.length)return;}
     if(!names.length){showToast('Tick a space or name someone first');return;}
     st2.disabled=true;st2.textContent='Sharing...';let n=0,unjoined=[];
     for(const name of names){try{const r=await fetch(API+'/api/space/person',{method:'POST',headers:obHeaders(),body:JSON.stringify({name,interview:id,share:true})});
@@ -2781,7 +2776,7 @@ function renderIv(){
     if(v==='me')return ivSetWith(id,[]);
     const p=ivWithOffer[+v],on=cur.some(c=>c.toLowerCase()===p.toLowerCase());
     ivSetWith(id,on?cur.filter(c=>c.toLowerCase()!==p.toLowerCase()):[...cur,p]);});
-  const wn=$('#iv-with-new');if(wn)wn.onchange=()=>{const p=wn.value.trim().replace(/^./,c=>c.toUpperCase());if(p)ivSetWith(id,[...who,p]);};
+  const wn=$('#iv-with-new');if(wn)wn.onchange=()=>{const p=wn.value.trim().replace(/^./,c=>c.toUpperCase());if(p)ivSetWith(id,peopleOf([...who,p]));};
   const proc=$('#iv-proc'); if(proc) proc.onclick=()=>ivProcess(name,f.ts);
   const ss=$('#iv-sharesum'); if(ss) ss.onclick=()=>ivShareText(s.title+'\n\n'+s.summary+((s.points||[]).length?'\n\n'+s.points.map(p=>'- '+p).join('\n'):''));
   const tr=$('#iv-tr'); if(tr) tr.onclick=async()=>{
@@ -2850,7 +2845,8 @@ function renderMsgs(){
       if(items.length>1){openSheet('#sheet-ivs');return;}
       first.sp.fresh=0;renderMsgs();spOpen(first.sp);};}
 }
-setInterval(()=>{if(!document.hidden){spRefresh();ivRefresh();}},120000);
+setInterval(()=>{if(!document.hidden){spRefresh();ivRefresh();loadHandoffs();}},120000);
+setTimeout(loadHandoffs,3000);
 setTimeout(()=>{try{renderMsgs();}catch(e){}spRefresh();ivRefresh();},1500);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)spRefresh();});
 function renderSpaces(){
@@ -3560,6 +3556,75 @@ setInterval(()=>{if(!document.hidden&&ASKS.some(a=>askActive(a)&&askStage(a)!=='
 // Projects to sort: everything from conversations, Claude and the Idea Garden, one at a time.
 const triageQueue=()=>{const later=LS.get('ob-proj-later',[]);const q=PROJ.proposed.filter(p=>p.source!=='claude');
   return [...q.filter(p=>!later.includes(p.name)),...q.filter(p=>later.includes(p.name))];};
+/* Triage (22 Nov 2026): one row on the front page and the lock screen. Tapping it goes through what
+ * needs a decision one thing at a time: hand-offs people in a space asked Claude for, booking
+ * requests, Claude waiting on a plan or a preview, offers, pages not yet shared, then tasks that
+ * came out of a conversation, a photo or a Claude answer and have no place yet. Each answer
+ * says what happened and moves on to the next. */
+const TRI_LATER=new Set();let HANDOFFS=[];
+const triConv=n=>!!n.from&&n.from!=='button';
+function triTasks(){const old=Date.now()-3*864e5;
+  return notes.filter(n=>!n.done&&!n.deleted&&n.cat!=='have'&&onList(n)&&n.by!=='book'&&(n.hold||(!n.triaged&&!n.every&&(triConv(n)||n.ask||n.photo)&&(n.ts||0)>old))).sort(byRank);}
+function triQueue(){const back=document.documentElement.classList.contains('backend');
+  const q=[...HANDOFFS.map(h=>({k:'hand',id:'h'+h.id,h})),
+    ...notes.filter(n=>!n.done&&!n.deleted&&n.by==='book'&&/^https:\/\//.test(n.url||'')).map(n=>({k:'book',id:'b'+n.id,n})),
+    ...(window.OB_BUILDS?ASKS.filter(a=>a.kind==='app'&&['plan','preview'].includes(askStage(a))):[]).map(a=>({k:'ask',id:'a'+a.id,a})),
+    ...offersForMe().map((o,i)=>({k:'offer',id:'o'+(o.id||i),o})),
+    ...(back?PROJ.projects.flatMap(p=>(p.links||[]).filter(l=>!l.shared&&(p.people||[]).length).map(l=>({k:'share',id:'s'+p.id+l.url,p,l}))):[]),
+    ...triTasks().map(n=>({k:'task',id:'t'+n.id,n}))];
+  return q.filter(x=>!TRI_LATER.has(x.id));}
+// Where a task came from, in words.
+function triSource(n){const a=n.ask?ASKS.find(x=>x.id===n.ask):null,p=n.project&&PROJ.projects.find(x=>x.id===n.project);
+  if(p)return 'Project . '+p.name;
+  const iv=(triConv(n)?n.from:'')||(a&&a.interview)||'';if(iv)return 'Conversation . '+((IVS[iv]&&IVS[iv].title)||(IVS[iv+'.m4a']&&IVS[iv+'.m4a'].title)||'A conversation');
+  if(n.photo||(a&&a.photo))return 'From a photo';if(a)return 'Claude . '+askWords(a);return 'Said straight in';}
+// The one row: on the front page and the lock screen alike.
+function triRow(){const n=triQueue().length;if(!n)return null;const box=document.createElement('div');box.className='lk-ready';
+  box.innerHTML=`<button class="bl-row need" aria-label="Triage, ${n} to sort"><span class="bl-row-t">Triage . ${n} to sort</span><span class="bl-row-s">Start</span></button>`;
+  box.querySelector('button').onclick=openTriage;return box;}
+function openTriage(){openSheet('#sheet-tri');renderTri();}
+async function loadHandoffs(){if(!obKey())return;
+  try{const r=await fetch(API+'/api/interview/handoffs',{method:'POST',headers:obHeaders(),body:'{}'});if(!r.ok)return;
+    const h=(await r.json()).handoffs||[];if(h.map(x=>x.id).join()!==HANDOFFS.map(x=>x.id).join()){HANDOFFS=h;renderNotes();}}catch(e){}}
+function renderTri(said){const box=$('#tri-body');if(!box)return;const q=triQueue(),x=q[0];
+  if(!x){box.innerHTML=`<p class="tri-text" aria-live="polite">${said?escapeHtml(said)+'. ':''}All sorted.</p><button class="save" id="tri-close">Close</button>`;
+    $('#tri-close').onclick=()=>{closeSheets();renderNotes();};return;}
+  let body='',acts='';
+  if(x.k==='task'){const n=x.n,live=PROJ.projects.filter(projLive),pv=n.prov&&n.prov.quote;
+    body=`<div class="nmeta">${escapeHtml(triSource(n))}</div><div class="tri-text">${escapeHtml(n.text)}</div>`
+      +(n.by==='claude'||pv?`<p class="note" style="font-style:italic">${n.by==='claude'?'Written by Claude on the laptop. ':''}${pv?(n.prov.at?'At '+Math.floor(n.prov.at/60)+':'+String(n.prov.at%60).padStart(2,'0')+': ':'')+'"'+escapeHtml(n.prov.quote.slice(0,200))+'"':''}</p>`:'');
+    acts=`<button class="save" data-t="do">Do this</button><button class="tbtn" data-t="claude">Give to Claude</button>`
+      +`<select class="chip" data-t="proj" aria-label="Put it in a project"><option value="">Project...</option>${live.map(p=>`<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('')}</select>`
+      +`<button class="tbtn" data-t="later">Later</button><button class="tbtn" data-t="drop">Drop</button>`;}
+  else if(x.k==='hand'){body=`<div class="nmeta">${escapeHtml(x.h.by)}, in your space with ${escapeHtml(x.h.space)}, asks Claude to</div><div class="tri-text">${escapeHtml(x.h.text)}</div>`;
+    acts=`<button class="save" data-t="yes">Yes, give it to Claude</button><button class="tbtn" data-t="no">No</button><button class="tbtn" data-t="later">Later</button>`;}
+  else if(x.k==='book'){body=`<div class="nmeta">A booking request</div><div class="tri-text">${escapeHtml(x.n.text)}</div>`;
+    acts=`<a class="save" href="${escapeHtml(x.n.url)}" target="_blank" rel="noopener" style="text-decoration:none;text-align:center">Answer</a><button class="tbtn" data-t="done">Answered</button><button class="tbtn" data-t="later">Later</button>`;}
+  else if(x.k==='share'){body=`<div class="nmeta">A page not shared yet</div><div class="tri-text">Share with ${escapeHtml((x.p.people||[]).join(', '))}: ${escapeHtml(x.l.title||x.p.name)}</div><p><a href="${escapeHtml(x.l.url)}" target="_blank" rel="noopener">Open the page</a></p>`;
+    acts=`<button class="save" data-t="shared">Shared</button><button class="tbtn" data-t="later">Later</button>`;}
+  else{body=x.k==='ask'?askRow(x.a):offerRow(x.o);acts=`<button class="tbtn" data-t="later">Later</button>`;}
+  box.innerHTML=`<div class="nmeta" aria-live="polite">${said?escapeHtml(said)+' . ':''}${q.length>1?'1 of '+q.length:'Last one'}</div><div class="tri-card">${body}</div><div class="cat-row tri-acts">${acts}</div>`;
+  const next=msg=>{const c=box.querySelector('.tri-card');if(c)c.classList.add('tri-go');setTimeout(()=>renderTri(msg),220);};
+  const on=(t,f)=>{const b=box.querySelector(`[data-t="${t}"]`);if(b)b[t==='proj'?'onchange':'onclick']=f;};
+  const place=(n,patch,msg)=>{Object.assign(n,patch,{triaged:true,updated:Date.now()});save();renderNotes();next(msg);};
+  on('later',()=>{TRI_LATER.add(x.id);next('Later');});
+  if(x.k==='task'){const n=x.n;
+    on('do',()=>place(n,{hold:false},'On your list'));
+    on('drop',()=>place(n,{deleted:true},'Dropped'));
+    on('proj',e=>{if(e.target.value)place(n,{project:e.target.value,hold:false},'In '+e.target.selectedOptions[0].textContent);});
+    on('claude',async e=>{const b=e.target;b.disabled=true;b.textContent='Sending...';await claudeTask(n);
+      if(n.ask)place(n,{hold:false},'Claude is on it');else{b.disabled=false;b.textContent='Give to Claude';}});}
+  if(x.k==='hand'){const go=no=>async e=>{e.target.disabled=true;
+      try{const r=await fetch(API+'/api/interview/handoffok',{method:'POST',headers:obHeaders(),body:JSON.stringify({id:x.h.id,no})});if(!r.ok)throw 0;
+        const d=await r.json();if(d.ask){ASKS=[d.ask,...ASKS];LS.set('ob-asks',ASKS);renderClaude();}
+        HANDOFFS=HANDOFFS.filter(h=>h.id!==x.h.id);renderNotes();next(no?'Said no':'Claude is on it');}
+      catch{e.target.disabled=false;showToast('Could not reach the server');}};
+    on('yes',go(false));on('no',go(true));}
+  if(x.k==='book')on('done',()=>{tick(x.n);noteWhere(x.n.id,'done',fixNow());save();renderNotes();next('Answered');});
+  if(x.k==='share')on('shared',()=>{x.l.shared=true;projSave(x.p);next('Marked shared');});
+  // Claude's plans and previews, and offers, keep their own buttons; once answered they leave the queue.
+  if(x.k==='ask'||x.k==='offer'){if(x.k==='ask')wireAskCards(box);else wireOffers(box);
+    box.querySelector('.tri-card').addEventListener('click',e=>{if(e.target.closest('button'))setTimeout(()=>renderTri(),900);});}}
 function renderTriage(){const box=$('#proj-triage');if(!box)return;const q=triageQueue(),p=q[0];
   if(!p){box.innerHTML='';return;}
   box.innerHTML=`<div class="tr-card"><div class="iv-tag">To sort . ${q.length} left</div><div class="tr-name">${escapeHtml(p.name)}</div>
