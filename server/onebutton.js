@@ -2168,7 +2168,7 @@ async function followMake(iv) {
   const items = (Array.isArray(f && f.items) ? f.items : []).filter((x) => x && ["draft", "task", "build", "question"].includes(x.kind) && String(x.text || "").trim())
     .slice(0, 10).map((x) => ({ kind: x.kind, text: String(x.text).trim().slice(0, 900), who: String(x.who || "").slice(0, 40) }));
   if (!items.length) return null;
-  const doc = { id: "f" + iv.id, iv: iv.id, title: String(iv.title || "A conversation").slice(0, 120), people: (iv.people || []).map(String).filter((n) => n && !/^jay$/i.test(n)).slice(0, 8), items, status: "held", created: Date.now() };
+  const doc = { id: "f" + iv.id, iv: iv.id, title: String(iv.title || "A conversation").slice(0, 120), people: peopleOf(iv.people || []).filter((n) => !/^jay$/i.test(n)).slice(0, 8), items, status: "held", created: Date.now() };
   await folCol().doc(doc.id).set(doc);
   return doc;
 }
@@ -2177,7 +2177,7 @@ async function ivFollowups() {
   const ivs = (await listRef().collection("interviews").orderBy("created", "desc").limit(15).get()).docs.map((d) => d.data())
     .filter((x) => x.status === "done" && !x.followed && !x.imported && (x.created || 0) > since);
   if (ivs.length) { const iv = ivs[0]; await listRef().collection("interviews").doc(iv.id).update({ followed: Date.now() }); await followMake(iv).catch(() => null); }
-  const held = (await folCol().where("status", "==", "held").get()).docs.map((d) => d.data()).sort((a, b) => b.created - a.created);
+  const held = (await folCol().where("status", "==", "held").get()).docs.map((d) => ({ ...d.data(), people: peopleOf(d.data().people || []) })).sort((a, b) => b.created - a.created);
   return [200, { followups: held }];
 }
 async function ivFollowupOk(body) {
@@ -2604,14 +2604,15 @@ async function ivReaudio(req) {
   await audioFile(id).save(buf, { contentType: mime, resumable: false });
   let segments = [];
   if (buf.length <= GROQ_MAX && req.query.retime === "1") { const tr = await transcribeBuffer(buf, mime); if (tr.status === 200) segments = tr.json.segments || []; }
-  const ivDoc = listRef().collection("interviews").doc(id);
-  if ((await ivDoc.get()).exists) await ivDoc.update({ audioKept: true, ...(segments.length ? { segments } : {}) });
+  const ivDoc = listRef().collection("interviews").doc(id), ivData = (await ivDoc.get()).data(), ivTitle = ivData && ivData.title;
+  if (ivData) await ivDoc.update({ audioKept: true, ...(segments.length ? { segments } : {}) });
   let spaces = 0;
   for (const s of (await listRef().collection("spaces").get()).docs) {
     const x = s.data(), d = x.data || {}, a = x.added || {};
     let hit = false;
-    // A conversation the laptop built from the vault is bound to its recording here, by slug and id.
-    for (const c of [...(d.convs || []), ...(a.convs || [])]) if (c && (c.iv === id || (s.id === req.query.slug && c.id === req.query.conv))) { c.iv = id; c.audio = true; hit = true; if (segments.length) await convRef(s.id, c.id).set({ segments }, { merge: true }); }
+    // A conversation the laptop built from the vault is bound to its recording here: by slug and id,
+    // or, when it carries no recording id, by the recording's title.
+    for (const c of [...(d.convs || []), ...(a.convs || [])]) if (c && (c.iv === id || (s.id === req.query.slug && c.id === req.query.conv) || (!c.iv && ivTitle && c.title === ivTitle))) { c.iv = id; c.audio = true; hit = true; if (segments.length) await convRef(s.id, c.id).set({ segments }, { merge: true }); }
     if (hit) { await s.ref.set({ data: d, added: a }, { merge: true }); spaces++; }
   }
   return [200, { ok: true, segments: segments.length, spaces }];
