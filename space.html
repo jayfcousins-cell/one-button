@@ -24,6 +24,8 @@
   .pic .cr{font-size:14px;line-height:1.45}
   .rcard{border-left:3px solid var(--spark);padding:6px 0 6px 12px;margin:12px 0}
   .rcard .ct{font:800 18px/1.15 "Inter Tight",sans-serif}
+  /* A spoken marker ("this is the vibe") in a conversation, edged in Agnes's pink. */
+  .vibe{border-left:3px solid #FF2E88;padding:4px 0 4px 12px;margin:10px 0}
   /* Front page: a row of moments and one card for each mint; each opens on its own screen. */
   .moments{display:flex;gap:12px;overflow-x:auto;padding:4px 0 10px;scroll-snap-type:x proximity}
   .moments.grid{flex-wrap:wrap;overflow:visible}
@@ -339,14 +341,51 @@ function topicView(D,tp){const w=(tp.words||[]).map(x=>String(x).toLowerCase()).
   const pids=new Set(projects.map(p=>p.id));
   return {...D,convs,projects:projects.map(p=>({...p,convs:(p.convs||[]).filter(c=>ids.has(c))})),tasks:D.tasks.filter(x=>ids.has(x.from)||pids.has(x.project)||hit(x.text)),
     marks:(D.marks||[]).filter(m=>ids.has(m.conv)),docs:D.docs.filter(d=>d.kind==='Finding'?(d.topic===tp.slug||(!d.topic&&ids.has(d.from))):(d.topic===tp.slug||!d.from||ids.has(d.from)||(d.convs||[]).some(c=>ids.has(c)))),links:(D.links||[]).filter(l=>pids.has(l[0])&&pids.has(l[1])),topicIds:ids};}
+// Spoken markers, said by anyone: "this is the vibe" marks a peak moment (or a vision of the future,
+// when the words look ahead) and "that's a mint" makes a card. Found once in each conversation's
+// written-up words. Who said it is the name the transcript line already carries, never a guess by voice.
+const VIBE=/\bthis is the vibe\b/i,MINT=/\bthat(?:['’]s| is) a mint\b/i,AHEAD=/\b(will|would|could|going to|gonna|imagine|one day|someday|next year|future|what if)\b/i;
+const SPOKEN={};let SPD=null,SPT=null;
+const spClock=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+const spLines=t=>String(t||'').split('\n').map(l=>{const m=l.match(/^\s*\[?(\d{1,3}):(\d\d)\]?\s+/);return m?[+m[1]*60+ +m[2],l.slice(m[0].length)]:[0,l];});
+function spokenIn(segs){const out=[],who=x=>{const m=String(x).match(/^\s*([A-Z][\w'. -]{0,30}):\s*/);return m?[m[1],String(x).slice(m[0].length)]:['',String(x)];};
+  segs.forEach(([at,x],i)=>[['vibe',VIBE],['mint',MINT]].forEach(([kind,re])=>{const [by,w]=who(x),cut=w.search(re);if(cut<0)return;
+    let said=w.slice(0,cut).trim(),from=+at||0;
+    if(said.split(/\s+/).length<4&&i){said=(who(segs[i-1][1])[1]+' '+said).trim();from=+segs[i-1][0]||0;}
+    said=said||w;out.push({kind,at:from,by:by||'Someone',quote:said.slice(-220),ahead:AHEAD.test(said)});}));
+  return out;}
+const mintTitle=q=>{const w=((q.split(/[.!?]\s+/).filter(x=>x.trim()).pop())||q).trim().split(/\s+/);
+  return (w.length>8?w.slice(0,8).join(' ')+'…':w.join(' ')).replace(/^./,c=>c.toUpperCase())||'A mint';};
+// The picture on a card made by voice, until a real one is made: the Agnesiv style (Agnes
+// Friedrich), black fineliner over watercolour washes in her pink, yellow and blue. Drawn here,
+// the same each time for the same moment.
+function agnesiv(seed){let s=2166136261|0;for(const ch of String(seed))s=Math.imul(s^ch.charCodeAt(0),16777619);
+  const rnd=()=>{s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296;};
+  const blob=(c,k)=>{const cx=70+rnd()*260,cy=60+rnd()*180,r=70+rnd()*50;let d='';for(let j=0;j<=24;j++){const a=j/24*Math.PI*2,rr=r*(.8+rnd()*.3);d+=(j?'L':'M')+(cx+Math.cos(a)*rr).toFixed(1)+' '+(cy+Math.sin(a)*rr*.75).toFixed(1);}
+    return `<radialGradient id="g${k}"><stop offset="0" stop-color="${c}" stop-opacity=".3"/><stop offset=".8" stop-color="${c}" stop-opacity=".5"/><stop offset="1" stop-color="${c}" stop-opacity=".85"/></radialGradient><path d="${d}Z" fill="url(#g${k})"/>`;};
+  const n=()=>(rnd()*400).toFixed(0),lines=Array.from({length:5},(_,k)=>`<path d="M${(10+rnd()*40).toFixed(0)} ${60+k*40} C ${n()} ${(rnd()*300).toFixed(0)}, ${n()} ${(rnd()*300).toFixed(0)}, ${(350+rnd()*40).toFixed(0)} ${60+k*40}" fill="none" stroke="#141414" stroke-width=".8" stroke-linecap="round"/>`).join('');
+  const dots=Array.from({length:36},()=>`<circle cx="${(30+rnd()*340).toFixed(1)}" cy="${(30+rnd()*240).toFixed(1)}" r="${(.6+rnd()*.9).toFixed(1)}" fill="#141414"/>`).join('');
+  return 'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="#FFFDF7"/>${['#FF2E88','#FFD600','#3BA9E0'].map(blob).join('')}${lines}${dots}</svg>`);}
 function render(D){
 const TOPIC=new URLSearchParams(location.search).get('topic');
 const FULL=D;
+// Find the spoken markers in each conversation once; a space redraws when some turn up.
+SPD=D;D.convs.forEach(c=>{if(c.id in SPOKEN)return;
+  if(c.transcript){SPOKEN[c.id]=spokenIn(spLines(c.transcript));return;}
+  if(!ACT)return;SPOKEN[c.id]=[];
+  actCall('transcript',{slug:SLUG,conv:c.id}).then(r=>{SPOKEN[c.id]=spokenIn((r.segments||[]).length?r.segments:spLines(r.transcript));
+    if(SPOKEN[c.id].length){clearTimeout(SPT);SPT=setTimeout(()=>{LAST='';render(SPD);},300);}}).catch(()=>{});});
 if(TOPIC){if(!SSLIST){loadSSList().then(()=>{LAST='';render(FULL);});}D=topicView(D,topicOf(D,TOPIC));}
 $('#preview').textContent=D.banner||'';$('#preview').classList.toggle('hidden',!D.banner);
 const name=id=>id==='both'?'Both of you':id===D.viewer?'You':(D.people.find(p=>p.id===id)||{}).name||id;
 const conv=id=>D.convs.find(c=>c.id===id)||{title:'',date:''};
 const fromTag=id=>id?' . from '+esc(conv(id).title):'';
+// Each "that's a mint" is a card in the space, with its placeholder picture, until a real card
+// of the same name is put in.
+const vibeOf=id=>(SPOKEN[id]||[]).filter(m=>m.kind==='vibe');
+{const real=new Set(D.docs.filter(d=>d.kind==='Card').map(d=>String(d.title||'').trim().toLowerCase()));
+  const said=D.convs.flatMap(c=>(SPOKEN[c.id]||[]).filter(m=>m.kind==='mint').map(m=>({kind:'Card',title:mintTitle(m.quote),reading:'"'+m.quote+'" . '+m.by,img:agnesiv(c.id+'.'+m.at+'.'+m.quote),ph:true,from:c.id,when:c.date,prov:{conv:c.id,at:m.at,quote:m.quote}})));
+  D={...D,docs:[...said.filter(d=>!real.has(d.title.toLowerCase())),...D.docs]};}
 
 {const me=D.asMember||!(ACT&&ACT.key)?D.viewer:'jay';$('#title').textContent=D.people.map(p=>p.id===me?'You':p.name).join(' and ');}
 const pl=(n,w)=>n+' '+w+(n===1?'':'s');
@@ -390,7 +429,9 @@ wireOpen($('#front'));
 const few=(sec,xs,draw,none,cls)=>xs.length?`<div${cls?` class="${cls}"`:''}>${xs.slice(0,ALLOF.has(sec)?xs.length:3).map(draw).join('')}</div>`
   +(xs.length>3&&!ALLOF.has(sec)?`<button class="link" data-all="${sec}" style="font-size:17px;margin:10px 0">Show all ${xs.length}</button>`:''):`<p class="tag">${none}</p>`;
 const tasksOf=ids=>D.tasks.filter(t=>ids.includes(t.from)||(t.prov&&ids.includes(t.prov.conv)));
-const taskRow=t=>`<label class="task"><input type="checkbox" ${t.done?'checked':''} disabled><span>${t.done?'<s>':''}${esc(t.text)}${t.done?'</s>':''}<span class="tag">${[t.who?esc(name(t.who)):'',t.due?esc(t.due):''].filter(Boolean).join(' . ')}</span></span></label>`;
+// Give to Claude: from Jay straight to Claude, from anyone else to Jay first (server spHandoff).
+const handBtn=t=>ACT&&!t.done?`<button class="link" data-hand="${esc(t.text)}" data-conv="${esc(t.from||'')}" style="font-size:13px;padding:4px 0;min-height:32px">Give to Claude</button>`:'';
+const taskRow=t=>`<label class="task"><input type="checkbox" ${t.done?'checked':''} disabled><span>${t.done?'<s>':''}${esc(t.text)}${t.done?'</s>':''}<span class="tag">${[t.who?esc(name(t.who)):'',t.due?esc(t.due):''].filter(Boolean).join(' . ')}</span>${handBtn(t)}</span></label>`;
 function openScreen(key,stay){if(OPEN!==key){ALLOF=new Set();if(!OPEN)FRONTY=window.scrollY;}
   const mo=moments.find(x=>x.key===key),mi=mints.find(x=>x.key===key);if(!mo&&!mi){closeScreen();return;}
   OPEN=key;let h=`<button class="back-big" data-front>&larr; Back</button>`;
@@ -492,20 +533,23 @@ const ME=D.asMember||!(ACT&&ACT.key)?D.viewer:'jay';
 $('#projects').innerHTML=D.projects.map(p=>`<div class="box proj-card" id="proj-${p.id}">
   <span class="tag">${esc(p.status)}${byTag(p)}${p.held?' . held, only you see this: '+esc(p.held):''}</span><h3>${esc(p.name)}</h3><div>${esc(p.about)}</div>${provLine(p)}
   <div class="next"><span class="tag">Next step</span><br>${esc(p.next)}</div>
-  ${D.tasks.some(t=>t.project===p.id)?`<div class="who" style="margin-top:10px"><span class="tag">To do in this project</span>${D.tasks.filter(t=>t.project===p.id).map(t=>`<label class="task"><input type="checkbox" ${t.done?'checked':''} disabled><span>${t.done?'<s>':''}${esc(t.text)}${t.done?'</s>':''}<span class="tag">${t.due?esc(t.due):''}</span></span></label>`).join('')}</div>`:''}
+  ${D.tasks.some(t=>t.project===p.id)?`<div class="who" style="margin-top:10px"><span class="tag">To do in this project</span>${D.tasks.filter(t=>t.project===p.id).map(t=>`<label class="task"><input type="checkbox" ${t.done?'checked':''} disabled><span>${t.done?'<s>':''}${esc(t.text)}${t.done?'</s>':''}<span class="tag">${t.due?esc(t.due):''}</span>${handBtn(t)}</span></label>`).join('')}</div>`:''}
   ${p.convs.length?`<p class="tag" style="margin:10px 0 0">From: ${p.convs.map(c=>esc(conv(c).title)).join(' . ')}</p>`:''}
   ${(p.sources||[]).length?`<p class="tag" style="margin:10px 0 0;text-transform:none;letter-spacing:0">Rests on: ${p.sources.map(s=>esc(s.space)+': '+esc(s.title)).join(' . ')}</p>`:''}
   ${ACT&&ACT.key&&p.held&&p.ask?`<div class="row"><button data-release="${esc(p.id)}">Share with ${esc((D.people||[]).filter(x=>x.id!=='jay').map(x=>x.name).join(' and ')||'the space')}</button></div>`:''}
   ${ACT&&!p.held?`<div class="row"><button class="link" data-projseed="${esc(p.id||p.name)}">Propose as a seed</button></div>`:''}</div>`).join('');
+if(!window.__handWired){window.__handWired=true;document.addEventListener('click',e=>{const b=e.target.closest('[data-hand]');if(!b)return;e.preventDefault();if(b.disabled)return;
+  b.disabled=true;b.textContent='Sending...';
+  actCall('handoff',{slug:SLUG,text:b.dataset.hand,conv:b.dataset.conv||''}).then(r=>{b.textContent=r.sent?'Claude is on it':'Sent to Jay to say yes';}).catch(err=>{b.disabled=false;b.textContent='Give to Claude';say(err.message);});});}
 document.querySelectorAll('[data-release]').forEach(b=>b.onclick=()=>{b.disabled=true;actCall('release',{slug:SLUG,id:b.dataset.release}).then(()=>{say('Shared with the space.');if(REFRESH)REFRESH().then(x=>show(x)).catch(()=>{});}).catch(e=>{b.disabled=false;say(e.message);});});
 
 const groups=[['both','Together'],[D.viewer,'You said you would'],['jay','Jay is doing']];
 $('#tasks').innerHTML=groups.map(([who,label])=>{const ts=D.tasks.filter(t=>t.who===who&&!t.project); if(!ts.length)return '';
   return `<div class="who"><span class="tag">${label}</span>${ts.map(t=>`<label class="task"><input type="checkbox" ${t.done?'checked':''} ${who==='jay'?'disabled':''}>
-    <span>${t.done?'<s>':''}${esc(t.text)}${t.done?'</s>':''}<span class="tag">${t.due?esc(t.due):''}${fromTag(t.from)}${byTag(t)}</span>${provLine(t)}</span></label>`).join('')}</div>`;}).join('');
+    <span>${t.done?'<s>':''}${esc(t.text)}${t.done?'</s>':''}<span class="tag">${t.due?esc(t.due):''}${fromTag(t.from)}${byTag(t)}</span>${provLine(t)}${handBtn(t)}</span></label>`).join('')}</div>`;}).join('');
 
 $('#convs').innerHTML=D.convs.map(c=>`<div class="box conv" id="conv-${esc(c.id)}">
-  <span class="tag">${ACT?`<input type="checkbox" data-hl="${esc(c.id)}" style="width:18px;height:18px;vertical-align:middle;margin-right:8px" aria-label="Use in a highlight">`:''}${esc(c.date)}${c.mins?' . '+c.mins+' min':''}${byTag(c)}</span><h3>${esc(c.title)}</h3><div>${esc(c.summary)}</div>
+  <span class="tag">${ACT?`<input type="checkbox" data-hl="${esc(c.id)}" style="width:18px;height:18px;vertical-align:middle;margin-right:8px" aria-label="Use in a highlight">`:''}${esc(c.date)}${c.mins?' . '+c.mins+' min':''}${byTag(c)}</span><h3>${esc(c.title)}</h3>${vibeOf(c.id).map(m=>`<div class="vibe"><button class="link" data-prov="${esc(c.id)}" data-at="${m.at}">${m.ahead?'Vision of the future':'Peak moment'}${m.at?' at '+spClock(m.at):''}</button> <span class="tag" style="text-transform:none;letter-spacing:0">${esc(m.by)}</span><div style="font-style:italic">"${esc(m.quote)}"</div></div>`).join('')}<div>${esc(c.summary)}</div>
   <div class="row">${c.audio&&ACT?`<button data-au="${esc(c.id)}">Play recording</button>`:''}${(c.transcript||c.heavy||ACT)?`<button data-tr="${esc(c.id)}">Read transcript</button>`:''}${ACT&&!c.held?`<button data-harvest="${esc(c.id)}">Harvest seeds</button>`:''}</div><div class="hidden" id="au-${esc(c.id)}" style="margin-top:10px"></div>${c.note?`<p class="tag" style="margin:8px 0 0">${esc(c.note)}</p>`:''}
   <div class="tr hidden" id="tr-${esc(c.id)}">${esc(c.transcript||'')}</div></div>`).join('');
 // The words of a conversation come down only when asked for; the recording too.
@@ -774,9 +818,9 @@ if(sels.length&&ACT&&ACT.key){post('list',{},headers()).then(l=>{const opts=(l.s
 {// Photos and cards put into the space, newest first; a card shows its meaning.
   const px=D.docs.filter(d=>d.kind==='Photo'||d.kind==='Card').slice().reverse();
   $('#pics-wrap').classList.toggle('hidden',!px.length);
-  $('#pics').innerHTML=px.map(d=>`<div class="pic${d.kind==='Card'?' card':''}">${d.img?`<a href="${esc(d.img)}" target="_blank" rel="noopener"><img src="${esc(d.img)}" alt="${esc(d.title)}" loading="lazy"></a>`:''}
+  $('#pics').innerHTML=px.map(d=>`<div class="pic${d.kind==='Card'?' card':''}">${d.img?(d.ph?`<img src="${esc(d.img)}" alt="${esc(d.title)}">`:`<a href="${esc(d.img)}" target="_blank" rel="noopener"><img src="${esc(d.img)}" alt="${esc(d.title)}" loading="lazy"></a>`):''}
     <div class="ct">${esc(d.title)}</div>${d.kind==='Card'?`${d.wordplay?`<div class="tag" style="text-transform:none;letter-spacing:0">${esc(d.wordplay)}</div>`:''}<div class="cr">${esc(d.reading||'')}</div>`:`<div class="cr">${esc(String(d.body||'').slice(0,220))}</div>`}
-    <div class="tag" style="margin-top:6px">${esc(d.when||'')}${byTag(d)}</div></div>`).join('');
+    <div class="tag" style="margin-top:6px">${esc(d.when||'')}${d.ph?' . said "that\'s a mint", placeholder picture':''}${byTag(d)}</div>${d.ph?provLine(d):''}</div>`).join('');
   // Marianne's readings, newest first, each card with the moments it speaks to.
   const rd=D.docs.filter(d=>d.kind==='Reading').slice().reverse();
   $('#readings-wrap').classList.toggle('hidden',!ACT&&!rd.length);
@@ -794,6 +838,7 @@ $('#distilled').innerHTML=
 
 $('#mail').innerHTML=`<div class="tag">${esc(D.update.date)} . from One Button, on behalf of Jay</div>
   <b>What grew from your conversations with Jay today</b><ul class="pts">${D.update.lines.map(l=>`<li>${esc(l)}</li>`).join('')}</ul>
+  ${(peaks=>peaks.length?`<b>The vibe</b><ul class="pts">${peaks.map(m=>`<li>${m.ahead?'Vision of the future':'Peak moment'}${m.at?' at '+spClock(m.at):''}, ${esc(m.by)}: "${esc(m.quote)}"</li>`).join('')}</ul>`:'')(D.convs.filter(c=>String(c.date).startsWith(D.update.date)).flatMap(c=>vibeOf(c.id)))}
   <p style="margin:12px 0 0"><u>Open the space</u> &nbsp; <span class="tag"><u>Stop these updates</u></span></p>`;
 // Redrawn with a screen open: it stays open, unless a recording is playing on it.
 {const a=$('#screen audio');if(OPEN&&!(a&&!a.paused))openScreen(OPEN,true);}
