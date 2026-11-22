@@ -3000,8 +3000,8 @@ async function voice(text, who = "bm_george") {
 }
 
 /* The Symbiont: the introduction spoken by many voices as one. George leads; three more speak the
- * same words a little softer, each stretched to his length so they land together, a few hundredths
- * of a second apart. Under them, a quiet bed of birdsong and moving leaves, made here (nothing
+ * same words a little softer, each stretched to his length so they land together, a few thousandths
+ * of a second apart, so they sound as one. Under them, a quiet bed of birdsong and moving leaves, made here (nothing
  * borrowed), fading in before the words and out after. Kokoro's audio is 16-bit mono at 24 kHz. */
 const SYMBIONT = [["bm_george", 1], ["bf_emma", 0.55], ["bf_lily", 0.42], ["bm_lewis", 0.42]];
 function wavSamples(buf) {
@@ -3047,7 +3047,7 @@ async function symbiontVoice(text, rate = 24000) {
   if (!takes[0]) throw new Error("the leading voice did not come");
   const n = takes[0].length, pre = Math.round(rate * 1.6), post = Math.round(rate * 2.4), total = pre + n + post + Math.round(rate * 0.1);
   const mix = new Float32Array(total);
-  takes.forEach((f, v) => { if (!f) return; const g = SYMBIONT[v][1], lag = Math.round(rate * 0.025 * v), s = stretchTo(f, n); for (let i = 0; i < n; i++) mix[pre + lag + i] += s[i] * g; });
+  takes.forEach((f, v) => { if (!f) return; const g = SYMBIONT[v][1], lag = Math.round(rate * 0.006 * v), s = stretchTo(f, n); for (let i = 0; i < n; i++) mix[pre + lag + i] += s[i] * g; });
   let peak = 0; for (let i = 0; i < total; i++) peak = Math.max(peak, Math.abs(mix[i]));
   const gain = peak ? 0.85 / peak : 1, bed = natureBed(total, rate);
   for (let i = 0; i < total; i++) {
@@ -3067,7 +3067,7 @@ async function spPodcast(req, body, visitor) {
   const words = tp ? (tp.words || []).map((w) => String(w).toLowerCase()) : [];
   const fits = (c) => !tp || c.topic === topic || ((d.convTopics || {})[c.id] || []).includes(topic) || words.some((w) => [c.title, c.summary, ...(c.points || [])].join(" ").toLowerCase().includes(w));
   const convs = (d.convs || []).filter((c) => !c.held && fits(c));
-  const key = "v5|" + convs.map((c) => c.id).join(",") + "|" + marks.filter((m) => m.kind === "private").length;
+  const key = "v6|" + convs.map((c) => c.id).join(",") + "|" + marks.filter((m) => m.kind === "private").length;
   const ref = podRef(slug, topic), had = (await ref.get()).data();
   // Signed addresses are made fresh each time; the episode itself is kept until the conversations change.
   const lockedIds = new Set((await locksCol().get()).docs.map((x) => x.id));
@@ -3237,7 +3237,7 @@ async function vibeEpisode(req, body) {
   const convs = await vibeConvs([day]);
   if (!convs.length) return [200, { none: true, title: "Quiet day", parts: [] }];
   const marks = {}; for (const c of convs) if (c.src.slug && !marks[c.src.slug]) marks[c.src.slug] = await marksOf(c.src.slug);
-  const key = "v5|" + convs.map((c) => c.src.iv ? c.src.iv.id + ":" + c.audio : c.src.slug + ":" + c.src.c.id).join(","), ref = listRef().collection("podcasts").doc("vibe__" + day);
+  const key = "v6|" + convs.map((c) => c.src.iv ? c.src.iv.id + ":" + c.audio : c.src.slug + ":" + c.src.c.id).join(","), ref = listRef().collection("podcasts").doc("vibe__" + day);
   const lockedIds = new Set((await locksCol().get()).docs.map((x) => x.id));
   const withLinks = (ep) => ({ ...ep, locked: Object.fromEntries(Object.entries(ep.files || {}).filter(([, path]) => lockedIds.has(lockIdOf(path))).map(([cid]) => [cid, true])), audio: Object.fromEntries(Object.entries(ep.files || {}).map(([cid, path]) => [cid, STREAM_BASE + seal(path)])),
     parts: (ep.parts || []).map((x) => ({ ...x, src: x.file ? STREAM_BASE + seal(x.file) : "" })) });
