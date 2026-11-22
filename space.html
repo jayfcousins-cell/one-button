@@ -159,7 +159,14 @@ window.__MOMENT=(q=>q.get('c')?{c:q.get('c'),t:+q.get('t')||0}:null)(new URLSear
       <button class="pod-sk" id="pod-next" aria-label="Forward" title="Forward"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M16 5h2v14h-2zM4 5v14l11-7z" fill="currentColor"/></svg></button>
     </div>
     <div id="pod-now" class="pod-now"></div>
-    <button class="pod-more" id="pod-more" disabled>More of this conversation</button>
+    <button class="pod-more" id="pod-more" disabled>Go further: more of this conversation</button>
+    <div class="row" id="pod-act" style="margin-top:8px">
+      <button id="pod-voice" disabled>Add my voice here</button>
+      <button id="pod-expand" disabled>Expand this</button>
+      <button id="pod-share">Share with the people in it</button>
+    </div>
+    <div id="pod-out" class="hidden" aria-live="polite"></div>
+    <div id="pod-eps" class="hidden"><h3 style="margin:18px 0 6px">More episodes from these conversations</h3><div class="row" id="pod-eps-list"></div></div>
     <ol id="pod-list" class="pod-list"></ol>
     <div id="pod-days" class="hidden"><h3 style="margin:18px 0 6px">Other days</h3><div id="pod-days-list"></div></div>
     <button class="link" id="pod-fresh" style="font-size:13px">Make a fresh one</button>
@@ -1188,7 +1195,8 @@ function gatherOpen(topic,FULL){
         $('#pod-list').innerHTML=e.parts.map((x,n)=>`<li data-pl="${n}"><button class="link" data-pp="${n}">${esc(x.kind==='clip'?x.label:'Introduction')}</button></li>`).join('');
         document.querySelectorAll('[data-pp]').forEach(b=>b.onclick=()=>{stopAll();more=null;playing=true;setGo();go(+b.dataset.pp);});
         now('Ready',canHear?'After each moment you can say "more", or press More of this, to hear a wider stretch of that conversation.':'Press More of this during or after a moment to hear a wider stretch of that conversation.');return e;});}
-  function stopAll(){seq++;A.pause();V.pause();clearTimeout(waitT);try{NAT&&OBNative.stopSpeaking();}catch(e){}try{speechSynthesis.cancel();}catch(e){}}
+  let cutT=0;
+  function stopAll(){seq++;A.pause();V.pause();clearTimeout(waitT);clearInterval(cutT);try{NAT&&OBNative.stopSpeaking();}catch(e){}try{speechSynthesis.cancel();}catch(e){}}
   const setGo=()=>{$('#pod-go').textContent=playing?'Pause':(i>=0?'Carry on':'Play');};
   let partStart=0;
   function say(x,done){const my=seq;const fin=()=>{if(my===seq)done();};
@@ -1216,12 +1224,15 @@ function gatherOpen(topic,FULL){
     if(A.dataset.conv!==x.conv){A.dataset.conv=x.conv;A.src=src;A.onloadedmetadata=()=>{A.onloadedmetadata=null;start();};A.load();}else start();
     A.ontimeupdate=()=>{if(my!==seq)return;const t=A.currentTime,p=priv.find(([a,b])=>t>=a-0.3&&t<b);if(p){A.currentTime=p[1]+0.3;return;}
       if(t>=stopAt){A.pause();A.ontimeupdate=null;done();}};
+    // Ums, ahs, ers and long silences: the cut list says where; the play head steps over each.
+    clearInterval(cutT);const cuts=x.cuts||[];
+    if(cuts.length)cutT=setInterval(()=>{if(my!==seq||A.paused)return;const t=A.currentTime,c=cuts.find(([a,b])=>t>=a&&t<b-0.03);if(c)A.currentTime=Math.min(c[1],stopAt);},30);
     A.onended=()=>{if(my===seq)done();};}
-  function listenForMore(done){const my=seq;now('Want more of that?','Say "more", or press More of this.');
-    const heard=w=>{if(my!==seq)return;if(/\bmore\b/i.test(w))doMore();else done();};
+  function listenForMore(done){const my=seq;now('Want more of that?','Say "more", "expand" or "add my voice", or tap below.');
+    const heard=w=>{if(my!==seq)return;if(/add my voice|my voice|record/i.test(w))podVoice();else if(/\b(expand|further|deeper)\b/i.test(w))podExpand();else if(/\bmore\b/i.test(w))doMore();else done();};
     if(NAT&&OBNative.hearOnce){const id='h'+Date.now();waiters[id]=heard;OBNative.hearOnce(3000,id);return;}
     const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-    if(SR){try{const r=new SR();r.lang='en-GB';r.interimResults=true;let got='';r.onresult=e=>{got=[...e.results].map(x=>x[0].transcript).join(' ');if(/\bmore\b/i.test(got)){r.abort();heard(got);}};
+    if(SR){try{const r=new SR();r.lang='en-GB';r.interimResults=true;let got='';r.onresult=e=>{got=[...e.results].map(x=>x[0].transcript).join(' ');if(/\bmore\b|expand|further|deeper|my voice|record/i.test(got)){r.abort();heard(got);}};
       r.onend=()=>heard(got);r.onerror=()=>{};r.start();waitT=setTimeout(()=>{try{r.stop();}catch(e){}},3000);return;}catch(e){}}
     done();}
   function go(n){if(NP){OBNative.podLoad(JSON.stringify({title:EP.title,parts:nativeParts()}),n);return;}
@@ -1229,9 +1240,51 @@ function gatherOpen(topic,FULL){
     partStart=Date.now();document.querySelectorAll('#pod-list li').forEach((b,k)=>{b.classList.toggle('on',k===n);b.classList.toggle('done',k<n);});
     const next=()=>{if(playing)go(n+1);};
     if(x.kind==='say'){now(x.label,x.text);say(x,next);return;}
-    lastClip=x;$('#pod-more').disabled=false;now(x.label,'From "'+x.title+'" at '+mmss(x.at));
+    lastClip=x;$('#pod-more').disabled=false;$('#pod-voice').disabled=false;$('#pod-expand').disabled=false;now(x.label,'From "'+x.title+'" at '+mmss(x.at));
     clip(x,x.at,x.until,()=>{if(!playing)return;if(canHear)listenForMore(next);else next();});}
   // More: a wider stretch around the last moment (45 seconds before it, two minutes after), then on.
+  // Add my voice: pause, record, and the recording joins the space as an answer to this moment.
+  let VREC=null;
+  function podVoice(){const x=lastClip,out=$('#pod-out'),b=$('#pod-voice');if(!x)return;
+    const slug=x.slug||SL,conv=x.oc||x.conv;
+    if(!slug){out.innerHTML='<p class="note">This moment is from a recording not in a space yet, so a voice cannot be attached to it here.</p>';out.classList.remove('hidden');return;}
+    if(VREC){VREC.stop();return;}
+    stopAll();playing=false;setGo();
+    navigator.mediaDevices.getUserMedia({audio:true}).then(st=>{const ch=[];VREC=new MediaRecorder(st);VREC.ondataavailable=e=>e.data.size&&ch.push(e.data);
+      VREC.onstop=()=>{st.getTracks().forEach(t=>t.stop());VREC=null;b.textContent='Sending...';b.disabled=true;const blob=new Blob(ch,{type:(ch[0]&&ch[0].type)||'audio/webm'});
+        fetch(API+'record?slug='+encodeURIComponent(slug)+'&mime='+encodeURIComponent(blob.type)+'&reply='+encodeURIComponent(conv+'@'+Math.round(x.at))+tokenQ(),{method:'POST',headers:{...headers(),'Content-Type':blob.type},body:blob})
+          .then(r=>r.json().then(j=>{if(!r.ok)throw new Error(j.error||'not sent');out.innerHTML=`<p class="note">Your voice is in the space now, as an answer to this moment: "${esc(j.title||'')}". Press Play to carry on.</p>`;}))
+          .catch(e=>{out.innerHTML=`<p class="note">Could not add it: ${esc(e.message)}</p>`;}).finally(()=>{out.classList.remove('hidden');b.textContent='Add my voice here';b.disabled=false;});};
+      VREC.start();b.textContent='Stop and add';now('Recording your voice','Say what this moment brings up for you. Press Stop and add when done.');})
+    .catch(()=>{out.innerHTML='<p class="note">The microphone is not available here.</p>';out.classList.remove('hidden');});}
+  // Expand: take this moment further with everything Jay has (all spaces, seeds, conversations);
+  // a member's own view asks within this space. Hear it, keep it as a note.
+  function podExpand(){const x=lastClip,out=$('#pod-out'),b=$('#pod-expand');if(!x)return;
+    stopAll();playing=false;setGo();b.disabled=true;b.textContent='Expanding...';out.innerHTML='<p class="note">Gathering everything that connects with this moment...</p>';out.classList.remove('hidden');
+    const q='Take this moment further, as an open exploration (not conclusions): "'+(x.about||x.label||'')+'", from the conversation "'+(x.title||'')+'". What connects with it across everything here, what it could grow into, and what is still open?';
+    const slug=x.slug||SL,host=!!(ACT&&ACT.key);
+    (host?post('askall',{q},headers()):actCall('ask',{slug,q})).then(d=>{
+      const a=String(d.answer||'').replace(/\[[\w-]+@\d+\]/g,'');
+      out.innerHTML=`<div class="box"><b>Expanding</b><p style="white-space:pre-wrap">${esc(a)}</p><div class="row"><button id="pe-hear">Read it to me</button>${slug?'<button id="pe-keep">Keep it as a note in the space</button>':''}</div></div>`;
+      $('#pe-hear').onclick=()=>say({text:a},()=>{});
+      const k=$('#pe-keep');if(k)k.onclick=()=>actCall('add',{slug,kind:'note',text:('Expanding "'+(x.about||x.label||'')+'": '+a).slice(0,600),conv:x.oc||x.conv}).then(()=>{k.textContent='Kept';k.disabled=true;}).catch(e=>{k.textContent=e.message;});})
+    .catch(e=>{out.innerHTML=`<p class="note">Could not expand it: ${esc(e.message)}</p>`;}).finally(()=>{b.disabled=false;b.textContent='Expand this';});}
+  $('#pod-voice').onclick=podVoice;$('#pod-expand').onclick=podExpand;
+  // Share: the episode's link for the people in these conversations.
+  $('#pod-share').onclick=async()=>{const out=$('#pod-out');
+    const slugs=VB?[...new Set(((EP&&EP.parts)||[]).map(x=>x.slug).filter(Boolean))]:[SL];
+    const names=VB?'':(((SPD&&SPD.people)||[]).map(p=>p.name).filter(n=>n&&n!=='Jay').join(' and '));
+    const links=slugs.filter(Boolean).map(s=>'https://one-button-jay.web.app/space.html?s='+encodeURIComponent(s)+(TP?'&topic='+encodeURIComponent(TP):'')+'&pod=1');
+    if(!links.length){out.innerHTML='<p class="note">These moments are not in a shared space yet.</p>';out.classList.remove('hidden');return;}
+    if(links.length===1&&navigator.share){try{await navigator.share({title:(EP&&EP.title)||'Our conversation',text:'Listen to the episode from our conversation'+(names?' ('+names+')':''),url:links[0]});return;}catch(e){}}
+    out.innerHTML='<div class="box"><b>Send to the people in '+(links.length>1?'each space':'it'+(names?', '+esc(names):''))+'</b>'+links.map(u=>`<p style="word-break:break-all"><a href="${esc(u)}">${esc(u)}</a></p>`).join('')+'</div>';out.classList.remove('hidden');
+    try{await navigator.clipboard.writeText(links.join('\n'));out.firstChild.insertAdjacentHTML('beforeend','<p class="note">Copied.</p>');}catch(e){}};
+  // More episodes: one per topic these conversations keep returning to.
+  function podEpisodes(){if(VB||typeof SPD==='undefined'||!SPD)return;const ts=[...(((SPD.synth||{}).topics)||[]),...(SPD.topics||[])].filter((t,k,a)=>t&&t.slug&&t.slug!==TP&&a.findIndex(y=>y&&y.slug===t.slug)===k).slice(0,8);
+    if(!ts.length)return;$('#pod-eps-list').innerHTML=ts.map(t=>`<button data-ep="${esc(t.slug)}">${esc(t.name||t.slug)}</button>`).join('')+(TP?'<button data-ep="">The whole space</button>':'');
+    document.querySelectorAll('[data-ep]').forEach(b=>b.onclick=()=>{stopAll();location.replace(location.pathname+'?s='+encodeURIComponent(SL)+(b.dataset.ep?'&topic='+encodeURIComponent(b.dataset.ep):'')+'&pod=1');});
+    $('#pod-eps').classList.remove('hidden');}
+  setTimeout(podEpisodes,3000);
   function doMore(){if(NP){OBNative.podCmd('more',0);return;}const x=lastClip;if(!x)return;const back=i;
     if(more&&more.clip===x){stopAt+=120;more.to+=120;now('More of "'+x.title+'"','Playing on to '+mmss(more.to)+'.');return;}
     stopAll();playing=true;setGo();more={clip:x,to:x.until+120};

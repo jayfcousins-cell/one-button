@@ -159,6 +159,17 @@ async function transcribe(body) {
 const HEARD_HINT = "NAOMS, Project Weave, Canopy, Dahab, One Button, Agnes, Denny, Simon, Muhammad Radwan, Holosphere, Metamyth, Lotus Rising, Flash Garden, flow funding, symbioscene.";
 const HEARD_FIX = [[/\b(?:NOMS|NAMS|N\.A\.O\.M\.S\.?)\b/g, "NAOMS"]];
 const heardFix = (t) => HEARD_FIX.reduce((x, [re, to]) => x.replace(re, to), String(t || ""));
+// Each word with its start and end, for cutting a moment clean (short clips only, about 90 seconds).
+async function transcribeWords(buf) {
+  const form = new FormData();
+  form.append("file", new Blob([buf], { type: "audio/wav" }), "clip.wav");
+  form.append("model", WHISPER_MODEL); form.append("response_format", "verbose_json");
+  form.append("timestamp_granularities[]", "word"); form.append("prompt", HEARD_HINT);
+  const r = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", { method: "POST", headers: { Authorization: "Bearer " + GROQ_KEY.value() }, body: form });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((d.error && d.error.message) || "words " + r.status);
+  return (d.words || []).map((w) => ({ w: String(w.word || "").trim(), a: Number(w.start) || 0, b: Number(w.end) || 0 })).filter((w) => w.b > w.a);
+}
 async function transcribeBuffer(buf, type) {
   const ext = type.includes("mp4") ? "m4a" : type.includes("ogg") ? "ogg" : "webm";
   const form = new FormData();
@@ -2482,7 +2493,9 @@ async function spRecord(req, visitor) {
   const whoOf = (w) => { const s = String(w || "").toLowerCase(); return s === "both" ? "both" : s === "jay" ? "jay" : by.id; };
   const date = new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   const segments = tr.json.segments || [];
-  const conv = { id, title: String(note.title || "Conversation").slice(0, 120), date, mins: 0, held: "", by: by.id, at, audio: true,
+  // A voice added while listening answers one moment: ?reply=<conv>@<second>.
+  const rp = String(req.query.reply || "").match(/^([\w-]{1,40})@(\d+(?:\.\d+)?)$/), reply = rp ? { conv: rp[1], at: +rp[2] } : null;
+  const conv = { id, title: String(note.title || "Conversation").slice(0, 120), date, mins: 0, held: "", by: by.id, at, audio: true, ...(reply ? { reply } : {}),
     summary: String(note.summary || "").slice(0, 4000), note: "", points: arr(note.points).map(String), quotes: arr(note.quotes).map(String), transcript, segments };
   await splitConvs(slug, [conv]);
   const tasks = arr(note.actions).map((a) => { const text = String((a && a.text) || a).slice(0, 300); return { who: whoOf(a && a.who), text, done: false, from: id, due: String((a && a.due) || ""), held: "", by: by.id, at, prov: { conv: id, ...anchor(segments, text) } }; });
@@ -3058,6 +3071,50 @@ async function symbiontVoice(text, rate = 24000) {
   }
   return wavFrom(mix, rate);
 }
+/* Clean moments: no ums, ahs, ers or long silences. A moment is cut by its words: what lies between
+ * words (a filler, a pause over a third of a second) is skipped in playback, by the page and by the
+ * phone's player. Jay's laptop holds the plain recordings, so it cuts each new moment's seconds out
+ * with ffmpeg and sends them here once; the words become a cut list kept for that recording and
+ * stretch, and every episode that uses it carries it. Words are never kept, only the cut times. */
+const cutsCol = () => listRef().collection("cuts"), cutsWanted = () => listRef().collection("cutsWanted");
+const cutKey = (iv, at, until) => `${iv}@${Math.round(at * 10)}-${Math.round(until * 10)}`;
+const FILLER = /^(u+m+|u+h+|e+r+m*|a+h+|h+m+|m+h*m+|uh-huh)[.,!?]*$/i;
+function cutsFrom(words, at, until) {
+  const kept = words.filter((w) => !FILLER.test(w.w)).map((w) => [Math.max(0, w.a - 0.06), w.b + 0.1]).sort((x, y) => x[0] - y[0]), spans = [];
+  for (const k of kept) { const l = spans[spans.length - 1]; if (l && k[0] - l[1] < 0.35) l[1] = Math.max(l[1], k[1]); else spans.push([...k]); }
+  if (!spans.length) return [];
+  const cuts = [], len = until - at; let prev = 0;
+  for (const [a, b] of spans) { if (a - prev >= 0.25) cuts.push([at + prev, at + a]); prev = Math.max(prev, b); }
+  if (len - prev >= 0.25) cuts.push([at + prev, until]);
+  return cuts.map(([a, b]) => [Math.round(a * 100) / 100, Math.round(b * 100) / 100]);
+}
+async function attachCuts(ep) {
+  if (!ep || !ep.parts) return ep;
+  const ivOf = (cid) => (String((ep.files || {})[cid] || "").match(/^onebutton\/interviews\/([\w-]+)\.m4a$/) || [])[1];
+  const keys = ep.parts.map((x) => x.kind === "clip" && ivOf(x.conv) ? cutKey(ivOf(x.conv), x.at, x.until) : "");
+  const want = [...new Set(keys.filter(Boolean))]; if (!want.length) return ep;
+  const got = await admin.firestore().getAll(...want.map((k) => cutsCol().doc(k)));
+  const have = Object.fromEntries(got.filter((d) => d.exists).map((d) => [d.id, d.data().cuts || []]));
+  const batch = admin.firestore().batch(); let missing = 0;
+  ep.parts.forEach((x, n) => { const k = keys[n]; if (!k) return; if (have[k]) x.cuts = have[k]; else { missing++; batch.set(cutsWanted().doc(k), { key: k, iv: ivOf(x.conv), at: x.at, until: x.until, asked: Date.now() }, { merge: true }); } });
+  if (missing) await batch.commit().catch(() => {});
+  return ep;
+}
+// The laptop: what needs cutting, and the seconds of one moment (16 kHz mono WAV) to cut it.
+async function podPending(req) {
+  if (!(await keyOk(req))) return [403, { error: "host only" }];
+  return [200, { wanted: (await cutsWanted().limit(12).get()).docs.map((d) => d.data()) }];
+}
+async function podWords(req) {
+  if (!(await keyOk(req))) return [403, { error: "host only" }];
+  const key = String(req.query.key || ""), w = (await cutsWanted().doc(key).get()).data();
+  if (!w) return [404, { error: "not wanted" }];
+  const buf = req.rawBody; if (!buf || !buf.length || buf.length > 8e6) return [400, { error: "send the moment as a short WAV" }];
+  const words = await transcribeWords(buf), cuts = cutsFrom(words, w.at, w.until);
+  await cutsCol().doc(key).set({ key, cuts, words: words.length, at: w.at, until: w.until, made: Date.now() });
+  await cutsWanted().doc(key).delete();
+  return [200, { ok: true, cuts: cuts.length, saved: Math.round(cuts.reduce((t, [a, b]) => t + b - a, 0) * 10) / 10 }];
+}
 async function spPodcast(req, body, visitor) {
   const slug = String(body.slug || ""), topic = String(body.topic || "").slice(0, 40);
   if (!SLUG_RE.test(slug)) return [400, { error: "bad space" }];
@@ -3083,14 +3140,14 @@ async function spPodcast(req, body, visitor) {
       catch (e) { had.parts.forEach((x) => { delete x.file; }); had.voiceWhy = String(e.message || e); }
       had.voiceTried = Date.now(); await ref.set(had);
     }
-    return [200, withLinks(had)];
+    return [200, withLinks(await attachCuts(had))];
   }
   if (!convs.length) return [200, { none: true, title: tp ? tp.name : "This space", parts: [] }];
   const names = people.map((x) => sayName(x.name)).join(" and ");
   const episode = await makeEpisode({ convs, slugOf: () => slug, orig: (c) => c, names, tpName: tp && tp.name, words, key, ref, podSlug: slug, byId: by.id, topic, fallback: tp ? tp.name : "This space",
     priv: (cid) => marks.filter((m) => m.kind === "private" && m.conv === cid).map((m) => [m.from, m.to]) });
   if (!episode) return [502, { error: "the episode did not come together this time; try again" }];
-  return [200, withLinks(episode)];
+  return [200, withLinks(await attachCuts(episode))];
 }
 /* One episode from a set of conversations: Claude picks the moments, the edges land on whole
  * sentences, the introduction is voiced. Used by a space's podcast and by the evening vibe.
@@ -3244,7 +3301,7 @@ async function vibeEpisode(req, body) {
   const withLinks = (ep) => ({ ...ep, locked: Object.fromEntries(Object.entries(ep.files || {}).filter(([, path]) => lockedIds.has(lockIdOf(path))).map(([cid]) => [cid, true])), audio: Object.fromEntries(Object.entries(ep.files || {}).map(([cid, path]) => [cid, STREAM_BASE + seal(path)])),
     parts: (ep.parts || []).map((x) => ({ ...x, src: x.file ? STREAM_BASE + seal(x.file) : "" })) });
   const had = (await ref.get()).data();
-  if (had && had.key === key && !body.fresh) return [200, withLinks(had)];
+  if (had && had.key === key && !body.fresh) return [200, withLinks(await attachCuts(had))];
   const byId = Object.fromEntries(convs.map((c) => [c.id, c]));
   const names = [...new Set(convs.flatMap((c) => c.people).map(sayName))].join(" and ") || "Jay and friends";
   const episode = await makeEpisode({ convs, slugOf: (c) => byId[c.id].src.slug, orig: (c) => byId[c.id].src.c, names,
@@ -3254,7 +3311,7 @@ async function vibeEpisode(req, body) {
     where: (cid) => { const x = (byId[cid] || {}).src || {}; return x.slug ? { slug: x.slug, oc: x.c.id } : {}; }, tpName: "", words: [], key, ref, podSlug: "vibe", byId: "jay", topic: "", fallback: "The vibe",
     priv: (cid) => { const c = byId[cid]; return c && c.src.slug ? (marks[c.src.slug] || []).filter((m) => m.kind === "private" && m.conv === c.src.c.id).map((m) => [m.from, m.to]) : []; } });
   if (!episode) return [502, { error: "the episode did not come together this time; try again" }];
-  return [200, withLinks(episode)];
+  return [200, withLinks(await attachCuts(episode))];
 }
 
 /* ---------- Listening to key ideas, summoned by voice ----------
@@ -4962,6 +5019,8 @@ exports.oneButton = onRequest(
       } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
       return; }
     // Scenes from the SymbioScene: open to look at, adding by invitation (scenesAdd checks it).
+    const pod = req.path.match(/\/api\/pod\/(pending|words)$/);
+    if (pod) { try { const [code, out] = pod[1] === "pending" ? await podPending(req) : await podWords(req); res.status(code).json(out); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); } return; }
     const scn = req.path.match(/\/api\/scenes\/(list|invite|check|add|result|remove)$/);
     if (scn) { try { const fn = { list: () => scenesList(body), invite: () => scenesInvite(req, body), check: () => scenesCheck(body), add: () => scenesAdd(req, body), result: () => scenesResult(body), remove: () => scenesRemove(req, body) }[scn[1]];
       const [code, out] = await fn(); res.status(code).json(out); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); } return; }
