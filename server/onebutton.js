@@ -2957,7 +2957,7 @@ const keyOk = async (req) => { const p = await whoIs(req); return !!(p && p.name
  * voice (Kokoro's George) when fal answers; otherwise the page has the phone read them. */
 const PODCAST_SYS = (names, topic) => `You make a short audio episode from conversations between ${names}${topic ? `, about ${topic}` : ""}, for the people in them to listen back. Lines start with a marker like [c2@431] (conversation c2, second 431). Only conversations marked "has recording" can be played. Reply with JSON only:
 {"title": "at most 8 words",
- "intro": "spoken, 50 to 90 words, warm and plain: sets the scene for what you are about to hear, then hands over to the recordings",
+ "intro": "spoken, 50 to 90 words: a distillation of what was actually said and found, the ideas, questions and decisions themselves, stated plainly as things. You may name who was in it in passing (Jay and Muhammad worked out that...), but never greet anyone, never address the listener, never call it an episode, a listen-back or a conversation, never set a scene. End on the thought that leads into the first moment.",
  "clips": [{"ref": "c2@431", "until": 520, "about": "3 to 6 words naming what this moment is about"}]}
 After the intro the episode is only the recordings: no narration between them, so choose moments that explain themselves. 5 to 8 clips, each 40 to 90 seconds, starting where a speaker begins a thought and ending after they finish it, never mid-sentence. Pick the moments where an idea is laid out, lands or turns, spread across the conversations, in an order that tells the story. Never anything negative or reflective about any person's personality, character or state of mind. Written to be heard: short sentences, no markers in the spoken text, no em dashes.`;
 const podRef = (slug, topic) => listRef().collection("podcasts").doc(slug + "__" + (topic || "all"));
@@ -3009,7 +3009,7 @@ async function spPodcast(req, body, visitor) {
   const words = tp ? (tp.words || []).map((w) => String(w).toLowerCase()) : [];
   const fits = (c) => !tp || c.topic === topic || ((d.convTopics || {})[c.id] || []).includes(topic) || words.some((w) => [c.title, c.summary, ...(c.points || [])].join(" ").toLowerCase().includes(w));
   const convs = (d.convs || []).filter((c) => !c.held && fits(c));
-  const key = "v2|" + convs.map((c) => c.id).join(",") + "|" + marks.filter((m) => m.kind === "private").length;
+  const key = "v3|" + convs.map((c) => c.id).join(",") + "|" + marks.filter((m) => m.kind === "private").length;
   const ref = podRef(slug, topic), had = (await ref.get()).data();
   // Signed addresses are made fresh each time; the episode itself is kept until the conversations change.
   const lockedIds = new Set((await locksCol().get()).docs.map((x) => x.id));
@@ -3178,7 +3178,7 @@ async function vibeEpisode(req, body) {
   const convs = await vibeConvs([day]);
   if (!convs.length) return [200, { none: true, title: "Quiet day", parts: [] }];
   const marks = {}; for (const c of convs) if (c.src.slug && !marks[c.src.slug]) marks[c.src.slug] = await marksOf(c.src.slug);
-  const key = "v2|" + convs.map((c) => c.src.iv ? c.src.iv.id + ":" + c.audio : c.src.slug + ":" + c.src.c.id).join(","), ref = listRef().collection("podcasts").doc("vibe__" + day);
+  const key = "v3|" + convs.map((c) => c.src.iv ? c.src.iv.id + ":" + c.audio : c.src.slug + ":" + c.src.c.id).join(","), ref = listRef().collection("podcasts").doc("vibe__" + day);
   const lockedIds = new Set((await locksCol().get()).docs.map((x) => x.id));
   const withLinks = (ep) => ({ ...ep, locked: Object.fromEntries(Object.entries(ep.files || {}).filter(([, path]) => lockedIds.has(lockIdOf(path))).map(([cid]) => [cid, true])), audio: Object.fromEntries(Object.entries(ep.files || {}).map(([cid, path]) => [cid, STREAM_BASE + seal(path)])),
     parts: (ep.parts || []).map((x) => ({ ...x, src: x.file ? STREAM_BASE + seal(x.file) : "" })) });

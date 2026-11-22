@@ -1201,7 +1201,12 @@ function gatherOpen(topic,FULL){
     // A locked recording is fetched and opened in this browser once, then played from memory.
     const op=EP.opened||(EP.opened={});
     if(EP.locked&&EP.locked[x.conv]&&!op[x.conv]){if(typeof recBlob!=='function'){done();return;}
-      recBlob(x.oc||x.conv,x.slug||SL).then(b=>{op[x.conv]=URL.createObjectURL(b);if(my===seq)clip(x,from,to,done);}).catch(()=>done());return;}
+      // Still waiting for this device's key (the laptop hands keys on every few minutes): say so and
+      // try again, rather than skip the moment in silence.
+      recBlob(x.oc||x.conv,x.slug||SL).then(b=>{op[x.conv]=URL.createObjectURL(b);if(my===seq)clip(x,from,to,done);})
+        .catch(err=>{if(my!==seq)return;x.tries=(x.tries||0)+1;
+          if(/on its way/i.test(err.message)&&x.tries<=10){now('Unlocking this recording','Your laptop is giving this phone its key. Trying again in 30 seconds.');waitT=setTimeout(()=>{if(my===seq)clip(x,from,to,done);},30000);}
+          else{now('This moment could not be opened',err.message);waitT=setTimeout(done,2500);}});return;}
     const src=op[x.conv]||EP.audio[x.conv];if(!src){done();return;}
     const start=()=>{A.currentTime=from;A.play().catch(()=>done());};
     if(A.dataset.conv!==x.conv){A.dataset.conv=x.conv;A.src=src;A.onloadedmetadata=()=>{A.onloadedmetadata=null;start();};A.load();}else start();
