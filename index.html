@@ -1538,7 +1538,8 @@ function projToday(p){return (p.from||[]).some(ivToday)||tasksOf(p).some(n=>isTo
 // What Claude is doing for a project right now, in a few words.
 function claudeOn(p){try{const a=ASKS.find(x=>x.project===p.id&&(x.kind==='app'?askActive(x):x.status!=='done'));
   return a?(a.kind==='app'?STAGE_LABEL[askStage(a)]:'Claude is on it'):'';}catch{return '';}}
-// Each of today's projects: name, where it is at, the latest vault note, then its open tasks.
+// Each of today's projects: name, where it is at, the latest vault note, then its open tasks, each
+// with what Claude is doing on it, and a line of what was ticked off today.
 // Returns which projects and tasks it showed, so the list below does not repeat them.
 function todayRows(list,items){const shown={pj:new Set(),n:new Set()};
   if(document.documentElement.classList.contains('backend'))return shown;
@@ -1551,7 +1552,11 @@ function todayRows(list,items){const shown={pj:new Set(),n:new Set()};
     h.innerHTML=`<span>${escapeHtml(p.name)}</span><small>${escapeHtml(p.status)} . ${open?open+' to do':'nothing open'}${cl?' . '+escapeHtml(cl):''}</small>`;
     h.onclick=()=>openProject(p);list.appendChild(h);
     if(v){const t=document.createElement('p');t.className='note';t.textContent='Vault: '+(v.length>140?v.slice(0,139)+'…':v);list.appendChild(t);}
-    for(const n of mine)list.appendChild(noteRow(n,''));}
+    for(const n of mine){const r=noteRow(n,'');let l='';try{l=n.ask?taskAskLabel(ASKS.find(a=>a.id===n.ask)):'';}catch{}
+      if(l)r.querySelector('.nmeta').insertAdjacentHTML('beforeend',` . <b>${escapeHtml(l)}</b>`);
+      list.appendChild(r);}
+    const dn=all.filter(n=>n.done&&!n.deleted&&isToday(n.doneAt));
+    if(dn.length){const t=document.createElement('p');t.className='note';t.textContent='Done today: '+dn.map(n=>n.text).join(', ');list.appendChild(t);}}
   return shown;}
 // What the laptop last read from the project's vault folder and dashboard (p.vault), if it has.
 const vaultTxt=x=>typeof x==='string'?x:(x&&(x.text||x.title))||'';
