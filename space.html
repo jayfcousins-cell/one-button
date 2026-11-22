@@ -354,6 +354,17 @@ function spokenIn(segs){const out=[],who=x=>{const m=String(x).match(/^\s*([A-Z]
     if(said.split(/\s+/).length<4&&i){said=(who(segs[i-1][1])[1]+' '+said).trim();from=+segs[i-1][0]||0;}
     said=said||w;out.push({kind,at:from,by:by||'Someone',quote:said.slice(-220),ahead:AHEAD.test(said)});}));
   return out;}
+// "This is the vibe" pressed on a moment: a chord with one note for each voice added to it, so it
+// grows richer and louder as more people in the space say so.
+// Safari only lets sound start from a tap, so the tap wakes it before the server answers.
+let VAC=null;
+function vibeWake(){try{VAC=VAC||new (window.AudioContext||window.webkitAudioContext)();if(VAC.resume)VAC.resume();}catch(e){}return VAC;}
+function vibeSound(n){if(!vibeWake())return;
+  const t=VAC.currentTime,k=Math.min(Math.max(n,1),20),out=VAC.createGain(),steps=[0,7,12,16,19,24,28,31,36,40];
+  out.gain.setValueAtTime(.0001,t);out.gain.linearRampToValueAtTime(Math.min(.7,.12+.06*k),t+.5);out.gain.exponentialRampToValueAtTime(.0001,t+4.5);out.connect(VAC.destination);
+  for(let i=0;i<k;i++){const o=VAC.createOscillator(),g=VAC.createGain();o.type=i%2?'triangle':'sine';
+    o.frequency.value=196*2**(steps[i%steps.length]/12);o.detune.value=i<steps.length?0:(i%2?8:-8);g.gain.value=1/Math.sqrt(k);
+    o.connect(g).connect(out);o.start(t+i*.09);o.stop(t+4.6);}}
 const mintTitle=q=>{const w=((q.split(/[.!?]\s+/).filter(x=>x.trim()).pop())||q).trim().split(/\s+/);
   return (w.length>8?w.slice(0,8).join(' ')+'…':w.join(' ')).replace(/^./,c=>c.toUpperCase())||'A mint';};
 // The picture on a card made by voice, until a real one is made: the Agnesiv style (Agnes
@@ -453,6 +464,14 @@ function openScreen(key,stay){if(OPEN!==key){ALLOF=new Set();if(!OPEN)FRONTY=win
       <p style="margin-top:28px"><button class="link" data-prov="${esc(id)}" data-at="0" style="font-size:17px">Read all the words</button></p>`;}
   const s=$('#screen');s.innerHTML=h;$('#front').classList.add('hidden');$('#more').classList.add('hidden');s.classList.remove('hidden');
   s.querySelector('[data-front]').onclick=closeScreen;wireOpen(s);wireProv();
+  {const vk=mi?'k:'+mi.k.replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60):key,me=D.asMember||!(ACT&&ACT.key)?D.viewer:'jay',h1=s.querySelector('h1');
+    if(ACT&&h1&&/^[cpk]:[\w-]{1,60}$/.test(vk)){D.vibes=D.vibes||{};
+      const draw=()=>{const vs=D.vibes[vk]||[],mine=vs.includes(me);
+        return `<button class="${mine?'on':''}" id="sc-vibe">This is the vibe</button><span class="tag">${vs.length?pl(vs.length,'voice')+(mine?', yours too. Tap again to take it back':''):'Be the first voice'}</span>`;};
+      h1.insertAdjacentHTML('afterend','<div class="row" id="sc-vibes" style="align-items:center"></div>');
+      const box=$('#sc-vibes'),wire=()=>{box.innerHTML=draw();$('#sc-vibe').onclick=()=>{const b=$('#sc-vibe'),was=(D.vibes[vk]||[]).includes(me);b.disabled=true;vibeWake();
+        actCall('vibe',{slug:SLUG,key:vk}).then(r=>{D.vibes[vk]=r.voices||[];if(!was)vibeSound(D.vibes[vk].length);wire();}).catch(e=>{b.disabled=false;say(e.message);});};};
+      wire();}}
   s.querySelectorAll('[data-all]').forEach(b=>b.onclick=()=>{ALLOF.add(b.dataset.all);openScreen(key,true);});
   const p=$('#sc-play');if(p)p.onclick=()=>{const box=$('#sc-au');p.disabled=true;box.textContent='Fetching the recording…';
     recBlob(key.slice(2)).then(bl=>{box.innerHTML='';const a=document.createElement('audio');a.controls=true;a.style.width='100%';a.src=URL.createObjectURL(bl);box.appendChild(a);a.play().catch(()=>{});})

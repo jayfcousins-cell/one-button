@@ -2365,7 +2365,7 @@ function withAdded(s) {
   const d = s.data().data || {}, a = s.data().added || ADDED;
   return { ...d, convs: [...(d.convs || []), ...(a.convs || [])], tasks: [...(d.tasks || []), ...(a.tasks || [])],
     projects: [...(d.projects || []), ...(a.projects || [])], docs: [...(d.docs || []), ...(a.docs || [])], marks: a.marks || [], synth: a.synth || null, merged: a.merged || {},
-    topics: a.topics || [], convTopics: a.convTopics || {}, pendingShares: a.pendingShares || [] };
+    topics: a.topics || [], convTopics: a.convTopics || {}, pendingShares: a.pendingShares || [], vibes: a.vibes || {} };
 }
 // Who is acting on a space: a signed-in member (Weave token), or the host through the app key.
 async function actorFor(req, body, slug, visitor) {
@@ -2772,6 +2772,23 @@ async function spMarkSet(req, body, visitor) {
   if (act === "private" || act === "no" || act === "drop") await bitesRef().doc(id).delete().catch(() => {});
   if (act === "private" || act === "drop") await clipFile(slug, id).delete({ ignoreNotFound: true }).catch(() => {});
   return [200, { ok: true, ...res }];
+}
+// "This is the vibe" on a moment or card: each person in the space adds their voice, or takes it back.
+async function spVibe(req, body, visitor) {
+  const slug = String(body.slug || ""), key = String(body.key || "");
+  if (!SLUG_RE.test(slug) || !/^[cpk]:[\w-]{1,60}$/.test(key)) return [400, { error: "bad request" }];
+  const by = await actorFor(req, body, slug, visitor), ref = spaceRef(slug);
+  const voices = await admin.firestore().runTransaction(async (t) => {
+    const s = await t.get(ref);
+    if (!s.exists) throw Object.assign(new Error("no such space"), { code: 404 });
+    const v = { ...((s.data().added || {}).vibes || {}) }, had = v[key] || [];
+    if (!had.length && Object.keys(v).length >= 2000) throw Object.assign(new Error("too many vibes in this space"), { code: 400 });
+    v[key] = had.includes(by.id) ? had.filter((x) => x !== by.id) : [...had, by.id].slice(-200);
+    if (!v[key].length) delete v[key];
+    t.update(ref, { "added.vibes": v, updated: Date.now() });
+    return v[key] || [];
+  });
+  return [200, { ok: true, voices }];
 }
 // The soundbite itself: a short WAV the member's browser cut from the recording.
 async function spClip(req, visitor) {
@@ -4767,7 +4784,7 @@ exports.oneButton = onRequest(
       try { send(await searchAll(req, body, visitor)); } catch (e) { res.status((e && e.code) || 500).json({ error: String((e && e.message) || e) }); }
       return;
     }
-    if (sp && ["record", "add", "highlight", "consent", "publish", "transcript", "audio", "export", "search", "harvest", "projseed", "seeds", "seedok", "seedto", "seeddrop", "mark", "markset", "clip", "bite", "bitepub", "present", "ask", "podcast", "allconvs", "gather", "listen", "listened", "marianne", "askall", "asked", "place", "release", "synth", "synthset", "bridge", "mentions", "mentionset", "time", "timeme", "lockkey", "handoff"].includes(sp[1])) {
+    if (sp && ["record", "add", "highlight", "consent", "publish", "transcript", "audio", "export", "search", "harvest", "projseed", "seeds", "seedok", "seedto", "seeddrop", "mark", "markset", "clip", "bite", "bitepub", "present", "ask", "podcast", "allconvs", "gather", "listen", "listened", "marianne", "askall", "asked", "place", "release", "synth", "synthset", "bridge", "mentions", "mentionset", "time", "timeme", "lockkey", "handoff", "vibe"].includes(sp[1])) {
       // A member puts something in, or takes something out: their Weave sign-in (or the host's
       // key) is the lock.
       const visitor = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.ip || "";
@@ -4777,7 +4794,7 @@ exports.oneButton = onRequest(
       const fn = { handoff: () => spHandoff(req, body, visitor), record: () => spRecord(req, visitor), add: () => spAdd(req, body, visitor), highlight: () => spHighlight(req, body, visitor), consent: () => spConsent(req, body, visitor), publish: () => spPublish(req, body, visitor), transcript: () => spTranscript(req, body, visitor), export: () => spExport(req, body, visitor),
         search: () => searchAll(req, body, visitor), harvest: () => spHarvest(req, body, visitor), projseed: () => spProjectSeed(req, body, visitor), seeds: () => spSeeds(req, body, visitor),
         seedok: () => spSeedOk(req, body, visitor), seedto: () => spSeedTo(req, body, visitor), seeddrop: () => spSeedDrop(req, body, visitor),
-        mark: () => spMark(req, body, visitor), markset: () => spMarkSet(req, body, visitor), clip: () => spClip(req, visitor), bitepub: () => spBitePublish(req, body, visitor),
+        mark: () => spMark(req, body, visitor), markset: () => spMarkSet(req, body, visitor), vibe: () => spVibe(req, body, visitor), clip: () => spClip(req, visitor), bitepub: () => spBitePublish(req, body, visitor),
         present: () => spPresent(req, body, visitor), ask: () => spAsk(req, body, visitor),
         askall: () => spAskAll(req, body, visitor), podcast: () => spPodcast(req, body, visitor), lockkey: () => spLockKey(req, body, visitor), allconvs: () => spAllConvs(req), gather: () => spGather(req, body), listen: () => spListen(req, body), listened: () => spListened(req, body), marianne: () => spMarianne(req, body, visitor), asked: () => spAskAllList(), place: () => spPlace(req, body, visitor), release: () => spRelease(req, body, visitor),
         synth: () => spSynth(req, body, visitor), synthset: () => spSynthSet(req, body, visitor), bridge: () => spBridge(req, body, visitor),
