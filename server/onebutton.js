@@ -2552,14 +2552,19 @@ async function checkList() { return [200, { checks: (await checksCol().get()).do
 
 /* ---------- Flow funding ----------
  * Each step is money moved into land held in common: when, what land, how much, and the rent a
- * month that no longer goes to a landlord because of it. The page draws the totals over time. */
+ * month that no longer goes to a landlord because of it. The page draws the totals over time.
+ * A step can also be land, tools, labour or something else put in, valued in money, from a named
+ * person, and either given or only pledged so far; those who put things in get stewardship priority. */
 const flowCol = () => listRef().collection("flow");
+const FLOW_KINDS = ["money", "land", "tools", "labour", "other"];
 async function flowAdd(body) {
   const date = String(body.date || "").slice(0, 10), what = String(body.what || "").trim().slice(0, 200);
   const amount = Number(body.amount) || 0, rent = Number(body.rent) || 0, currency = String(body.currency || "").trim().slice(0, 8);
+  const kind = FLOW_KINDS.includes(body.kind) ? body.kind : "money", pledge = !!body.pledge;
+  const from = String(body.from || "").trim().slice(0, 80) || who().name;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !what || amount < 0 || rent < 0) return [400, { error: "bad step" }];
   const id = String(Date.now());
-  const step = { id, date, what, amount, rent, currency, by: who().name, at: Date.now() };
+  const step = { id, date, what, amount, rent, currency, kind, pledge, from, by: who().name, at: Date.now() };
   await flowCol().doc(id).set(step);
   return [200, { ok: true, step }];
 }

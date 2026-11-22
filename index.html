@@ -3643,25 +3643,37 @@ async function renderFlow(){const b=$('#flow-body');b.innerHTML='<p class="note"
   let steps;try{const r=await fetch(API+'/api/flow/list',{method:'POST',headers:obHeaders(),body:'{}'});const d=await r.json();if(!r.ok)throw 0;steps=d.steps||[];}
   catch{b.innerHTML='<p class="note">Could not load flow funding.</p>';return;}
   const cur=LS.get('ob-flow-cur','EGP'),num=v=>Math.round(v).toLocaleString('en-GB');
-  let cap=0,rent=0;const pts=steps.map(s=>({date:s.date,cap:cap+=s.amount||0,rent:rent+=s.rent||0}));
+  // Pledges are not in the commons yet, so they count apart until someone adds them as given.
+  const given=steps.filter(s=>!s.pledge),pledged=steps.filter(s=>s.pledge).reduce((t,s)=>t+(s.amount||0),0);
+  let cap=0,rent=0;const pts=given.map(s=>({date:s.date,cap:cap+=s.amount||0,rent:rent+=s.rent||0}));
+  // Stewardship priority: whoever put something in gets first call on using what the commons holds,
+  // earliest first; those who have only pledged come after everyone who has given.
+  const ppl={};steps.forEach(s=>{const n=s.from||s.by||'Someone',p=ppl[n]||(ppl[n]={name:n,gave:'',pledged:'',kinds:new Set()});
+    p.kinds.add(s.kind||'money');const k=s.pledge?'pledged':'gave';if(!p[k]||s.date<p[k])p[k]=s.date;});
+  const prio=Object.values(ppl).sort((a,b)=>(!a.gave-!b.gave)||(a.gave||a.pledged).localeCompare(b.gave||b.pledged));
   // Two lines on one chart, each against its own top: money in the commons, and rent stopped.
   const W=320,H=140,x=i=>pts.length>1?10+i*(W-20)/(pts.length-1):W/2,y=(v,top)=>H-10-(top?v/top:0)*(H-20);
   const line=(k,top)=>pts.map((p,i)=>`${i?'L':'M'}${x(i).toFixed(1)},${y(p[k],top).toFixed(1)}`).join('');
   b.innerHTML=`<div class="iv-li"><div class="iv-tag">Rent no longer extracted</div><b style="font-size:1.6em">${num(rent)} ${escapeHtml(cur)} a month</b><div>${num(rent*12)} a year kept out of landlords' hands</div></div>
-    <div class="iv-li"><div class="iv-tag">Money now in land commons</div><b>${num(cap)} ${escapeHtml(cur)}</b> <small>. ${steps.length} step${steps.length===1?'':'s'}</small></div>
+    <div class="iv-li"><div class="iv-tag">Value now in land commons</div><b>${num(cap)} ${escapeHtml(cur)}</b> <small>. ${given.length} step${given.length===1?'':'s'}${pledged?` . ${num(pledged)} more pledged`:''}</small></div>
     ${pts.length?`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;border:2px solid var(--ink,#1A1A1A);background:#f4f1ea;margin:8px 0" role="img" aria-label="Money in commons and rent stopped over time">
       <path d="${line('cap',cap)}" fill="none" stroke="#1A1A1A" stroke-width="2"/><path d="${line('rent',rent)}" fill="none" stroke="#2e7d32" stroke-width="2" stroke-dasharray="5 3"/>
       ${pts.map((p,i)=>`<circle cx="${x(i).toFixed(1)}" cy="${y(p.rent,rent).toFixed(1)}" r="3" fill="#2e7d32"/>`).join('')}</svg>
-      <p class="note">Solid line: money in the commons. Green dashes: rent no longer paid out each month. From ${escapeHtml(pts[0].date)} to ${escapeHtml(pts[pts.length-1].date)}.</p>`:'<p class="note">No steps yet. Add the first one below.</p>'}
+      <p class="note">Solid line: value in the commons. Green dashes: rent no longer paid out each month. From ${escapeHtml(pts[0].date)} to ${escapeHtml(pts[pts.length-1].date)}.</p>`:'<p class="note">Nothing given yet. Add the first step below.</p>'}
+    ${prio.length?`<div class="iv-h">Stewardship priority</div><p class="note">First call on using what the commons holds, earliest giver first. Pledges count once given.</p>
+      ${prio.map((p,i)=>`<div class="iv-li"><b>${i+1}. ${escapeHtml(p.name)}</b> <small>. ${escapeHtml([...p.kinds].join(', '))} . ${p.gave?'gave since '+escapeHtml(p.gave):'pledged '+escapeHtml(p.pledged)}</small></div>`).join('')}`:''}
     <div class="iv-h">Add a step</div>
-    <div class="iv-row" style="flex-wrap:wrap;gap:6px"><input type="date" id="fl-date" value="${new Date().toISOString().slice(0,10)}"><input id="fl-what" placeholder="what land, e.g. the north field">
-      <input id="fl-amt" inputmode="decimal" placeholder="money moved" style="width:7em"><input id="fl-rent" inputmode="decimal" placeholder="rent stopped a month" style="width:10em">
-      <input id="fl-cur" value="${escapeHtml(cur)}" style="width:4em"><button class="save" id="fl-add" style="margin:0">Add</button></div>
-    <div class="iv-h">Steps</div>${steps.slice().reverse().map(s=>`<div class="iv-li"><span class="iv-tag">${escapeHtml(s.date)}</span><br>${escapeHtml(s.what)} <b>${num(s.amount)} ${escapeHtml(s.currency||cur)}</b> <small>. rent stopped ${num(s.rent)} a month</small>
+    <div class="iv-row" style="flex-wrap:wrap;gap:6px"><input type="date" id="fl-date" value="${new Date().toISOString().slice(0,10)}">
+      <select id="fl-kind" aria-label="What is put in"><option value="money">Money</option><option value="land">Land</option><option value="tools">Tools or buildings</option><option value="labour">Time and labour</option><option value="other">Something else</option></select>
+      <input id="fl-what" placeholder="what, e.g. the north field"><input id="fl-from" placeholder="from whom" style="width:8em">
+      <input id="fl-amt" inputmode="decimal" placeholder="money or value" style="width:8em"><input id="fl-rent" inputmode="decimal" placeholder="rent stopped a month" style="width:10em">
+      <input id="fl-cur" value="${escapeHtml(cur)}" style="width:4em"><label><input type="checkbox" id="fl-pledge"> Only pledged so far</label><button class="save" id="fl-add" style="margin:0">Add</button></div>
+    <div class="iv-h">Steps</div>${steps.slice().reverse().map(s=>`<div class="iv-li"><span class="iv-tag">${escapeHtml(s.date)} . ${escapeHtml(s.kind||'money')}${s.pledge?' . pledged':''}</span><br>${escapeHtml(s.what)}${s.from?' from '+escapeHtml(s.from):''} <b>${num(s.amount)} ${escapeHtml(s.currency||cur)}</b> <small>. rent stopped ${num(s.rent)} a month</small>
       <button class="tbtn" data-fldrop="${escapeHtml(s.id)}">Delete</button></div>`).join('')}`;
   $('#fl-add').onclick=async ev=>{const btn=ev.target,c=$('#fl-cur').value.trim()||cur;LS.set('ob-flow-cur',c);
-    const step={date:$('#fl-date').value,what:$('#fl-what').value.trim(),amount:$('#fl-amt').value,rent:$('#fl-rent').value||0,currency:c};
-    if(!step.what||!step.date){showToast('Say what land and when');return;}
+    const step={date:$('#fl-date').value,what:$('#fl-what').value.trim(),amount:$('#fl-amt').value,rent:$('#fl-rent').value||0,currency:c,
+      kind:$('#fl-kind').value,from:$('#fl-from').value.trim(),pledge:$('#fl-pledge').checked};
+    if(!step.what||!step.date){showToast('Say what and when');return;}
     btn.disabled=true;btn.textContent='Saving...';
     try{const r=await fetch(API+'/api/flow/add',{method:'POST',headers:obHeaders(),body:JSON.stringify(step)});if(!r.ok)throw 0;renderFlow();}
     catch{showToast('Could not save');btn.disabled=false;btn.textContent='Try again';}};
