@@ -374,7 +374,7 @@ SPD=D;D.convs.forEach(c=>{if(c.id in SPOKEN)return;
   if(c.transcript){SPOKEN[c.id]=spokenIn(spLines(c.transcript));return;}
   if(!ACT)return;SPOKEN[c.id]=[];
   actCall('transcript',{slug:SLUG,conv:c.id}).then(r=>{SPOKEN[c.id]=spokenIn((r.segments||[]).length?r.segments:spLines(r.transcript));
-    if(SPOKEN[c.id].length){clearTimeout(SPT);SPT=setTimeout(()=>{LAST='';render(SPD);},300);}}).catch(()=>{});});
+    if(SPOKEN[c.id].length){clearTimeout(SPT);SPT=setTimeout(()=>{if(busy())LAST='~';else redraw(SPD);},300);}}).catch(()=>{});});
 if(TOPIC){if(!SSLIST){loadSSList().then(()=>{LAST='';render(FULL);});}D=topicView(D,topicOf(D,TOPIC));}
 $('#preview').textContent=D.banner||'';$('#preview').classList.toggle('hidden',!D.banner);
 const name=id=>id==='both'?'Both of you':id===D.viewer?'You':(D.people.find(p=>p.id===id)||{}).name||id;
@@ -896,8 +896,14 @@ function gate(t,x,html){$('#body').classList.add('hidden');$('#gate').classList.
 let LAST='',POLL=null,REFRESH=null;
 // The screen open over the front page (a moment or a card), the sections showing all, and where the front page was.
 let OPEN=null,ALLOF=new Set(),FRONTY=0;
+// Something new while someone is reading: it waits while a recording plays or they are typing
+// (the next check tries again), then is drawn in without moving them or folding what they opened.
+const busy=()=>[...document.querySelectorAll('audio')].some(a=>!a.paused)||!!(document.activeElement&&document.activeElement.matches('input,textarea,[contenteditable="true"]'));
+const foldKey=d=>d.id||((d.querySelector(':scope>summary')||{}).textContent||'');
+function redraw(D){const y=window.scrollY,was=new Map([...document.querySelectorAll('details')].map(d=>[foldKey(d),d.open]));
+  render(D);document.querySelectorAll('details').forEach(d=>{const k=foldKey(d);if(was.has(k))d.open=was.get(k);});window.scrollTo(0,y);}
 function show(D,again){lockReady().catch(()=>{});$('#gate').classList.add('hidden');$('#body').classList.remove('hidden');
-  const s=JSON.stringify(D);if(s!==LAST){LAST=s;render(D);}
+  const s=JSON.stringify(D);if(s!==LAST&&!(LAST&&busy())){LAST=s;redraw(D);}
   if(again){REFRESH=again;if(!POLL)POLL=setInterval(()=>{if(!document.hidden)again().then(d=>show(d)).catch(()=>{});},10000);}
   $('#put').classList.toggle('hidden',!ACT);}
 

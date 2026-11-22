@@ -1729,7 +1729,7 @@ function renderToday(){const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDa
   box.querySelectorAll('[data-tdc]').forEach(b=>b.onclick=()=>{const [r,j]=R(b.dataset.tdc);openIv(r.convs[j].id+'.m4a',false);});}
 function openToday(){loadEvents();TD_DAY=0;if(lock.classList.contains('on'))hideLock();openSheet('#sheet-today');renderToday();}
 // First use after 8am: the briefing, once a day.
-function maybeBrief(){if(!window.OBNative)return;const now=new Date();if(now.getHours()<BRIEF_HOUR)return;const k=dayKey(now);
+function maybeBrief(){if(!window.OBNative||document.querySelector('.sheet.open'))return;const now=new Date();if(now.getHours()<BRIEF_HOUR)return;const k=dayKey(now);
   if(LS.get('ob-brief-day','')===k)return;LS.set('ob-brief-day',k);openToday();}
 // Event reminders ride along with the task alarms.
 function eventAlarms(now){const out=[];
@@ -2346,7 +2346,7 @@ $('#set-save').onclick=()=>{let k=$('#set-key').value.trim();const m=k.match(/[?
 window.obNativeEvent=(k,id,txt)=>{if(k==='toast'){showToast(txt);return;}const send=w=>{for(let n=0;n<w.frames.length;n++){try{w.frames[n].postMessage({obNative:[k,id,txt]},'*');send(w.frames[n]);}catch(e){}}};send(window);};
 function spFrame(url){const f=$('#sp-frame');try{f.contentWindow.location.replace(new URL(url,location.href).href);}catch(e){f.src=url;}}
 const sheetOpen=()=>!!document.querySelector('.sheet.open');
-window.addEventListener('popstate',()=>{if(sheetOpen()){SP_FROM='';spFrame('about:blank');closeSheets(true);}});
+window.addEventListener('popstate',()=>{if(sheetOpen()){SP_FROM='';spFrame('about:blank');closeSheets(true);quietReload();}});
 let SP_FROM='';
 function openSheet(sel){ closeSheets(true); $(sel).classList.add('open');
   try{if(!(history.state&&history.state.obSheet))history.pushState({obSheet:1},'');}catch(e){}
@@ -2366,6 +2366,7 @@ document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{
   closeSheets(); if(noteOpen) renderNotes();
   if(noteOpen&&TRI_BACK){TRI_BACK=false;openTriage();}
   if(ivBack) openSheet('#sheet-ivs');
+  setTimeout(quietReload,400);
 });
 
 const saver=$('#saver'); let saverCycle,idle;
@@ -2663,6 +2664,8 @@ async function ivRefresh(){
   if(!obKey())return;
   try{const r=await fetch(API+'/api/interview/list',{method:'POST',headers:obHeaders(),body:'{}'});
     if(!r.ok)return; const d=await r.json();
+    // The open conversation is only redrawn when something in it changed.
+    const ivSig=()=>{const id=ivOpen&&ivId(ivOpen);return id?JSON.stringify([IVS[id],ASKS.filter(a=>a.interview===id)]):'';},sigWas=ivSig();
     for(const iv of d.interviews||[]){const mine=IVS[iv.id]||{};
       if(mine.status==='working'&&iv.status!=='done'&&iv.status!=='error')continue;
       IVS[iv.id]={...mine,...iv,people:peopleOf(iv.people||mine.people)};}
@@ -2684,12 +2687,11 @@ async function ivRefresh(){
       if(say){showToast(say+': '+askWords(a).slice(0,50));try{navigator.vibrate&&navigator.vibrate([90,70,90]);}catch{}}}
     for(const a of ASKS)if(a.kind!=='app'&&a.status==='done'&&doneBefore[a.id]===false&&notes.some(n=>n.ask===a.id)){showToast('Claude answered a task');try{navigator.vibrate&&navigator.vibrate([90,70,90]);}catch{}}
     LS.set('ob-ivs',IVS); LS.set('ob-asks',ASKS); ivAuto(); fileByPerson();
-    // The conversations list (iPhone version) draws from what just arrived.
-    if($('#sheet-ivs')&&$('#sheet-ivs').classList.contains('open'))renderInterviews();
     if(ASKS.some(a=>a.status==='done'&&!was.has(a.id))){showToast('Claude answered');try{navigator.vibrate&&navigator.vibrate(80);}catch{}}
     renderClaude();
-    if($('#sheet-ivs').classList.contains('open'))renderInterviews();
-    if(ivOpen)renderIv();
+    // The conversations list (iPhone version) draws from what just arrived.
+    if($('#sheet-ivs').classList.contains('open'))keepScroll(renderInterviews);
+    if(ivOpen&&ivSig()!==sigWas)renderIv();
   }catch{}
 }
 
@@ -2783,7 +2785,12 @@ function renderIv(){
     }
     h+=`<p class="note">${s.collected?'In your vault: '+escapeHtml(s.folder||'Interviews'):'Goes to your vault, Interviews folder, next time your laptop is on.'}</p>`;
   }
-  b.innerHTML=h;
+  // Redrawn while open: the same conversation keeps its place, what is typed, ticks and the cursor.
+  const fieldKey=x=>x.id||'w'+(x.dataset.spwith||'')+'a'+(x.dataset.act||''),same=b.dataset.iv===id,top=b.scrollTop,
+    focused=same&&b.contains(document.activeElement)&&document.activeElement.matches('input,textarea')?fieldKey(document.activeElement):'',
+    kept=same?[...b.querySelectorAll('input,textarea')].filter(x=>!x.disabled).map(x=>[fieldKey(x),x.value,x.checked]):[];
+  b.innerHTML=h;b.dataset.iv=id;
+  if(same){b.querySelectorAll('input,textarea').forEach(x=>{const k=kept.find(y=>y[0]===fieldKey(x));if(!k||x.disabled)return;if(x.type==='checkbox')x.checked=k[2];else x.value=k[1];if(focused===k[0])x.focus();});b.scrollTop=top;}
   {const sh=$('#iv-share');if(sh)sh.onclick=()=>NATIVE&&NATIVE.shareInterview(name);}
   b.querySelectorAll('[data-spoke]').forEach(x=>x.onclick=()=>{playIv(name,x);if(IV_AUDIO)IV_AUDIO.currentTime=s.spoken[+x.dataset.spoke].at;});
   b.querySelectorAll('[data-spopen]').forEach(x=>x.onclick=e=>{e.preventDefault();spOpen(spOf(x.dataset.spopen));});
@@ -2807,7 +2814,7 @@ function renderIv(){
     st2.disabled=true;st2.textContent='Sharing...';let n=0,unjoined=[];
     for(const name of names){try{const r=await fetch(API+'/api/space/person',{method:'POST',headers:obHeaders(),body:JSON.stringify({name,interview:id,share:true})});
       const d=await r.json(); if(!r.ok)throw 0; n++; if(!d.joined)unjoined.push(name);}catch{showToast('Could not share with '+name);}}
-    await spRefresh(); renderIv();
+    $('#iv-spnew').value=''; await spRefresh(); renderIv();
     showToast(n?`Shared with ${n} space${n===1?'':'s'}`+(unjoined.length?`. ${unjoined.join(', ')} still need${unjoined.length===1?'s':''} the link`:''):'Nothing shared');
   };
   const nameSpeaker=async(k,name)=>{try{const r=await fetch(API+'/api/interview/speakername',{method:'POST',headers:obHeaders(),body:JSON.stringify({id,k,name})});const d=await r.json();if(!r.ok)throw 0;
@@ -2819,7 +2826,7 @@ function renderIv(){
     if(v==='me')return ivSetWith(id,[]);
     const p=ivWithOffer[+v],on=cur.some(c=>c.toLowerCase()===p.toLowerCase());
     ivSetWith(id,on?cur.filter(c=>c.toLowerCase()!==p.toLowerCase()):[...cur,p]);});
-  const wn=$('#iv-with-new');if(wn)wn.onchange=()=>{const p=wn.value.trim().replace(/^./,c=>c.toUpperCase());if(p)ivSetWith(id,peopleOf([...who,p]));};
+  const wn=$('#iv-with-new');if(wn)wn.onchange=()=>{const p=wn.value.trim().replace(/^./,c=>c.toUpperCase());if(p){wn.value='';ivSetWith(id,peopleOf([...who,p]));}};
   const proc=$('#iv-proc'); if(proc) proc.onclick=()=>ivProcess(name,f.ts);
   const ss=$('#iv-sharesum'); if(ss) ss.onclick=()=>ivShareText(s.title+'\n\n'+s.summary+((s.points||[]).length?'\n\n'+s.points.map(p=>'- '+p).join('\n'):''));
   const tr=$('#iv-tr'); if(tr) tr.onclick=async()=>{
@@ -2851,7 +2858,7 @@ function renderIv(){
     const text=$('#iv-asktext').value.trim(); if(!text){showToast('Say or type what you want first');return;}
     send.disabled=true;
     try{const r=await fetch(API+'/api/interview/ask',{method:'POST',headers:obHeaders(),body:JSON.stringify({id,text})});
-      if(!r.ok)throw 0; ASKS.unshift(await r.json()); LS.set('ob-asks',ASKS); showToast('Sent to Claude'); renderIv(); renderClaude();
+      if(!r.ok)throw 0; ASKS.unshift(await r.json()); LS.set('ob-asks',ASKS); showToast('Sent to Claude'); $('#iv-asktext').value=''; renderIv(); renderClaude();
     }catch{send.disabled=false;showToast('Could not send, try again');}
   };
   const seenNow=ASKS.filter(q=>q.interview===id).filter(q=>q.status==='done'&&!SEEN.includes(q.id)).map(q=>q.id); if(seenNow.length)seeAsks(seenNow);
@@ -2870,11 +2877,15 @@ function ivShareText(t){
 async function spRefresh(){
   if(!obKey())return;
   try{const r=await fetch(API+'/api/space/list',{method:'POST',headers:obHeaders(),body:'{}'});
-    if(!r.ok)return; const d=await r.json(); SPACES=d.spaces||[]; WITH_ME=d.withMe||[]; LS.set('ob-spaces',SPACES); LS.set('ob-withme',WITH_ME); renderSpaces();
+    if(!r.ok)return; const d=await r.json(); const spWas=JSON.stringify(SPACES);
+    SPACES=d.spaces||[]; WITH_ME=d.withMe||[]; LS.set('ob-spaces',SPACES); LS.set('ob-withme',WITH_ME); keepScroll(renderSpaces);
     renderMsgs();
-    {const w=LS.get('ob-open-space','');if(w){LS.set('ob-open-space','');const sp=WITH_ME.find(x=>x.slug===w);if(sp)spOpen(sp);}} try{renderProjBoard();}catch{} if(ivOpen)renderIv();
+    // A space waiting to open from a link opens only on the main screen, never over something being read.
+    {const w=LS.get('ob-open-space','');if(w&&!sheetOpen()){LS.set('ob-open-space','');const sp=WITH_ME.find(x=>x.slug===w);if(sp)spOpen(sp);}} try{renderProjBoard();}catch{} if(ivOpen&&JSON.stringify(SPACES)!==spWas)renderIv();
   }catch{}
 }
+// Redraw a list without moving whoever is reading it: the open sheet keeps its scroll.
+function keepScroll(draw){const sc=document.querySelector('.sheet.open .sheet-body'),top=sc?sc.scrollTop:0;draw();if(sc)sc.scrollTop=top;}
 // Someone put something in a shared space (or the host shared with you): a standing signal on the
 // front page and the lock screen, not a notice that scrolls away. One tap opens that space.
 function renderMsgs(){
@@ -3769,8 +3780,10 @@ function openChanges(){hideLock();openSheet('#sheet-changes');renderChanges();
 // What changed, one plain line per deploy (from version.json), newest first. Seen ones stay, greyed.
 let NOTES=[],RELOAD_QUIET=false;
 function notesNew(){const seen=LS.get('ob-notes-seen','');return (NOTES||[]).filter(n=>n.at>seen);}
-// A newer page with nothing worth telling: reload quietly the next time the app comes back, never mid-recording.
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&RELOAD_QUIET&&!mainLive&&!lkLive&&!intOn)location.reload();});
+// A newer page with nothing worth telling: reload quietly once the app is back on the main screen
+// with nothing open, never mid-recording and never over a space, conversation or preview being read.
+function quietReload(){if(!document.hidden&&RELOAD_QUIET&&!mainLive&&!lkLive&&!intOn&&!sheetOpen())location.reload();}
+document.addEventListener('visibilitychange',quietReload);
 document.addEventListener('click',e=>{if(e.target&&e.target.id==='ch-check'){closeSheets();openSheet('#sheet-space');$('#sp-title').textContent="What's new and what it can do";spFrame('/features.html#new');}});
 function renderChanges(){const box=$('#changes-body'),on=LS.get('ob-changes',{}),fresh=changesNew().map(c=>c.id);
   const seenAt=LS.get('ob-notes-seen','');
