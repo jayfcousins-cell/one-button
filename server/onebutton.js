@@ -2178,6 +2178,8 @@ async function ivFollowups() {
     .filter((x) => x.status === "done" && !x.followed && !x.imported && (x.created || 0) > since);
   if (ivs.length) { const iv = ivs[0]; await listRef().collection("interviews").doc(iv.id).update({ followed: Date.now() }); await followMake(iv).catch(() => null); }
   const held = (await folCol().where("status", "==", "held").get()).docs.map((d) => ({ ...d.data(), people: peopleOf(d.data().people || []) })).sort((a, b) => b.created - a.created);
+  // Once Jay has said who was really there, the card shows his names, not what was heard.
+  for (const f of held) { const iv = (await listRef().collection("interviews").doc(f.iv).get()).data(); if (iv && iv.peopleBy === "jay") f.people = (iv.people || []).filter((n) => !/^jay$/i.test(n)); }
   return [200, { followups: held }];
 }
 async function ivFollowupOk(body) {
@@ -2187,9 +2189,10 @@ async function ivFollowupOk(body) {
   if (!f || f.status !== "held") return [404, { error: "already sorted" }];
   let n = 0;
   for (const x of f.items.filter((y) => y.kind === "build" || y.kind === "question")) await newAsk(x.text, f.iv, n++, { app: x.kind === "build" });
-  const shared = [];
+  const shared = [], people = (Array.isArray(body.people) ? body.people : []).map((x) => String(x).trim().slice(0, 60)).filter(Boolean).slice(0, 8), at = Date.now();
+  // Jay's word on who was there replaces what the note step heard, shared or kept.
+  if (people.length) await listRef().collection("interviews").doc(f.iv).update({ people, peopleBy: "jay" }).catch(() => {});
   if (!body.no) {
-    const people = (Array.isArray(body.people) ? body.people : []).map((x) => String(x).trim().slice(0, 60)).filter(Boolean).slice(0, 8), at = Date.now();
     for (const name of people) {
       const [code, out] = await spForPerson({ name, interview: f.iv, share: true });
       if (code !== 200 || !out.slug) continue;
@@ -2913,13 +2916,13 @@ async function makeEpisode(o) {
   const files = {}, hasAudio = new Set();
   for (const c of convs) {
     if (!c.audio) continue;
-    const f = recOf(o.slugOf(c), o.orig(c));
+    const f = o.fileOf ? o.fileOf(c) : recOf(o.slugOf(c), o.orig(c));
     const [ok] = await f.exists().catch(() => [false]);
     if (ok) { files[c.id] = f.name; hasAudio.add(c.id); }
   }
   const segsOf = {}, blocks = [];
   for (const c of convs) {
-    const w = await wordsFor(o.slugOf(c), o.orig(c)), segs = (w.segments || []).filter((x) => x && x[1]);
+    const w = o.wordsOf ? await o.wordsOf(c) : await wordsFor(o.slugOf(c), o.orig(c)), segs = (w.segments || []).filter((x) => x && x[1]);
     segsOf[c.id] = segs;
     let lines = segs.map(([at, x]) => `[${c.id}@${Math.round(at)}] ${x}`);
     if (words.length && lines.length > 200) { const hit = new Set(); segs.forEach(([, x], i) => { if (words.some((w2) => String(x).toLowerCase().includes(w2))) for (let j = i - 3; j <= i + 6; j++) hit.add(j); }); lines = lines.filter((_, i) => hit.has(i)); }
@@ -2972,7 +2975,7 @@ async function makeEpisode(o) {
   }, []).slice(0, 8);
   const id = "e" + Date.now().toString(36);
   const parts = [{ kind: "say", text: String(ep.intro).slice(0, 1000), label: "Introduction" }];
-  for (const c of clips) parts.push({ kind: "clip", ...c, label: c.about || c.title, private: priv(c.conv) });
+  for (const c of clips) parts.push({ kind: "clip", ...c, ...(o.where ? o.where(c.conv) : {}), label: c.about || c.title, private: priv(c.conv) });
   // The spoken parts, in George's voice when fal answers; the first refusal stops the rest.
   let voiced = true, why = "";
   await Promise.all(parts.map(async (x, n) => {
@@ -3004,6 +3007,16 @@ async function vibeConvs(days) {
       out.push({ ...c, id: "v" + (out.length + 1), day, src: { slug: snap.id, c }, people });
     }
   }
+  // Recordings of that day in no space yet (a call not shared, a walk alone) are part of the day too:
+  // played from the recording itself, while the server still has it.
+  const titles = new Set(out.map((c) => c.title));
+  for (const iv of (await listRef().collection("interviews").orderBy("created", "desc").limit(60).get()).docs.map((d) => d.data())) {
+    const day = vibeDayOf(iv);
+    if (iv.status !== "done" || iv.imported || !days.includes(day) || seen.has(iv.id) || titles.has(iv.title)) continue;
+    if (String(iv.transcript || "").split(/\s+/).length < 150) continue;
+    const [has] = await audioFile(iv.id).exists().catch(() => [false]);
+    out.push({ id: "v" + (out.length + 1), title: iv.title || "A conversation", date: day, summary: iv.summary || "", points: iv.points || [], audio: has, day, src: { iv }, people: (iv.people || []).map(String) });
+  }
   return out;
 }
 const vibeDays = (n) => Array.from({ length: n }, (_, i) => new Date(Date.now() + 2 * 3600e3 - i * 864e5).toISOString().slice(0, 10)); // Dahab time
@@ -3021,8 +3034,8 @@ async function vibeEpisode(req, body) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return [400, { error: "bad day" }];
   const convs = await vibeConvs([day]);
   if (!convs.length) return [200, { none: true, title: "Quiet day", parts: [] }];
-  const marks = {}; for (const c of convs) if (!marks[c.src.slug]) marks[c.src.slug] = await marksOf(c.src.slug);
-  const key = "v1|" + convs.map((c) => c.src.slug + ":" + c.src.c.id).join(","), ref = listRef().collection("podcasts").doc("vibe__" + day);
+  const marks = {}; for (const c of convs) if (c.src.slug && !marks[c.src.slug]) marks[c.src.slug] = await marksOf(c.src.slug);
+  const key = "v2|" + convs.map((c) => c.src.iv ? c.src.iv.id + ":" + c.audio : c.src.slug + ":" + c.src.c.id).join(","), ref = listRef().collection("podcasts").doc("vibe__" + day);
   const lockedIds = new Set((await locksCol().get()).docs.map((x) => x.id));
   const withLinks = (ep) => ({ ...ep, locked: Object.fromEntries(Object.entries(ep.files || {}).filter(([, path]) => lockedIds.has(lockIdOf(path))).map(([cid]) => [cid, true])), audio: Object.fromEntries(Object.entries(ep.files || {}).map(([cid, path]) => [cid, STREAM_BASE + seal(path)])),
     parts: (ep.parts || []).map((x) => ({ ...x, src: x.file ? STREAM_BASE + seal(x.file) : "" })) });
@@ -3030,8 +3043,12 @@ async function vibeEpisode(req, body) {
   if (had && had.key === key && !body.fresh) return [200, withLinks(had)];
   const byId = Object.fromEntries(convs.map((c) => [c.id, c]));
   const names = [...new Set(convs.flatMap((c) => c.people))].join(" and ") || "Jay and friends";
-  const episode = await makeEpisode({ convs, slugOf: (c) => byId[c.id].src.slug, orig: (c) => byId[c.id].src.c, names, tpName: "", words: [], key, ref, podSlug: "vibe", byId: "jay", topic: "", fallback: "The vibe",
-    priv: (cid) => { const c = byId[cid]; return c ? (marks[c.src.slug] || []).filter((m) => m.kind === "private" && m.conv === c.src.c.id).map((m) => [m.from, m.to]) : []; } });
+  const episode = await makeEpisode({ convs, slugOf: (c) => byId[c.id].src.slug, orig: (c) => byId[c.id].src.c, names,
+    fileOf: (c) => byId[c.id].src.iv ? audioFile(byId[c.id].src.iv.id) : recOf(byId[c.id].src.slug, byId[c.id].src.c),
+    wordsOf: async (c) => { const x = byId[c.id].src; return x.iv ? { transcript: x.iv.transcript || "", segments: x.iv.segments || [] } : wordsFor(x.slug, x.c); },
+    // A locked recording is opened through its own space, so each clip says which space and conversation it is.
+    where: (cid) => { const x = (byId[cid] || {}).src || {}; return x.slug ? { slug: x.slug, oc: x.c.id } : {}; }, tpName: "", words: [], key, ref, podSlug: "vibe", byId: "jay", topic: "", fallback: "The vibe",
+    priv: (cid) => { const c = byId[cid]; return c && c.src.slug ? (marks[c.src.slug] || []).filter((m) => m.kind === "private" && m.conv === c.src.c.id).map((m) => [m.from, m.to]) : []; } });
   if (!episode) return [502, { error: "the episode did not come together this time; try again" }];
   return [200, withLinks(episode)];
 }

@@ -1129,6 +1129,8 @@ function gatherOpen(topic,FULL){
   // ?vibe=<day> plays that evening's vibe instead: the same player, the day's conversations.
   const VB=new URLSearchParams(location.search).get('vibe')||'';
   if(VB){$('#pod-title').textContent='Tonight\'s vibe';$('#pod-fresh').classList.add('hidden');}
+  // A vibe belongs to no one space: Jay's app key opens its locked recordings.
+  if(VB&&!ACT){try{const k=appKey();if(k)ACT={key:k};}catch(e){}}
   const A=$('#pod-a'),V=$('#pod-v');let EP=null,i=-1,playing=false,more=null,lastClip=null,waitT=0,stopAt=0,priv=[],seq=0;
   const mmss=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
   const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -1137,7 +1139,8 @@ function gatherOpen(topic,FULL){
   const waiters={};
   // In the phone app the episode is handed to Android, which plays on with the screen off; this
   // page then only sends commands and shows what the phone reports.
-  const NP=window.OBNative&&OBNative.podLoad?OBNative:null;let NS=null;
+  // The phone's own player cannot open locked recordings, so an episode with any stays in this page.
+  let NP=window.OBNative&&OBNative.podLoad?OBNative:null;let NS=null;
   function nativeState(js){try{NS=JSON.parse(js||'{}');}catch(e){return;}if(!EP||NS.title!==EP.title)return;
     playing=!!NS.playing;i=NS.i;setGo();if(NS.i>=0)now(NS.now,NS.sub);else if(NS.i===-1&&NS.lastClip>=0)now('That is the episode','Play it again, or tap a part below.');
     $('#pod-more').disabled=NS.lastClip<0;
@@ -1153,7 +1156,7 @@ function gatherOpen(topic,FULL){
   const now=(t,sub)=>{$('#pod-now').innerHTML=`<b>${esc(t)}</b>${sub?`<div class="pod-cap">${esc(sub)}</div>`:''}`;};
   function load(fresh){const {h,b}=auth();if(fresh)b.fresh=true;now(fresh?'Making a fresh episode…':'Getting the episode ready…','The first time takes about half a minute.');
     return fetch(VB?FN.replace(/space\/$/,'')+'vibe':FN+'podcast',{method:'POST',headers:h,body:JSON.stringify(b)}).then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'no episode');return j;})
-      .then(e=>{EP=e;if(e.none){if(VB)now('Quiet day, nothing to play','');else now('Nothing to listen to yet','There are no conversations here yet.');return null;}
+      .then(e=>{EP=e;if(e.locked&&Object.keys(e.locked).length)NP=null;if(e.none){if(VB)now('Quiet day, nothing to play','');else now('Nothing to listen to yet','There are no conversations here yet.');return null;}
         $('#pod-title').textContent=e.title;$('#pod-tag').textContent='Listen . '+e.parts.filter(x=>x.kind==='clip').length+' moments from the recordings';
         $('#pod-list').innerHTML=e.parts.map((x,n)=>`<li data-pl="${n}"><button class="link" data-pp="${n}">${esc(x.kind==='clip'?x.label:'Introduction')}</button></li>`).join('');
         document.querySelectorAll('[data-pp]').forEach(b=>b.onclick=()=>{stopAll();more=null;playing=true;setGo();go(+b.dataset.pp);});
@@ -1171,7 +1174,7 @@ function gatherOpen(topic,FULL){
     // A locked recording is fetched and opened in this browser once, then played from memory.
     const op=EP.opened||(EP.opened={});
     if(EP.locked&&EP.locked[x.conv]&&!op[x.conv]){if(typeof recBlob!=='function'){done();return;}
-      recBlob(x.conv,SL).then(b=>{op[x.conv]=URL.createObjectURL(b);if(my===seq)clip(x,from,to,done);}).catch(()=>done());return;}
+      recBlob(x.oc||x.conv,x.slug||SL).then(b=>{op[x.conv]=URL.createObjectURL(b);if(my===seq)clip(x,from,to,done);}).catch(()=>done());return;}
     const src=op[x.conv]||EP.audio[x.conv];if(!src){done();return;}
     const start=()=>{A.currentTime=from;A.play().catch(()=>done());};
     if(A.dataset.conv!==x.conv){A.dataset.conv=x.conv;A.src=src;A.onloadedmetadata=()=>{A.onloadedmetadata=null;start();};A.load();}else start();
