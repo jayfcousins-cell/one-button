@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Team Time · Canopy</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;700;800&family=Inter:wght@300;400;500;600&display=swap">
+<style>
+/* Layout: one column. Who is in, then a day, then one timeline row per person with an Everyone row, then your own timings. */
+:root{
+  --paper:#FFFFFF; --surface:#F5F5F5; --mist:#D4D4D4; --ghost:#E8E8E8; --ink:#1A1A1A; --text2:#555555;
+  --spark:#E6FF00; --spark-ink:#1A1A1A;
+  --full:#8CC46B; --part:#E8B27A; --push:#D9C9B4; --off:#E9E7E1; --unk:#F7F6F2; --bad:#8B0000; --gold:#B8862B; --most:#F4FFA3;
+  --display:'Inter Tight',system-ui,sans-serif; --body:'Inter',system-ui,sans-serif; color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#111312; --surface:#1B1E1C; --mist:#3A3E3B; --ghost:#262A27; --ink:#EDEDEA; --text2:#A6AAA5;
+  --spark:#E6FF00; --spark-ink:#111312;
+  --full:#4E7A38; --part:#8A5A26; --push:#4A4033; --off:#232522; --unk:#181A19; --bad:#FF8A80; --gold:#E0B54A; --most:#5A6400; color-scheme:dark}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--paper);color:var(--ink);font-family:var(--body);font-weight:300;font-size:16px;line-height:1.55}
+.wrap{max-width:980px;margin:0 auto;padding-inline:16px;padding-block:calc(28px + env(safe-area-inset-top,0px)) calc(56px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:26px}
+.brand{font-family:var(--display);font-weight:700;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--text2);text-decoration:none}
+h1{font-family:var(--display);font-weight:800;font-size:clamp(32px,6vw,52px);letter-spacing:-.035em;line-height:1;margin:6px 0 0;text-wrap:balance}
+h2{font-family:var(--display);font-weight:700;font-size:13px;letter-spacing:.08em;text-transform:uppercase;margin:0 0 10px;color:var(--text2)}
+h3{font-family:var(--display);font-weight:700;font-size:15px;margin:14px 0 6px}
+.lede{color:var(--text2);margin:12px 0 0;max-width:62ch}
+section{border-top:.75px solid var(--ink);padding-top:12px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+select,input[type=text],input[type=time],input[type=date],textarea{font-family:var(--body);font-size:15px;color:var(--ink);background:var(--surface);border:.5px solid var(--mist);padding:8px 10px;min-height:42px;border-radius:0;max-width:100%}
+textarea{width:100%;min-height:90px}
+input[type=text]{flex:1;min-width:180px}
+.btn,.seg button{font-family:var(--display);font-weight:700;font-size:14px;background:transparent;color:var(--ink);border:.75px solid var(--ink);padding:9px 14px;cursor:pointer;min-height:42px}
+.btn.spark{background:var(--spark);color:var(--spark-ink);border-color:var(--spark)}
+.btn.small{padding:5px 10px;min-height:34px;font-size:12px}
+.btn[disabled]{opacity:.45;cursor:default}
+.btn:hover:not(.spark){background:var(--surface)}
+.seg{display:inline-flex}.seg button+button{border-left:0}.seg button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,.tl:focus-visible{outline:2px solid var(--spark);outline-offset:2px}
+.chip{display:inline-flex;align-items:center;gap:6px;border:.5px solid var(--mist);background:var(--paper);color:var(--ink);font-size:14px;padding:6px 10px;cursor:pointer;min-height:38px;font-family:var(--body)}
+.chip[aria-pressed="true"]{border-color:var(--ink);background:var(--surface)}
+.chip .z{font-size:12px;color:var(--text2)}
+.howto{margin-top:8px;font-size:14px}.howto summary{cursor:pointer;text-decoration:underline;min-height:32px}.howto p{margin:6px 0}
+.chip.add{border-style:dashed}.chip.add .z{color:var(--ink);text-decoration:underline}.chip.add:hover{background:var(--surface)}
+.days{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px}
+.day{flex:0 0 auto;width:62px;border:.5px solid var(--mist);background:var(--paper);color:var(--ink);cursor:pointer;padding:7px 0;display:flex;flex-direction:column;align-items:center;gap:1px;font-family:var(--body)}
+.day .dw{font-size:11px;color:var(--text2);text-transform:uppercase;letter-spacing:.06em}.day .dn{font-family:var(--display);font-weight:800;font-size:19px}.day .bar{width:34px;height:4px;background:var(--off)}
+.day[aria-pressed="true"]{background:var(--ink);color:var(--paper);border-color:var(--ink)}.day[aria-pressed="true"] .dw{color:var(--paper)}
+.tl{display:block;width:100%;touch-action:none;cursor:ew-resize;user-select:none}
+.tip{position:absolute;z-index:20;max-width:280px;background:var(--paper);color:var(--ink);border:.5px solid var(--ink);padding:10px 12px;font-size:14px;line-height:1.4;box-shadow:0 4px 16px rgba(0,0,0,.15);pointer-events:auto}
+.tip b{display:block;font-size:15px;margin-bottom:2px}.tip a{display:inline-block;margin-top:6px;min-height:24px}
+.chosen{font-family:var(--display);font-weight:800;font-size:clamp(20px,3.2vw,26px);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.who{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:6px 0;border-bottom:.5px solid var(--ghost)}
+.who .lt{font-variant-numeric:tabular-nums;color:var(--text2);font-size:14px;text-align:right}
+.who .why{grid-column:1/-1;font-size:13px;color:var(--text2)}
+.lvl{display:inline-block;font-family:var(--display);font-weight:700;font-size:11px;letter-spacing:.04em;text-transform:uppercase;padding:1px 6px;margin-left:6px;color:#1A1A1A}
+.lvl.f{background:var(--full)}.lvl.p{background:var(--part)}.lvl.u{background:var(--push);color:var(--ink)}.lvl.x{background:var(--off);color:var(--text2)}
+.verdict{font-family:var(--display);font-weight:700;padding:8px 10px;margin-top:8px}.verdict.ok{background:var(--spark);color:var(--spark-ink)}.verdict.no{background:var(--surface);color:var(--text2)}.verdict.most{background:var(--most);color:var(--ink)}
+.key{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--text2);margin-top:6px}.key i{display:inline-block;width:12px;height:12px;vertical-align:-2px;margin-right:5px;border:.5px solid var(--mist)}
+.muted{color:var(--text2);font-size:14px}
+.note{padding:12px 14px;background:var(--surface);font-size:15px}.note.ok{background:var(--spark);color:var(--spark-ink)}.note.bad{color:var(--bad)}
+.person{padding:8px 0;border-bottom:.5px solid var(--ghost)}.person b{font-family:var(--display)}
+.ed-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 0;border-bottom:.5px solid var(--ghost)}
+.dsel{display:flex;gap:2px}.dsel button{width:32px;min-height:32px;font-family:var(--display);font-weight:700;font-size:12px;border:.5px solid var(--mist);background:var(--paper);color:var(--text2);cursor:pointer}
+.dsel button[aria-pressed="true"]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.x{background:none;border:0;color:var(--text2);text-decoration:underline;cursor:pointer;font-size:13px;min-height:32px}
+.mylink{word-break:break-all;font-size:13px;background:var(--surface);padding:8px 10px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="brand" href="/">Canopy</a>
+    <div class="row" id="teams" style="margin-top:8px" hidden></div>
+    <p style="margin:0 0 6px"><a id="back" href="/space.html">Back to our space</a></p>
+    <h1 id="title">Our next time</h1>
+    <p class="lede">Everyone's day side by side, each in their own time zone. Tick who needs to be there, slide to a time, and see who is free. Each person sets their own timings with a private link.</p>
+  </header>
+
+  <p class="note" id="loading">Loading the team.</p>
+
+  <div id="app" hidden style="display:flex;flex-direction:column;gap:26px">
+    <section aria-labelledby="h-who">
+      <h2 id="h-who">Who needs to be there</h2>
+      <div class="row" id="people"></div>
+      <div class="row" style="margin-top:8px"><button class="btn small" id="all" type="button">Whole team</button><label class="muted" for="tz">Shown in</label><select id="tz"></select></div>
+      <div class="row" style="margin-top:8px"><label class="muted" for="topic">Topic</label><select id="topic"><option value="">No topic: everyone ticked is needed</option></select><button class="btn small" id="topicNew" type="button">New topic</button><button class="btn small" id="topicEdit" type="button" hidden>Change this topic</button></div>
+      <div id="topicForm" hidden class="person" style="margin-top:8px"><div class="row"><input type="text" id="tName" placeholder="Topic, e.g. Funding" aria-label="Topic name" maxlength="60"></div>
+        <p class="muted" style="margin:6px 0">For each person: <b>Needed</b> (the time has to suit them), <b>Welcome</b> (invited, not required), or not invited.</p><div id="tPeople"></div>
+        <div class="row" style="margin-top:8px"><button class="btn spark small" id="tSave" type="button">Save topic</button><button class="btn small" id="tDel" type="button" hidden>Delete topic</button><button class="btn small" id="tCancel" type="button">Cancel</button></div><p class="note" id="tOut" hidden></p></div>
+      <div class="row" style="margin-top:10px"><button class="btn spark" id="first" type="button">Find the next time everyone is free</button></div>
+      <p class="note" id="firstOut" hidden aria-live="polite"></p>
+    </section>
+
+    <section aria-labelledby="h-day">
+      <h2 id="h-day">Pick a day</h2>
+      <div class="days" id="days"></div>
+    </section>
+
+    <section aria-labelledby="h-time">
+      <h2 id="h-time">Slide to a time</h2>
+      <div class="seg" id="len" style="margin-bottom:10px"><button data-v="30">30 min</button><button data-v="45">45 min</button><button data-v="60">1 hour</button><button data-v="90">90 min</button></div>
+      <div style="position:relative"><svg class="tl" id="tl" tabindex="0" role="slider" aria-label="Meeting time" aria-valuetext=""></svg><div id="tip" class="tip" hidden role="tooltip"></div></div>
+      <div class="key"><span><i style="background:var(--full)"></i>Free</span><span><i style="background:var(--part)"></i>Can, but prefer not</span><span><i style="background:var(--push)"></i>At a push</span><span><i style="background:var(--off)"></i>Not available</span><span><i style="background:var(--spark)"></i>Everyone free</span><span><i style="background:var(--most)"></i>Most free</span></div>
+      <div class="row" id="mineRow" hidden style="margin-top:8px"><button class="btn small" id="mine" type="button">Show my own Google Calendar here</button><span class="muted">Only you see it. It goes from Google to this screen, never to One Button.</span></div>
+      <p class="note" id="mineOut" hidden></p>
+      <div class="row" style="margin-top:8px"><a class="btn small" id="gcalOpen" href="https://calendar.google.com/calendar/r" target="_blank" rel="noopener" hidden>Open my Google Calendar on this day</a></div>
+      <details id="agenda" hidden style="margin-top:8px"><summary class="btn small" style="display:inline-block">My whole calendar, next two weeks</summary><div id="agendaList" style="margin-top:8px"></div></details>
+      <datalist id="whyList"><option value="tired by then"><option value="with the kids"><option value="family time"><option value="social time"><option value="meals"><option value="deep work, rather not break it"><option value="school run"><option value="exercise"><option value="travelling"><option value="early for me"><option value="late for me"><option value="weekend"></datalist>
+      <div style="margin-top:14px"><div class="chosen" id="chosen"></div><div id="readout"></div></div>
+      <div class="row" style="margin-top:10px"><button class="btn" id="copy" type="button">Copy this time</button><button class="btn spark" id="invite" type="button" hidden>Invite everyone</button></div>
+      <div id="invForm" hidden class="person" style="margin-top:8px"><div class="row"><input type="text" id="iTitle" placeholder="Meeting name" aria-label="Meeting name" maxlength="120"></div>
+        <textarea id="iAbout" placeholder="What it is about (optional)" aria-label="About" maxlength="1000" style="margin-top:6px;width:100%;min-height:60px"></textarea>
+        <div id="iWho" style="margin-top:6px"></div>
+        <div class="row" style="margin-top:8px"><button class="btn spark small" id="iSend" type="button">Send invitations</button><button class="btn small" id="iCancel" type="button">Cancel</button></div><p class="note" id="iOut" hidden></p></div>
+      <textarea id="copyText" aria-label="Time to share" hidden></textarea>
+    </section>
+
+    <section aria-labelledby="h-wait" id="waitSec" hidden>
+      <h2 id="h-wait">Still to add their calendar</h2>
+      <div id="waiting"></div>
+    </section>
+
+    <section aria-labelledby="h-notes">
+      <h2 id="h-notes">How each person works</h2>
+      <div id="notes"></div>
+    </section>
+
+    <section aria-labelledby="h-me">
+      <h2 id="h-me">Your timings</h2>
+      <div id="joinBox">
+        <p class="muted">On this team? Add your name and a calendar link, and your row appears above.</p>
+        <div class="row"><input type="text" id="joinName" placeholder="Your name" aria-label="Your name" maxlength="60" autocomplete="name"></div>
+        <div class="row" style="margin-top:8px"><input type="text" id="joinCal" placeholder="Calendar link: Calendly, Apple or Outlook link, or your Google email" aria-label="Calendar link" maxlength="400"></div>
+        <div id="joinHelp"></div>
+        <div class="row"><button class="btn spark" id="join" type="button">Add me</button></div>
+      </div>
+      <div id="meBox" hidden></div>
+      <p class="note" id="meOut" hidden></p>
+    </section>
+
+    <section aria-labelledby="h-new" id="newSec" hidden>
+      <h2 id="h-new">Start another team</h2>
+      <p class="muted">For another group you're in. You come with your own timings, and the people you name get places kept for them to add their calendars.</p>
+      <div class="row"><input type="text" id="newName" placeholder="Team name, e.g. Metamyth core" aria-label="Team name" maxlength="60"></div>
+      <textarea id="newPeople" style="margin-top:8px;min-height:70px" placeholder="Other people's names, one per line or separated by commas" aria-label="Other people's names"></textarea>
+      <div class="row" style="margin-top:8px"><button class="btn spark" id="newGo" type="button">Start the team</button></div>
+      <p class="note" id="newOut" hidden></p>
+    </section>
+  </div>
+</div>
+
+<script>
+(()=>{
+const API='https://us-central1-canopy-website-ef7a8.cloudfunctions.net/oneButton/team';
+const ONE_BUTTON='251358351530-compute@developer.gserviceaccount.com';
+const HOUR=36e5,MIN=6e4,Q=15*MIN,NS='http://www.w3.org/2000/svg';
+const DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const LEVEL={f:'Free',p:'Prefer not',u:'At a push',x:'Not available'},COL={f:'full',p:'part',u:'push',x:'off'},RANK={x:0,u:1,p:2,f:3};
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmts={},offC=new Map();
+function fmt(tz){return fmts[tz]||(fmts[tz]=new Intl.DateTimeFormat('en-GB',{timeZone:tz,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}))}
+function offMin(t,tz){const k=tz+'|'+Math.floor(t/HOUR);if(offC.has(k))return offC.get(k);const p={};for(const x of fmt(tz).formatToParts(new Date(t)))p[x.type]=+x.value;const v=Math.round((Date.UTC(p.year,p.month-1,p.day,p.hour%24,p.minute,p.second)-Math.floor(t/1000)*1000)/MIN);offC.set(k,v);return v}
+function zoned(y,m,d,h,mi,tz){const g=Date.UTC(y,m-1,d,h,mi);const t=g-offMin(g,tz)*MIN;return g-offMin(t,tz)*MIN}
+const loc=(t,tz)=>new Date(t+offMin(t,tz)*MIN),pad=n=>String(n).padStart(2,'0');
+const clock=(t,tz)=>{const d=loc(t,tz);return pad(d.getUTCHours())+':'+pad(d.getUTCMinutes())};
+const dayLbl=(t,tz)=>{const d=loc(t,tz);return DOW[d.getUTCDay()]+' '+d.getUTCDate()+' '+MON[d.getUTCMonth()]};
+const city=tz=>(String(tz).split('/').pop()||tz).replace(/_/g,' ');
+const SLUG=new URLSearchParams(location.search).get('s')||'',WEAVE='https://canopy-website-ef7a8.web.app/api/weave-trust';
+let WTOK=()=>'',SPACE_ME=null,HOST=false;
+const hostKey=()=>{try{return JSON.parse(localStorage.getItem('ob-key')||'""')}catch(e){return ''}};
+// this page is one shared space: "view" reads both people, "me" saves your own timings (kept once, used in every space)
+const post=async(path,b)=>{const r={view:'time',me:'timeme'}[path];if(!r)return{ok:false,d:{error:'Not available in a shared space.'}};
+  if(path==='me'&&!b.profile)return{ok:!!SPACE_ME,d:{me:SPACE_ME}};
+  const body={slug:SLUG,token:WTOK(),...(b.profile?{profile:b.profile}:{})},h={'content-type':'application/json'};if(!body.token&&hostKey())h['x-ob-key']=hostKey();
+  const res=await fetch('/api/space/'+r,{method:'POST',headers:h,body:JSON.stringify(body)}).catch(()=>null);if(!res)return{ok:false,d:{error:'Could not reach One Button.'}};
+  const d=await res.json().catch(()=>({}));
+  if(path==='view'&&res.ok){HOST=d.host;SPACE_ME=d.me;d.name=d.host?`You and ${d.space}`:`You and Jay`}
+  return{ok:res.ok,d}};
+
+const Q_=new URLSearchParams(location.search),T='',TEAM='space-'+SLUG;
+let K='';
+let ROWS=[],MOM=[],MINE=[],MYMAIL='',SEL=new Set(),TZ=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',LEN=60,DAY0=null,AT=null,ME=null;
+const levelAt=(r,t)=>{for(const x of r.runs)if(t>=x.s&&t<x.e)return x;return{l:'x',w:'not known yet'}};
+const worst=(r,s,e)=>{let w=null;for(let t=s;t<e;t+=Q){const v=levelAt(r,t);if(!w||RANK[v.l]<RANK[w.l])w=v}return w};
+const chosen=()=>ROWS.filter(r=>SEL.has(r.id));
+const allOk=(s,e)=>chosen().length>0&&chosen().every(r=>worst(r,s,e).l!=='x');
+const allFree=(s,e)=>chosen().length>0&&chosen().every(r=>['f','p'].includes(worst(r,s,e).l));
+
+/* ---------- people, days ---------- */
+function renderPeople(){
+  const box=$('#people');box.innerHTML='';
+  ROWS.forEach(r=>{const b=document.createElement('button');b.type='button';b.className='chip';b.setAttribute('aria-pressed',SEL.has(r.id));
+    const role=TOPIC?(TOPIC.need.includes(r.id)?'needed':TOPIC.welcome.includes(r.id)?'welcome':''):'';
+    b.innerHTML=`${esc(r.name)} <span class="z">${role?role+' · ':''}${esc(city(r.tz))}</span>`;b.onclick=()=>{SEL.has(r.id)?SEL.delete(r.id):SEL.add(r.id);renderPeople();renderDays();draw()};box.appendChild(b)});
+  // people with a place kept but no calendar yet: named here too, tap to go to their "add my calendar"
+  PENDING.forEach((r,i)=>{const b=document.createElement('button');b.type='button';b.className='chip add';b.setAttribute('aria-label',`${r.name}: add calendar`);
+    b.innerHTML=`${esc(r.name)} <span class="z">+ add calendar</span>`;b.onclick=()=>{const el=document.querySelector(`#waiting [data-w="${i}"]`);if(el){el.scrollIntoView({behavior:'smooth',block:'center'});el.querySelector('[data-open]').click()}};box.appendChild(b)});
+  const tzs=[...new Set([Intl.DateTimeFormat().resolvedOptions().timeZone,...ROWS.map(r=>r.tz)])];
+  $('#tz').innerHTML=tzs.map(z=>`<option value="${esc(z)}"${z===TZ?' selected':''}>${esc(city(z))}</option>`).join('');
+}
+function dayStart(k){const d=loc(Date.now(),TZ);return zoned(d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate()+k,0,0,TZ)}
+function firstOk(t0,t1,strict){for(let t=Math.max(t0,Math.ceil(Date.now()/Q)*Q);t+LEN*MIN<=t1;t+=Q)if(strict==='most'?most(t,t+LEN*MIN):strict?allFree(t,t+LEN*MIN):allOk(t,t+LEN*MIN))return t;return null}
+// most of the team free (more than half, three or more ticked): an invitation for the rest to look again
+const freeOnes=(s,e)=>chosen().filter(r=>['f','p'].includes(worst(r,s,e).l));
+const most=(s,e)=>chosen().length>=3&&freeOnes(s,e).length*2>chosen().length;
+function renderDays(){
+  const box=$('#days');box.innerHTML='';
+  for(let k=0;k<14;k++){const t0=dayStart(k),t1=dayStart(k+1),f=firstOk(t0,t1,true),o=f??firstOk(t0,t1,false),d=loc(t0+12*HOUR,TZ),b=document.createElement('button');
+    b.type='button';b.className='day';b.setAttribute('aria-pressed',DAY0===t0);b.setAttribute('aria-label',dayLbl(t0+12*HOUR,TZ)+(f!=null?', everyone free at some point':o!=null?', possible at a push':', no shared time'));
+    b.innerHTML=`<span class="dw">${DOW[d.getUTCDay()]}</span><span class="dn">${d.getUTCDate()}</span><span class="bar" style="background:${f!=null?'var(--spark)':o!=null?'var(--push)':'var(--off)'}"></span>`;
+    b.onclick=()=>{DAY0=t0;AT=(f??o)??t0+12*HOUR;renderDays();draw()};box.appendChild(b)}
+}
+
+/* ---------- timelines ---------- */
+function el(tag,a,p){const e=document.createElementNS(NS,tag);for(const k in a)e.setAttribute(k,a[k]);p&&p.appendChild(e);return e}
+const G={L:150,W:820,top:26,rh:34,h:24};
+function draw(){
+  const mom=MOM.filter(m=>m.e>DAY0&&m.s<DAY0+24*HOUR),svg=$('#tl'),rows=chosen(),n=rows.length+1+(mom.length?1:0),H=G.top+n*G.rh+24,t0=DAY0,t1=t0+24*HOUR,X=t=>G.L+(t-t0)/(t1-t0)*G.W;
+  svg.setAttribute('viewBox',`0 0 1000 ${H}`);svg.innerHTML='';
+  const defs=el('defs',{},svg),pat=el('pattern',{id:'hatch',width:8,height:8,patternUnits:'userSpaceOnUse',patternTransform:'rotate(45)'},defs);
+  el('rect',{width:8,height:8,fill:'var(--push)'},pat);el('line',{x1:0,y1:0,x2:0,y2:8,stroke:'var(--off)','stroke-width':4},pat);
+  const txt=(x,y,s,o)=>{const e=el('text',{x,y,'font-size':o&&o.size||12,fill:o&&o.fill||'var(--text2)','font-weight':o&&o.w||400,'font-family':'Inter, system-ui, sans-serif'},svg);e.textContent=s;return e};
+  // hour labels sit centred on their line, with a tick, so 09:00 is exactly where the line is
+  for(let t=t0;t<=t1;t+=3*HOUR){const lb=txt(X(t),G.top-12,clock(t,TZ),{fill:'var(--ink)'});lb.setAttribute('text-anchor',t===t0?'start':t===t1?'end':'middle');el('line',{x1:X(t),y1:G.top-8,x2:X(t),y2:G.top-2,stroke:'var(--ink)','stroke-width':1.2},svg)}
+  const band=(y,fillAt)=>{let a=t0,f=fillAt(t0);for(let t=t0+Q;t<=t1;t+=Q){const g=t<t1?fillAt(t):null;if(g!==f){if(f)el('rect',{x:X(a),y,width:X(t)-X(a),height:G.h,fill:f},svg);a=t;f=g}}};
+  rows.forEach((r,i)=>{const y=G.top+i*G.rh;txt(0,y+11,r.name.length>16?r.name.slice(0,15)+'…':r.name,{fill:'var(--ink)',w:600,size:13});txt(0,y+24,city(r.tz),{size:11});
+    el('rect',{x:G.L,y,width:G.W,height:G.h,fill:'var(--unk)'},svg);band(y,t=>{const l=levelAt(r,t).l;return l==='u'?'url(#hatch)':'var(--'+COL[l]+')'});
+    // your own row, once you show your calendar: your real meetings, named, on top of what the team sees
+    if(ME&&r.id===ME.id)MINE.filter(m=>m.e>t0&&m.s<t1&&!m.day).forEach(m=>{const a=X(Math.max(m.s,t0)),b=X(Math.min(m.e,t1)),g=el('g',{},svg);
+      el('rect',{x:a,y:y+2,width:Math.max(4,b-a),height:G.h-4,rx:3,fill:'var(--ink)','fill-opacity':.85,stroke:'var(--paper)','stroke-width':1},g);el('title',{},g).textContent=m.t;
+      g.style.cursor='pointer';g.addEventListener('pointerdown',ev=>{ev.stopPropagation();if(ev.pointerType!=='mouse')showTip(m,r,ev)});
+      g.addEventListener('pointerenter',ev=>{if(ev.pointerType==='mouse')showTip(m,r,ev)});g.addEventListener('pointerleave',ev=>{if(ev.pointerType==='mouse')hideTip()});
+      if(m.link)g.addEventListener('click',ev=>{if(ev.pointerType==='mouse'||!ev.pointerType)window.open(m.link,'_blank','noopener')});
+      if(b-a>40)txt(a+4,y+16,m.t.length>(b-a)/7?m.t.slice(0,Math.max(1,Math.floor((b-a)/7)-1))+'…':m.t,{fill:'var(--paper)',size:11})});
+    const pl=placeOf(r);if(pl)for(const m of MOM){if(!m.at||m.day)continue;const lt=sameRising(m.s,m.at,pl);if(lt==null||lt+(m.e-m.s)<t0||lt>t1)continue;
+      const g=el('g',{},svg);el('rect',{x:X(Math.max(lt,t0)),y:y-3,width:Math.max(4,X(Math.min(lt+m.e-m.s,t1))-X(Math.max(lt,t0))),height:4,fill:'var(--gold)'},g);el('title',{},g).textContent=`${m.t}: ${signOf(ascDeg(m.s,m.at.lat,m.at.lon))} rises here at ${clock(lt,r.tz)} ${pl.name}${pl.approx?' (place approximate)':''}`}});
+  const y=G.top+rows.length*G.rh;txt(0,y+16,'Everyone',{fill:'var(--ink)',w:700,size:13});el('rect',{x:G.L,y,width:G.W,height:G.h,fill:'var(--surface)'},svg);
+  band(y,t=>allFree(t,t+Q)?'var(--spark)':allOk(t,t+Q)?'url(#hatch)':most(t,t+Q)?'var(--most)':null);
+  if(mom.length){const my=y+G.rh;txt(0,my+16,(mom[0].of||'Moments')+(mom[0].at&&mom[0].at.name?' · '+mom[0].at.name:''),{fill:'var(--ink)',w:700,size:13});
+    mom.forEach(m=>{const a=X(Math.max(m.s,t0)),b=X(Math.min(m.e,t1)),g=el('g',{},svg);el('rect',{x:a,y:my,width:Math.max(4,b-a),height:G.h,fill:'var(--gold)','fill-opacity':m.day?.25:.85},g);el('title',{},g).textContent=m.t;
+      if(b-a>60){const e=txt(a+4,my+16,m.t.length>(b-a)/7?m.t.slice(0,Math.floor((b-a)/7)-1)+'…':m.t,{fill:'var(--ink)',size:11})}})}
+  // hour lines drawn over the colours: faint every hour, stronger every three hours
+  for(let t=t0+HOUR;t<t1;t+=HOUR){const big=(t-t0)%(3*HOUR)===0;el('line',{x1:X(t),y1:G.top-2,x2:X(t),y2:G.top+n*G.rh-6,stroke:'var(--ink)','stroke-opacity':big?.45:.15,'stroke-width':big?1.2:1,'pointer-events':'none'},svg)}
+  const s=AT,e=s+LEN*MIN,a=X(Math.max(s,t0)),w=Math.max(6,X(Math.min(e,t1))-a);
+  el('rect',{x:a,y:G.top-6,width:w,height:n*G.rh+2,fill:'var(--spark)','fill-opacity':.3,stroke:'var(--ink)','stroke-width':1.6},svg);
+  el('rect',{x:a-2,y:G.top+4,width:4,height:n*G.rh-18,fill:'var(--ink)'},svg);el('rect',{x:a+w-2,y:G.top+4,width:4,height:n*G.rh-18,fill:'var(--ink)'},svg);
+  $('#chosen').textContent=`${dayLbl(s,TZ)}, ${clock(s,TZ)} to ${clock(e,TZ)} ${city(TZ)} time`;
+  let h='';rows.forEach(r=>{const v=worst(r,s,e),mine=ME&&r.id===ME.id?MINE.filter(m=>m.s<e&&m.e>s):[];h+=`<div class="who"><span>${esc(r.name)}<span class="lvl ${v.l}">${LEVEL[v.l]}</span></span><span class="lt">${clock(s,r.tz)} to ${clock(e,r.tz)} ${esc(city(r.tz))}</span>${mine.map(m=>`<span class="why">Your calendar: <b>${esc(m.t)}</b>${m.day?' (all day)':` ${clock(m.s,r.tz)} to ${clock(m.e,r.tz)}`}${m.link?` · <a href="${esc(m.link)}" target="_blank" rel="noopener">open to move it</a>`:''}</span>`).join('')}${v.w?`<span class="why">${esc(v.w)}</span>`:''}</div>`});
+  if(!rows.some(r=>ME&&r.id===ME.id))MINE.filter(m=>m.s<e&&m.e>s).forEach(m=>{h+=`<div class="who"><span>My calendar<span class="lvl x">${esc(m.t)}</span></span>${m.day?'<span class="lt">all day</span>':`<span class="lt">${clock(m.s,TZ)} to ${clock(m.e,TZ)} ${esc(city(TZ))}</span>`}${m.link?`<span class="why"><a href="${esc(m.link)}" target="_blank" rel="noopener">Open in Google Calendar to change or move it</a></span>`:''}</div>`});
+  MOM.filter(m=>m.at&&!m.day).forEach(m=>{const deg=ascDeg(m.s,m.at.lat,m.at.lon),hits=[];let any=m.s<e&&m.e>s;
+    rows.forEach(r=>{const pl=placeOf(r),lt=pl&&sameRising(m.s,m.at,pl);if(lt==null)return;if(lt<e&&lt+(m.e-m.s)>s)any=true;hits.push(`${esc(r.name)} (${esc(pl.name)}${pl.approx?', approx.':''}): ${clock(lt,r.tz)} to ${clock(lt+m.e-m.s,r.tz)} their time`)});
+    if(any)h+=`<div class="who"><span>${esc(m.t)}<span class="lvl" style="background:var(--gold);color:#111">${signOf(deg)} rising</span></span><span class="lt">worked out for ${esc(m.at.name||'')}: ${clock(m.s,TZ)} ${esc(city(TZ))} time</span><span class="why">Same rising degree where each person is: ${hits.join(' · ')}.<br>The rising sign matches, but the Moon and planets will have moved. For a true election, check with an ephemeris.</span></div>`});
+  MOM.filter(m=>m.s<e&&m.e>s&&!m.at).forEach(m=>{h+=`<div class="who"><span>${esc(m.of||'Moment')}<span class="lvl" style="background:var(--gold);color:#111">${esc(m.t)}</span></span>${m.day?'<span class="lt">all day</span>':`<span class="lt">${clock(m.s,TZ)} to ${clock(m.e,TZ)} ${esc(city(TZ))}</span>`}</div>`});
+  h+=rows.length?(allFree(s,e)?'<div class="verdict ok">Everyone is free for all of it.</div>':allOk(s,e)?'<div class="verdict ok">Everyone can make it, some at a push.</div>':most(s,e)?mostVerdict(s,e):'<div class="verdict no">Not everyone can make it.</div>'):'<p class="muted">Tick at least one person.</p>';
+  $('#readout').innerHTML=h;svg.setAttribute('aria-valuetext',$('#chosen').textContent);
+  document.querySelectorAll('#len button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===LEN));
+  const gl=$('#gcalOpen');if(gl&&ME){const d=loc(DAY0+12*HOUR,TZ);gl.hidden=false;gl.href=`https://calendar.google.com/calendar/r/day/${d.getUTCFullYear()}/${d.getUTCMonth()+1}/${d.getUTCDate()}${MYMAIL?"?authuser="+encodeURIComponent(MYMAIL):""}`}
+}
+(()=>{const svg=$('#tl');let drag=false,raf=0;
+  const at=e=>{const r=svg.getBoundingClientRect(),f=((e.clientX-r.left)/r.width*1000-G.L)/G.W;return DAY0+Math.max(0,Math.min(1,f))*24*HOUR-LEN*MIN/2};
+  const set=t=>{AT=Math.max(DAY0,Math.min(DAY0+24*HOUR-LEN*MIN,Math.round(t/Q)*Q));cancelAnimationFrame(raf);raf=requestAnimationFrame(draw);$('#copyText').hidden=true};
+  svg.addEventListener('pointerdown',e=>{drag=true;svg.setPointerCapture(e.pointerId);set(at(e))});svg.addEventListener('pointermove',e=>{if(drag)set(at(e))});
+  svg.addEventListener('pointerup',()=>drag=false);svg.addEventListener('pointercancel',()=>drag=false);
+  svg.addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();set(AT+(e.key==='ArrowRight'?1:-1)*(e.shiftKey?HOUR:Q))}});
+})();
+$('#first').onclick=()=>{const out=$('#firstOut'),keep=LEN,find=()=>{for(let k=0;k<14;k++){const t0=dayStart(k),f=firstOk(t0,dayStart(k+1),true);if(f!=null)return[t0,f]}return null};
+  let hit=find(),note='';
+  if(!hit)for(const l of[45,30].filter(l=>l<keep)){LEN=l;hit=find();if(hit){note=`No ${keep} minutes free for everyone in the next two weeks. This is the first ${l} minutes.`;break}}
+  if(hit){document.querySelectorAll('#len button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===LEN));DAY0=hit[0];AT=hit[1];renderDays();draw();out.hidden=!note;out.className='note';out.textContent=note;$('#h-time').scrollIntoView({behavior:'smooth'});return}
+  LEN=keep;
+  // nobody-left-out time not there: offer the first time most are free, so the rest can look again
+  for(let k=0;k<14;k++){const t0=dayStart(k),f=firstOk(t0,dayStart(k+1),'most');if(f!=null){DAY0=t0;AT=f;renderDays();draw();out.hidden=false;out.className='note';out.textContent=`No time in the next two weeks when everyone is free, even for 30 minutes. This is the first time most of you are: ask the others below if they can move something.`;$('#h-time').scrollIntoView({behavior:'smooth'});return}}
+  out.hidden=false;out.className='note bad';out.textContent='No time in the next two weeks when everyone, or even most of you, are free. Untick someone and try again.'};
+function mostVerdict(s,e){const free=freeOnes(s,e),miss=chosen().filter(r=>!free.includes(r));
+  const ask=`Most of us are free ${dayLbl(s,TZ)}, ${clock(s,TZ)} to ${clock(e,TZ)} ${city(TZ)} time (${free.map(r=>r.name).join(', ')}). ${miss.map(r=>r.name).join(' and ')}: could you move something to make it? ${location.origin}${location.pathname}?t=${T}`;
+  setTimeout(()=>{const b=$('#askMove');if(b)b.onclick=()=>{try{navigator.clipboard.writeText(ask).then(()=>b.textContent='Copied',()=>b.textContent='Copy failed')}catch(x){}}});
+  return `<div class="verdict most">${free.length} of ${chosen().length} are free. Not free: ${miss.map(r=>esc(r.name)).join(', ')}.</div><p class="muted" style="margin:6px 0">An invitation to look again, not a booking.</p><button class="btn small" id="askMove" type="button">Copy a note asking them to look again</button>`}
+$('#copy').onclick=()=>{const s=AT,e=s+LEN*MIN,ta=$('#copyText');ta.value=`Team call: ${dayLbl(s,TZ)}\n`+chosen().map(r=>`${r.name}: ${clock(s,r.tz)} to ${clock(e,r.tz)} ${city(r.tz)}`).join('\n');ta.hidden=false;
+  const b=$('#copy');try{navigator.clipboard.writeText(ta.value).then(()=>b.textContent='Copied',()=>{ta.select();b.textContent='Selected, press copy'})}catch(x){ta.select()}};
+document.querySelectorAll('#len button').forEach(b=>b.onclick=()=>{LEN=+b.dataset.v;AT=Math.min(AT,DAY0+24*HOUR-LEN*MIN);renderDays();draw()});
+$('#all').onclick=()=>{SEL=new Set(ROWS.map(r=>r.id));renderPeople();renderDays();draw()};
+$('#tz').onchange=e=>{TZ=e.target.value;DAY0=null;start()};
+
+/* ---------- places kept for people who have not added a calendar ---------- */
+let PENDING=[];
+const HOWTO=`<details class="howto"><summary>How do I get my calendar link?</summary>
+  <p><b>Google Calendar</b> (on a computer): click the gear, then Settings. On the left under "Settings for my calendars", click your calendar. Under <b>Share with specific people</b>, add <b>${ONE_BUTTON}</b> and choose <b>See only free/busy (hide details)</b>. Then paste <b>your Google email</b> here. Only busy and free times can be seen, never your events.</p>
+  <p class="muted">Don't use Google's "Secret address in iCal format": it shows all your event details to anyone who has it. The "Public URL" links only work if your calendar is public.</p>
+  <p><b>Apple Calendar</b>: on a Mac, right-click the calendar, Share Calendar, tick <b>Public Calendar</b>, copy the link (webcal://…). On iPhone: Calendars, tap (i) next to the calendar, turn on Public Calendar, Share Link.</p>
+  <p><b>Outlook</b>: Settings, Calendar, Shared calendars, <b>Publish a calendar</b>, choose "Can view when I'm busy", Publish, copy the ICS link.</p>
+  <p><b>Calendly</b>: your meeting link, like calendly.com/you/30min.</p>
+  <p class="muted">Only free and busy times are used here, never what your events are. You will see straight away whether it worked.</p></details>`;
+const checkMsg=(c,good)=>c&&!c.ok?['note bad',`Saved, but your calendar could not be read (${c.why}). Open "How do I get my calendar link?" for the steps.`]:['note ok',good];
+/* ---------- my own calendar, private: Google sign-in in this browser only ---------- */
+const GCID='251358351530-i74f3blkcefbki7lv9cadvqeinrna3j5.apps.googleusercontent.com';
+$('#mine').onclick=()=>{const b=$('#mine'),out=$('#mineOut');b.disabled=true;b.textContent='Opening Google';
+  const fail=m=>{b.disabled=false;b.textContent='Show my own Google Calendar here';out.hidden=false;out.className='note bad';out.textContent=m};
+  const go=()=>google.accounts.oauth2.initTokenClient({client_id:GCID,scope:'https://www.googleapis.com/auth/calendar.events.readonly',
+    error_callback:()=>fail('Google sign-in was closed. Try again.'),
+    callback:async r=>{if(!r.access_token)return fail('Google did not give access.');b.textContent='Reading';
+      const t0=Date.now()-864e5,q=new URLSearchParams({singleEvents:'true',orderBy:'startTime',maxResults:'500',timeMin:new Date(t0).toISOString(),timeMax:new Date(t0+16*864e5).toISOString()});
+      const x=await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events?'+q,{headers:{Authorization:'Bearer '+r.access_token}}).then(r=>r.ok?r.json():null).catch(()=>null);
+      if(!x)return fail('Could not read your calendar.');MYMAIL=x.summary&&x.summary.includes('@')?x.summary:'';
+      MINE=(x.items||[]).filter(e=>e.status!=='cancelled'&&e.start&&e.transparency!=='transparent'&&!(e.attendees||[]).some(a=>a.self&&a.responseStatus==='declined'))
+        .map(e=>({...(e.start.dateTime?{s:Date.parse(e.start.dateTime),e:Date.parse(e.end.dateTime),day:false}:{s:zoned(...e.start.date.split('-').map(Number),0,0,TZ),e:zoned(...e.end.date.split('-').map(Number),0,0,TZ),day:true}),t:e.summary||'(no title)',link:/^https:\/\/(www\.)?google\.com\/calendar\//.test(e.htmlLink||'')?e.htmlLink:''}));
+      b.disabled=false;b.textContent='Refresh my calendar';out.hidden=false;out.className='note ok';out.textContent=`Your ${MINE.length} meetings now show in your own row, with their names. Only on this screen; gone when you close the page.`;renderAgenda();draw()}}).requestAccessToken();
+  if(window.google&&google.accounts)return go();
+  const sc=document.createElement('script');sc.src='https://accounts.google.com/gsi/client';sc.onload=go;sc.onerror=()=>fail('Could not reach Google.');document.head.appendChild(sc)};
+/* ---------- where people are, and rising signs ---------- */
+// rough places for time zones, used only until someone's own place is known
+const TZPOS={'Europe/Rome':[41.9,12.5,'Rome'],'Europe/Berlin':[52.5,13.4,'Berlin'],'Europe/London':[51.5,-0.1,'London'],'Europe/Paris':[48.9,2.4,'Paris'],'Europe/Madrid':[40.4,-3.7,'Madrid'],'Europe/Lisbon':[38.7,-9.1,'Lisbon'],'Europe/Amsterdam':[52.4,4.9,'Amsterdam'],'Europe/Athens':[38,23.7,'Athens'],'Africa/Cairo':[30.0,31.2,'Cairo'],'Asia/Dubai':[25.2,55.3,'Dubai'],'Asia/Kolkata':[28.6,77.2,'Delhi'],'Asia/Bangkok':[13.8,100.5,'Bangkok'],'Asia/Tokyo':[35.7,139.7,'Tokyo'],'Australia/Sydney':[-33.9,151.2,'Sydney'],'America/New_York':[40.7,-74,'New York'],'America/Chicago':[41.9,-87.6,'Chicago'],'America/Denver':[39.7,-105,'Denver'],'America/Los_Angeles':[37.8,-122.4,'San Francisco'],'America/Sao_Paulo':[-23.6,-46.6,'São Paulo'],'America/Mexico_City':[19.4,-99.1,'Mexico City']};
+const placeOf=r=>r.place?{...r.place,approx:false}:TZPOS[r.tz]?{lat:TZPOS[r.tz][0],lon:TZPOS[r.tz][1],name:TZPOS[r.tz][2],approx:true}:null;
+const SIGNS=['Aries','Taurus','Gemini','Cancer','Leo','Virgo','Libra','Scorpio','Sagittarius','Capricorn','Aquarius','Pisces'];
+function ascDeg(t,lat,lon){const jd=t/864e5+2440587.5,T=(jd-2451545)/36525,R=Math.PI/180,th=((280.46061837+360.98564736629*(jd-2451545)+lon)%360+360)%360*R,e=(23.4393-0.013*T)*R;
+  return((Math.atan2(Math.cos(th),-(Math.sin(th)*Math.cos(e)+Math.tan(lat*R)*Math.sin(e)))/R)%360+360)%360}
+const signOf=d=>`${SIGNS[Math.floor(d/30)]} ${Math.floor(d%30)}°`;
+// when the same rising degree comes up at another place: the crossing nearest the original time
+function sameRising(t,from,to){const A=ascDeg(t,from.lat,from.lon),diff=x=>((ascDeg(x,to.lat,to.lon)-A+540)%360)-180;let best=null;
+  for(let x=t-14*HOUR;x<t+14*HOUR;x+=2*MIN){const a=diff(x),b=diff(x+2*MIN);if(a<=0&&b>0&&b-a<90){let lo=x,hi=x+2*MIN;for(let i=0;i<12;i++){const m=(lo+hi)/2;diff(m)<=0?lo=m:hi=m}if(best==null||Math.abs(lo-t)<Math.abs(best-t))best=lo}}
+  return best==null?null:Math.round(best/MIN)*MIN}
+/* the viewer's own place: from their internet connection unless they set it */
+async function ipPlace(){for(const u of['https://get.geojs.io/v1/ip/geo.json','https://ipwho.is/']){try{const d=await fetch(u).then(r=>r.json());const lat=+d.latitude,lon=+d.longitude;if(Number.isFinite(lat)&&Number.isFinite(lon))return{lat,lon,name:d.city||d.region||d.country||'',how:'ip'}}catch(e){}}return null}
+async function savePlace(pl){const{ok,d}=await post('me',{k:K,profile:{place:pl}}).catch(()=>({ok:false,d:{}}));if(ok){ME=d.me;await load(true);renderPlace()}return ok}
+async function autoPlace(){if(HOST||!ME||(ME.place&&ME.place.how==='set'))return;const pl=await ipPlace();if(!pl)return;const o=ME.place;
+  if(!o||Math.abs(o.lat-pl.lat)>.3||Math.abs(o.lon-pl.lon)>.3)await savePlace(pl)}
+function renderPlace(){const b=$('#placeBox');if(!b||!ME)return;const pl=ME.place;
+  b.innerHTML=`<div class="row" style="gap:8px"><span>Where you are: <b>${esc(pl?pl.name||(pl.lat+', '+pl.lon):'not known yet')}</b> <span class="muted">${pl?pl.how==='set'?'(set by you)':'(from your internet connection)':''}</span></span><button class="btn small" type="button" id="plEdit">Travelling? Change it</button></div>
+  <div id="plForm" hidden style="margin-top:8px"><div class="row"><input type="text" id="plCity" placeholder="Town or city" aria-label="Town or city" maxlength="80"><button class="btn small" type="button" id="plSet">Set</button><button class="btn small" type="button" id="plGps">Use my location</button>${pl&&pl.how==='set'?'<button class="btn small" type="button" id="plAuto">Back to automatic</button>':''}</div><p class="note" id="plOut" hidden></p></div>
+  <p class="muted" style="margin:6px 0 0">Used for rising signs, to town level only.</p>`;
+  const out=m=>{const o=$('#plOut');o.hidden=false;o.className='note';o.textContent=m};
+  $('#plEdit').onclick=()=>{$('#plForm').hidden=false;$('#plCity').focus()};
+  $('#plSet').onclick=async()=>{const q=$('#plCity').value.trim();if(!q)return;const bt=$('#plSet');bt.disabled=true;bt.textContent='Finding';
+    const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent(q)).then(r=>r.json()).catch(()=>[]);bt.disabled=false;bt.textContent='Set';
+    if(!r[0])return out('Could not find that place. Try the town and country.');await savePlace({lat:+r[0].lat,lon:+r[0].lon,name:q,how:'set'})};
+  $('#plGps').onclick=()=>{const bt=$('#plGps');bt.disabled=true;bt.textContent='Finding';navigator.geolocation.getCurrentPosition(async p=>{await savePlace({lat:p.coords.latitude,lon:p.coords.longitude,name:'My location',how:'set'})},()=>{bt.disabled=false;bt.textContent='Use my location';out('Location was not shared. Type your town instead.')},{timeout:10000})};
+  if($('#plAuto'))$('#plAuto').onclick=async()=>{const pl=await ipPlace();if(pl)await savePlace(pl);else out('Could not work out where you are.')}}
+// details of one of your meetings over the timeline
+let tipT=0;
+function showTip(m,r,ev){clearTimeout(tipT);const tip=$('#tip'),box=tip.parentElement.getBoundingClientRect();
+  tip.innerHTML=`<b>${esc(m.t)}</b>${clock(m.s,r.tz)} to ${clock(m.e,r.tz)} ${esc(city(r.tz))}<br><span class="muted">${esc(dayLbl(m.s,r.tz))}</span>${m.link?`<br><a href="${esc(m.link)}" target="_blank" rel="noopener">Open in Google Calendar</a>`:''}`;
+  tip.hidden=false;const w=tip.offsetWidth,x=Math.min(Math.max(0,ev.clientX-box.left-w/2),box.width-w),y=ev.clientY-box.top+14;tip.style.left=x+'px';tip.style.top=y+'px'}
+function hideTip(){tipT=setTimeout(()=>{$('#tip').hidden=true},250)}
+$('#tip').addEventListener('pointerenter',()=>clearTimeout(tipT));$('#tip').addEventListener('pointerleave',hideTip);
+document.addEventListener('pointerdown',ev=>{if(!ev.target.closest('#tip')&&!ev.target.closest('#tl g'))$('#tip').hidden=true});
+// your whole calendar in the page, by day; each meeting opens in Google Calendar
+function renderAgenda(){const a=$('#agenda');a.hidden=!MINE.length;let last='',h='';
+  MINE.filter(m=>m.e>Date.now()).sort((x,y)=>x.s-y.s).forEach(m=>{const d=dayLbl(m.s,TZ);if(d!==last){h+=`<h3 style="margin:12px 0 4px">${esc(d)}</h3>`;last=d}
+    const when=m.day?'all day':`${clock(m.s,TZ)} to ${clock(m.e,TZ)}`,go=`<button class="x" type="button" data-at="${m.s}">Show here</button>`;
+    h+=`<div class="person" style="display:flex;gap:10px;flex-wrap:wrap;align-items:baseline"><span class="muted" style="min-width:110px">${when}</span><b>${m.link?`<a href="${esc(m.link)}" target="_blank" rel="noopener">${esc(m.t)}</a>`:esc(m.t)}</b>${m.day?'':go}</div>`});
+  $('#agendaList').innerHTML=h||'<p class="muted">Nothing in the next two weeks.</p>';
+  $('#agendaList').querySelectorAll('[data-at]').forEach(b=>b.onclick=()=>{const t=+b.dataset.at,d=loc(t,TZ);DAY0=zoned(d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate(),0,0,TZ);AT=Math.min(t,DAY0+24*HOUR-LEN*MIN);renderDays();draw();$('#tl').scrollIntoView({behavior:'smooth',block:'center'})})}
+/* ---------- topics: who a subject needs, who is welcome ---------- */
+let TOPICS=[],TOPIC=null;
+function renderTopics(){const sel=$('#topic'),cur=TOPIC&&TOPIC.name;sel.innerHTML='<option value="">No topic: everyone ticked is needed</option>'+TOPICS.map(t=>`<option${t.name===cur?' selected':''}>${esc(t.name)}</option>`).join('');
+  $('#topicNew').hidden=!ME;$('#topicEdit').hidden=!(ME&&TOPIC)}
+$('#topic').onchange=()=>{TOPIC=TOPICS.find(t=>t.name===$('#topic').value)||null;
+  SEL=new Set(TOPIC?TOPIC.need.filter(id=>ROWS.some(r=>r.id===id)):ROWS.map(r=>r.id));renderTopics();renderPeople();renderDays();draw()};
+const roleOf=(t,id)=>t?(t.need.includes(id)?'need':t.welcome.includes(id)?'welcome':'none'):'need';
+function topicForm(t){const all=[...ROWS,...PENDING];$('#topicForm').hidden=false;$('#tName').value=t?t.name:'';$('#tDel').hidden=!t;$('#tOut').hidden=true;
+  $('#tPeople').innerHTML=all.map(r=>`<div class="row" style="margin:4px 0" data-p="${esc(r.id)}"><span style="min-width:110px">${esc(r.name)}</span><div class="seg">${['need','welcome','none'].map(v=>`<button type="button" data-v="${v}" aria-pressed="${roleOf(t,r.id)===v}">${{need:'Needed',welcome:'Welcome',none:'Not invited'}[v]}</button>`).join('')}</div></div>`).join('');
+  $('#tPeople').querySelectorAll('.seg').forEach(g=>g.querySelectorAll('button').forEach(b=>b.onclick=()=>g.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b))));$('#tName').focus()}
+async function topicSave(remove){const name=$('#tName').value.trim(),out=$('#tOut');if(!name){out.hidden=false;out.className='note bad';out.textContent='Give the topic a name.';return}
+  const pick=v=>[...$('#tPeople').querySelectorAll('[data-p]')].filter(d=>d.querySelector(`[data-v="${v}"]`).getAttribute('aria-pressed')==='true').map(d=>d.dataset.p);
+  const b=remove?$('#tDel'):$('#tSave'),was=b.textContent;b.disabled=true;b.textContent='Saving';
+  const{ok,d}=await post('topic',{k:K,topic:{name,need:pick('need'),welcome:pick('welcome')},remove:!!remove}).catch(()=>({ok:false,d:{}}));b.disabled=false;b.textContent=was;
+  if(!ok){out.hidden=false;out.className='note bad';out.textContent=d.error||'Not saved, try again.';return}
+  TOPICS=d.topics;TOPIC=remove?null:TOPICS.find(t=>t.name===name)||null;$('#topicForm').hidden=true;$('#topic').value=TOPIC?TOPIC.name:'';$('#topic').onchange()}
+$('#topicNew').onclick=()=>topicForm(null);$('#topicEdit').onclick=()=>topicForm(TOPIC);$('#tCancel').onclick=()=>{$('#topicForm').hidden=true};
+$('#tSave').onclick=()=>topicSave(false);$('#tDel').onclick=()=>topicSave(true);
+
+/* ---------- invite: Jay sends the meeting to everyone picked ---------- */
+function inviteForm(){const need=chosen(),welcome=TOPIC?[...ROWS,...PENDING].filter(r=>TOPIC.welcome.includes(r.id)&&!SEL.has(r.id)):[];
+  $('#invForm').hidden=false;$('#iOut').hidden=true;if(!$('#iTitle').value)$('#iTitle').value=TOPIC?TOPIC.name:($('#title').textContent||'Team')+' call';
+  const line=(r,w)=>`<div>${esc(r.name)} <span class="muted">${w?'welcome to join':'needed'}${r.mail?'':' · no email yet, will not get it'}</span></div>`;
+  $('#iWho').innerHTML=`<p class="muted" style="margin:0 0 4px">${dayLbl(AT,TZ)}, ${clock(AT,TZ)} to ${clock(AT+LEN*MIN,TZ)} ${esc(city(TZ))} time. Sent from your Gmail with a calendar invitation.</p>`+need.filter(r=>!(ME&&r.id===ME.id)).map(r=>line(r,false)).join('')+welcome.map(r=>line(r,true)).join('');
+  $('#iSend').dataset.need=JSON.stringify(need.map(r=>r.id));$('#iSend').dataset.welcome=JSON.stringify(welcome.map(r=>r.id))}
+$('#invite').onclick=inviteForm;$('#iCancel').onclick=()=>{$('#invForm').hidden=true};
+$('#iSend').onclick=async()=>{const b=$('#iSend'),out=$('#iOut');b.disabled=true;b.textContent='Sending';
+  const{ok,d}=await post('invite',{k:K,s:AT,e:AT+LEN*MIN,title:$('#iTitle').value,about:$('#iAbout').value,need:JSON.parse(b.dataset.need||'[]'),welcome:JSON.parse(b.dataset.welcome||'[]')}).catch(()=>({ok:false,d:{}}));
+  b.disabled=false;b.textContent='Send invitations';out.hidden=false;
+  if(!ok){out.className='note bad';out.textContent=d.error||'Not sent, try again.';return}
+  out.className='note ok';out.textContent=`Sent to ${d.sent.join(', ')}.`+(d.calendar?' It is in your calendar.':'')+(d.noMail.length?` No email yet for ${d.noMail.join(', ')}: they did not get it.`:'')+(d.failed.length?` Could not send to ${d.failed.join(', ')}.`:'')};
+const calKind=ref=>/calendly\.com\//i.test(ref)?'calendly':/^(webcal|https?):\/\//i.test(ref)?'ics':/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(ref)?'google':'';
+function renderWaiting(){if(PENDING.length){$('#waitSec').hidden=false;$('#waiting').innerHTML=PENDING.map(r=>`<p><b>${esc(r.name)}</b> <span class="muted">has not added a calendar yet. They can add it from this page, opened from your shared space.</span></p>`).join('');$('#joinHelp').innerHTML=HOWTO;return}$('#waitSec').hidden=true;$('#joinHelp').innerHTML=HOWTO;return;
+  $('#waitSec').hidden=!PENDING.length;
+  $('#waiting').innerHTML=PENDING.map((r,i)=>`<div class="person" data-w="${i}"><b>${esc(r.name)}</b> <span class="muted">no calendar yet</span>
+    <div class="row" style="margin-top:6px"><button class="btn small" type="button" data-open>This is me: add my calendar</button></div>
+    <div data-form hidden style="margin-top:8px"><div class="row"><input type="text" data-cal placeholder="Paste your calendar link" aria-label="Calendar link for ${esc(r.name)}" maxlength="400"><button class="btn spark small" type="button" data-go>Add</button></div>
+    ${HOWTO}<p class="note" data-out hidden></p></div></div>`).join('');$('#joinHelp').innerHTML=HOWTO;
+  $('#waiting').querySelectorAll('[data-w]').forEach(box=>{const r=PENDING[+box.dataset.w],out=box.querySelector('[data-out]');
+    box.querySelector('[data-open]').onclick=()=>{box.querySelector('[data-form]').hidden=false;box.querySelector('[data-cal]').focus()};
+    box.querySelector('[data-go]').onclick=async()=>{const ref=box.querySelector('[data-cal]').value.trim(),kind=calKind(ref),b=box.querySelector('[data-go]');
+      if(!kind){out.hidden=false;out.className='note bad';out.textContent='Use a link starting with https or webcal, or your Google email.';return}
+      b.disabled=true;b.textContent='Adding';
+      const{ok,d}=await post('claim',{t:T,id:r.id,cal:{kind,ref},tz:Intl.DateTimeFormat().resolvedOptions().timeZone}).catch(()=>({ok:false,d:{}}));
+      b.disabled=false;b.textContent='Add';
+      if(!ok){out.hidden=false;out.className='note bad';out.textContent=d.error||'Could not add it, try again.';return}
+      K=d.k;ME=d.me;try{localStorage.setItem('team-me-'+TEAM,K)}catch(e){}history.replaceState(null,'',`?t=${T}&me=${K}`);
+      renderMe();await load(true);SEL.add(r.id);renderPeople();renderDays();draw();
+      const mo=$('#meOut'),[cl,tx]=checkMsg(d.check,`Thanks ${r.name}, your row is up and your calendar reads. Keep your private link below: it lets you add hours, regular times and dates later.`);mo.hidden=false;mo.className=cl;mo.textContent=tx;$('#h-me').scrollIntoView({behavior:'smooth'})}});
+}
+
+/* ---------- notes ---------- */
+function renderNotes(){
+  $('#notes').innerHTML=ROWS.map(r=>`<div class="person"><b>${esc(r.name)}</b> <span class="muted">${esc(city(r.tz))} · ${r.cal?'reads '+esc(r.cal):esc(r.calWhy||'no calendar connected')}</span>${r.notes?`<div style="white-space:pre-wrap;margin-top:4px">${esc(r.notes)}</div>`:''}</div>`).join('')||'<p class="muted">Nobody yet.</p>';
+}
+
+/* ---------- my timings ---------- */
+const ZONES=Intl.supportedValuesOf?Intl.supportedValuesOf('timeZone'):[TZ,'Africa/Cairo','Europe/London','America/Chicago','America/Los_Angeles'];
+function dsel(days,on){return `<div class="dsel">${[1,2,3,4,5,6,0].map(d=>`<button type="button" data-d="${d}" aria-pressed="${days.includes(d)}" aria-label="${DOW[d]}">${DOW[d][0]}</button>`).join('')}</div>`}
+const lvlSel=v=>`<select data-k="l" aria-label="Level">${['f','p','u','x'].map(l=>`<option value="${l}"${v===l?' selected':''}>${{f:'Free',p:'Can, but prefer not',u:'Only at a push',x:'Not available'}[l]}</option>`).join('')}</select>`;
+function renderMe(){
+  $('#invite').hidden=!(ME&&ME.jay);renderTopics();
+  const m=ME,box=$('#meBox');$('#mineRow').hidden=!m&&!HOST;$('#joinBox').hidden=true;box.hidden=!m;$('#newSec').hidden=true;if(!m)return;
+  const link=`${location.origin}${location.pathname}?t=${T}&me=${K}`;
+  let h=`<p class="muted">${m.set?'Your calendar and timings are saved once and used in every space you share with Jay.':'Add your calendar so Jay can see when you are free. Only free and busy times are shared, never what your events are.'}</p><button hidden id="copyMine"></button>`;
+  if(m.jay)h+=`<p class="muted" style="margin-top:12px">Your timings come from your booking rules and Google Calendar. Here you can change your name and notes.</p>`;
+  h+=`<div id="placeBox" style="margin-top:12px"></div>`;
+  h+=`<details style="margin-top:12px"${m.set?'':' open'}><summary class="btn small" style="display:inline-block">Change my details: hours, calendar, regular times, dates, notes</summary><h3>About you</h3><div class="row"><input type="text" id="mName" value="${esc(m.name)}" aria-label="Name" maxlength="60">${m.jay?'':`<select id="mTz" aria-label="Time zone">${ZONES.map(z=>`<option${z===m.tz?' selected':''}>${esc(z)}</option>`).join('')}</select>`}</div>${m.jay?'':`<div class="row" style="margin-top:6px"><input type="email" id="mEmail" value="${esc(m.email||'')}" placeholder="Email for meeting invitations" aria-label="Email for meeting invitations" maxlength="120"></div>`}`;
+  if(!m.jay){
+    h+=`<h3>When people can call you</h3><div class="row"><input type="time" id="mFrom" value="${esc(m.from)}" aria-label="From"><span class="muted">to</span><input type="time" id="mTo" value="${esc(m.to==='24:00'?'23:59':m.to)}" aria-label="To"><span class="muted">on</span><div id="mDays">${dsel(m.days)}</div></div>
+    <h3>Your calendar</h3><div class="row"><select id="mCal" aria-label="Calendar"><option value="">None yet</option><option value="google"${m.cal.kind==='google'?' selected':''}>Google Calendar</option><option value="calendly"${m.cal.kind==='calendly'?' selected':''}>Calendly link</option><option value="ics"${m.cal.kind==='ics'?' selected':''}>Calendar link (Apple, Outlook, any)</option></select><input type="text" id="mRef" value="${esc(m.cal.ref)}" placeholder="Paste your calendar link" aria-label="Calendar address"></div>
+    <p class="muted" id="calHelp"></p>
+    <h3>Does this team come first?</h3><label class="row" style="gap:8px;align-items:flex-start"><input type="checkbox" id="mFirst"${m.first?' checked':''} style="width:20px;height:20px;margin-top:2px"><span>Yes: show my other meetings to this team as <b>busy, can move</b>, so they can see where I would make room for them.</span></label>
+    <h3>Regular times</h3><p class="muted">Shade your week so people know how a time feels for you. <b>Can, but prefer not</b>: still bookable, with your reason shown (tired, with the kids, social time). <b>Only at a push</b>: if it really cannot wait. <b>Not available</b>: never.</p><div id="mRules"></div><button class="btn small" id="addRule" type="button">Add a regular time</button>
+    <h3>Dates</h3><p class="muted">Travel, holidays, a conference. Times are in your own time zone.</p><div id="mDates"></div><button class="btn small" id="addDate" type="button">Add a date</button>`;
+  }
+  h+=`<h3>Anything else people should know</h3><textarea id="mNotes" maxlength="1500" placeholder="E.g. mornings are for deep work, Zoom link, best way to reach me">${esc(m.notes)}</textarea>
+    <div class="row" style="margin-top:10px"><button class="btn spark" id="save" type="button">Save my timings</button></div></details>`;
+  box.innerHTML=h;renderPlace();
+  $('#copyMine').onclick=()=>{const b=$('#copyMine');try{navigator.clipboard.writeText(link).then(()=>b.textContent='Copied',()=>b.textContent='Select the link above and copy it')}catch(e){}};
+  if(!m.jay){
+    const help=()=>{const k=$('#mCal').value;$('#calHelp').innerHTML=k==='google'?`In Google Calendar: Settings, your calendar, Share with specific people, add <b>${ONE_BUTTON}</b> with <b>See only free/busy (hide details)</b>. Then put your Google email here.`:k==='calendly'?'Paste a Calendly meeting link, e.g. calendly.com/you/30min. Its open times show as free, everything else as not available.':k==='ics'?'Apple Calendar: open the calendar\'s sharing, turn on Public Calendar and copy the link (webcal://…). Outlook: Settings, Calendar, Shared calendars, Publish, copy the ICS link. Only busy and free times are shown here, never what the events are.':''};
+    // what they paste decides the kind: a Google email is Google, a Calendly link is Calendly, any other link is a calendar link
+    $('#mCal').onchange=help;$('#mRef').oninput=()=>{const k=calKind($('#mRef').value.trim());if(k&&k!==$('#mCal').value){$('#mCal').value=k;help()}};help();
+    const rules=()=>{$('#mRules').innerHTML=m.rules.map((r,i)=>`<div class="ed-row" data-r="${i}">${dsel(r.days)}<input type="time" data-k="from" value="${esc(r.from)}" aria-label="From"><input type="time" data-k="to" value="${esc(r.to==='24:00'?'23:59':r.to)}" aria-label="To">${lvlSel(r.l)}<input type="text" data-k="why" value="${esc(r.why)}" list="whyList" placeholder="Why: pick or type" aria-label="Why"><button class="x" type="button" data-del>Remove</button></div>`).join('');
+      $('#mRules').querySelectorAll('[data-r]').forEach(row=>{const r=m.rules[+row.dataset.r];
+        row.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{const d=+b.dataset.d;r.days=r.days.includes(d)?r.days.filter(x=>x!==d):[...r.days,d];b.setAttribute('aria-pressed',r.days.includes(d))});
+        row.querySelectorAll('[data-k]').forEach(x=>x.onchange=()=>{let v=x.value;if(x.dataset.k==='to'&&v==='23:59')v='24:00';r[x.dataset.k]=v});
+        row.querySelector('[data-del]').onclick=()=>{m.rules.splice(+row.dataset.r,1);rules()}})};
+    const dates=()=>{$('#mDates').innerHTML=m.dates.map((d,i)=>`<div class="ed-row" data-i="${i}"><input type="date" data-k="from" value="${esc(d.from)}" aria-label="From date"><span class="muted">to</span><input type="date" data-k="to" value="${esc(d.to)}" aria-label="To date"><input type="time" data-k="start" value="${esc(d.start)}" aria-label="From time"><input type="time" data-k="end" value="${esc(d.end==='24:00'?'23:59':d.end)}" aria-label="To time">${lvlSel(d.l)}<input type="text" data-k="why" value="${esc(d.why)}" list="whyList" placeholder="Why: pick or type" aria-label="Why"><button class="x" type="button" data-del>Remove</button></div>`).join('');
+      $('#mDates').querySelectorAll('[data-i]').forEach(row=>{const d=m.dates[+row.dataset.i];
+        row.querySelectorAll('[data-k]').forEach(x=>x.onchange=()=>{let v=x.value;if(x.dataset.k==='end'&&v==='23:59')v='24:00';d[x.dataset.k]=v;if(x.dataset.k==='from'&&(!d.to||d.to<v))d.to=v});
+        row.querySelector('[data-del]').onclick=()=>{m.dates.splice(+row.dataset.i,1);dates()}})};
+    rules();dates();
+    $('#addRule').onclick=()=>{m.rules.push({days:[1,2,3,4,5],from:'18:00',to:'20:00',l:'p',why:''});rules()};
+    $('#addDate').onclick=()=>{const t=new Date().toISOString().slice(0,10);m.dates.push({from:t,to:t,start:'00:00',end:'24:00',l:'x',why:''});dates()};
+    $('#mDays').querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{const d=+b.dataset.d;m.days=m.days.includes(d)?m.days.filter(x=>x!==d):[...m.days,d];b.setAttribute('aria-pressed',m.days.includes(d))});
+  }
+  $('#save').onclick=async()=>{const b=$('#save'),out=$('#meOut');b.disabled=true;b.textContent='Saving';
+    const prof={name:$('#mName').value,notes:$('#mNotes').value};if($('#mEmail'))prof.email=$('#mEmail').value.trim();
+    if(!m.jay)Object.assign(prof,{tz:$('#mTz').value,from:$('#mFrom').value,to:$('#mTo').value==='23:59'?'24:00':$('#mTo').value,days:m.days,rules:m.rules,dates:m.dates,first:$('#mFirst').checked,cal:{kind:calKind($('#mRef').value.trim())||$('#mCal').value,ref:$('#mRef').value.trim()}});
+    const{ok,d}=await post('me',{k:K,profile:prof}).catch(()=>({ok:false,d:{}}));
+    out.hidden=false;[out.className,out.textContent]=ok?checkMsg(d.check,'Saved. Your row is updated.'):['note bad',d.error||'Not saved, try again.'];
+    b.disabled=false;b.textContent='Save my timings';if(ok){ME=d.me;await load(true)}};
+}
+$('#join').onclick=async()=>{const name=$('#joinName').value.trim(),out=$('#meOut');if(!name){out.hidden=false;out.className='note bad';out.textContent='Add your name first.';return}
+  const b=$('#join');b.disabled=true;b.textContent='Adding';
+  const ref=$('#joinCal').value.trim(),kind=/calendly\.com\//i.test(ref)?'calendly':/^(webcal|https?):\/\//i.test(ref)?'ics':/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(ref)?'google':'';
+  if(ref&&!kind){b.disabled=false;b.textContent='Add me';out.hidden=false;out.className='note bad';out.textContent='That calendar link does not look right. Use a link starting with https or webcal, or your Google email.';return}
+  const{ok,d}=await post('join',{t:T,name,tz:Intl.DateTimeFormat().resolvedOptions().timeZone,cal:kind?{kind,ref}:undefined}).catch(()=>({ok:false,d:{}}));
+  b.disabled=false;b.textContent='Add me';
+  if(!ok){out.hidden=false;out.className='note bad';out.textContent=d.error||'Could not add you, try again.';return}
+  K=d.k;ME=d.me;try{localStorage.setItem('team-me-'+TEAM,K)}catch(e){}
+  history.replaceState(null,'',`?t=${T}&me=${K}`);out.hidden=false;[out.className,out.textContent]=checkMsg(d.check,'You are on the team and your row is above. Keep your private link below: it lets you add hours, regular times and dates later.');
+  renderMe();await load(true);SEL.add(d.me.id);renderPeople();renderDays();draw()};
+
+/* ---------- your teams: remembered in this browser, with your own link in each ---------- */
+const TEAMS_KEY='team-list';
+const myTeams=()=>{try{return JSON.parse(localStorage.getItem(TEAMS_KEY)||'{}')||{}}catch(e){return{}}};
+function rememberTeam(id,name,t,k){const all=myTeams();all[id]={name,t,k:k||(all[id]||{}).k||''};try{localStorage.setItem(TEAMS_KEY,JSON.stringify(all))}catch(e){}}
+function renderTeams(){
+  const all=myTeams(),ids=Object.keys(all),box=$('#teams');box.hidden=ids.length<2;if(ids.length<2)return;
+  box.innerHTML='<span class="muted">Your teams:</span>'+ids.map(id=>{const x=all[id],href=`?t=${encodeURIComponent(x.t)}${x.k?'&me='+encodeURIComponent(x.k):''}`;
+    return `<a class="chip" href="${esc(href)}" aria-pressed="${id===TEAM}" style="text-decoration:none">${esc(x.name)}</a>`}).join('');
+}
+$('#newGo').onclick=async()=>{const out=$('#newOut'),b=$('#newGo'),name=$('#newName').value.trim(),people=$('#newPeople').value.split(/[\n,]/).map(s=>s.trim()).filter(Boolean);
+  if(!name){out.hidden=false;out.className='note bad';out.textContent='Give the team a name.';return}
+  b.disabled=true;b.textContent='Starting';
+  const{ok,d}=await post('new',{k:K,name,people}).catch(()=>({ok:false,d:{}}));
+  b.disabled=false;b.textContent='Start the team';
+  if(!ok){out.hidden=false;out.className='note bad';out.textContent=d.error||'Could not start it, try again.';return}
+  const q=new URL(d.mine).searchParams,t=q.get('t'),k=q.get('me');rememberTeam(t.split('.')[0],d.name,t,k);
+  out.hidden=false;out.className='note ok';out.innerHTML=`${esc(d.name)} is ready. Share this link with them: <div class="mylink" style="margin-top:6px">${esc(d.team)}</div><div class="row" style="margin-top:6px"><a class="btn small" href="${esc(d.mine)}" style="text-decoration:none">Open ${esc(d.name)}</a></div>`};
+
+/* ---------- start ---------- */
+function start(){if(DAY0==null){for(let k=0;k<14;k++){const t0=dayStart(k),f=firstOk(t0,dayStart(k+1),true);if(f!=null){DAY0=t0;AT=f;break}}if(DAY0==null){DAY0=dayStart(0);AT=DAY0+12*HOUR}}renderPeople();renderDays();draw()}
+async function load(keep){
+  const{ok,d}=await post('view',{t:T}).catch(()=>({ok:false,d:{}}));
+  if(!ok){$('#loading').className='note bad';$('#loading').textContent=d.error||'The team could not load. Check the link, or try again in a minute.';return}
+  const before=new Set(ROWS.map(r=>r.id));ROWS=d.rows.filter(r=>!r.pending);MOM=d.moments||[];TOPICS=d.topics||[];if(TOPIC)TOPIC=TOPICS.find(t=>t.name===TOPIC.name)||null;PENDING=d.rows.filter(r=>r.pending);renderTopics();renderWaiting();if(!keep||!SEL.size)SEL=new Set(ROWS.map(r=>r.id));else ROWS.forEach(r=>{if(!before.has(r.id))SEL.add(r.id)});
+  $('#title').textContent=d.name;document.title=d.name+' · Our next time';
+  $('#loading').hidden=true;$('#app').hidden=false;renderNotes();if(keep){renderPeople();renderDays();draw()}else start();
+}
+(async()=>{
+  if(!SLUG){$('#loading').className='note bad';$('#loading').textContent='Open this from one of your shared spaces.';return}
+  $('#back').href='/space.html?s='+encodeURIComponent(SLUG);
+  if(!hostKey())await new Promise(ok=>{window.WEAVE_NET=WEAVE;const sc=document.createElement('script');sc.src=WEAVE+'/wallet.js?v=door3';sc.onload=()=>{WTOK=()=>{try{return window.WeaveWallet.token()||''}catch(e){return ''}};ok()};sc.onerror=ok;document.head.appendChild(sc)});
+  await load(false);if(!$('#app').hidden){ME=SPACE_ME;K=ME?'space':'';renderMe();autoPlace()}
+  else if(!WTOK()&&!hostKey()){$('#loading').className='note bad';$('#loading').innerHTML='You are not signed in here yet. <a href="/space.html?s='+encodeURIComponent(SLUG)+'">Open your shared space</a> first, then come back.'}
+})();
+})();
+</script>
+</body>
+</html>

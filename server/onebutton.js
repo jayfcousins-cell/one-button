@@ -16,6 +16,9 @@ const GROQ_KEY = defineSecret("GROQ_KEY");
 const ONE_BUTTON_KEY = defineSecret("ONE_BUTTON_KEY");
 const WEAVE_ADMIN_KEY = defineSecret("WEAVE_ADMIN_KEY");
 const FAL_KEY = defineSecret("FAL_KEY");
+const GMAIL_APP_PASSWORD = defineSecret("GMAIL_APP_PASSWORD");
+const GARDEN_ADMIN_KEY = defineSecret("GARDEN_ADMIN_KEY"); // the team boards' admin key: acts on them as Jay
+const GCAL_CLIENT_SECRET = defineSecret("GCAL_CLIENT_SECRET");
 
 const CHAT_MODEL = "anthropic/claude-sonnet-4.6";
 const WHISPER_MODEL = "whisper-large-v3-turbo";
@@ -33,6 +36,8 @@ const PEOPLE_CACHE = new Map(); // hash -> { person, at }
 const NAME_RE = /^[a-z][a-z0-9-]{1,30}$/;
 
 async function whoIs(req) {
+  const bearer = String(req.headers.authorization || "").match(/^Bearer\s+(oba_[\w-]{20,80})$/);
+  if (bearer) return tokenPerson(bearer[1]);
   const key = String(req.headers["x-ob-key"] || "");
   if (!key) return null;
   const got = Buffer.from(key), want = Buffer.from(ONE_BUTTON_KEY.value());
@@ -180,6 +185,47 @@ function anchor(segments, quote) {
 }
 const mmss = (s) => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 
+/* Learn One Button: the public demo's one trip. Audio is written out, then sorted, written up,
+ * answered or planned, depending on the move being tried. Only these four prompts are possible. */
+const LEARN_MODEL = "anthropic/claude-haiku-4.5";
+const LEARN_ASK = {
+  hold: [true, 'Sort this spoken note the way a voice to-do app would. Reply as JSON only, on one line: {"task": the task in a few plain words, "category": "Do" or "Buy" or "Fix" or "Check", "when": a time or day if said, else "", "where": a place if said, else ""}.'],
+  tap: [true, 'Write up this spoken conversation the way a note-taking app would. Reply as JSON only, on one line: {"title": 3 to 6 words, "summary": one or two plain sentences, "tasks": up to 3 short tasks someone said they would do}.'],
+  ask: [false, "Answer in at most three short plain sentences, no lists, no markdown."],
+  change: [true, 'Someone asked their phone app, by voice, for the change below. Write the short plan a careful builder would show before changing anything. Reply as JSON only, on one line: {"plan": up to 3 short plain steps}.'],
+};
+const LEARN_PHOTO = 'You file one phone photo the way the One Button app does, with nobody saying what it is. Reply as JSON only, on one line: {"kind": "receipt" or "sketch" or "pantry" or "plant" or "flyer" or "broken thing" or "other", "filed": where it goes, in a few plain words: a receipt goes into accounts, a sketch becomes a plan, a fridge or cupboard goes into Have at home, a plant gets a plant note, a flyer becomes a dated task, a broken thing becomes a Fix task with the photo, anything else is kept as a task to place}';
+async function learnTry(body) {
+  if (body.mode === "camera" && body.image) {
+    if (String(body.image).length > 1500000) return { error: "That photo is too big" };
+    const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + OPENROUTER_KEY.value() },
+      body: JSON.stringify({ model: LEARN_MODEL, max_tokens: 200, messages: [{ role: "system", content: LEARN_PHOTO },
+        { role: "user", content: [{ type: "image_url", image_url: { url: "data:image/jpeg;base64," + body.image } }, { type: "text", text: "File this photo." }] }] }),
+    });
+    const d = await r.json().catch(() => ({}));
+    return { out: parseJSON(String((d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) || "")) };
+  }
+  let text = String(body.text || "").trim().slice(0, 600);
+  if (!text && body.audio) {
+    if (String(body.audio).length > 1500000) return { error: "Keep it under half a minute" };
+    const t = await transcribe({ audio: body.audio, mimeType: body.mimeType });
+    text = String((t.json && t.json.text) || "").trim().slice(0, 600);
+  }
+  const ask = LEARN_ASK[body.mode];
+  if (!text || !ask) return { text };
+  const q = body.mode === "ask" ? text.replace(/^\s*(hey |ok |okay )?(claude|cloud|clawed)\b[,.:]?\s*/i, "") : text;
+  const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + OPENROUTER_KEY.value() },
+    body: JSON.stringify({ model: LEARN_MODEL, max_tokens: 400, messages: [{ role: "system", content: ask[1] + " Today is " + new Date().toDateString() + "." }, { role: "user", content: q }] }),
+  });
+  const d = await r.json().catch(() => ({}));
+  const c = String((d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) || "");
+  return { text, out: ask[0] ? parseJSON(c) : c.trim() };
+}
+
 async function chat(body, maxTokens = 1500) {
   const messages = Array.isArray(body.messages) ? body.messages.slice(0, 20) : [];
   const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -227,7 +273,7 @@ async function shopSource(body) {
 // Tasks live as lists, one per person; the key says whose. Open routes (a shared space read
 // with a Weave token) fall back to Jay's.
 const ID_RE_T = /^[\w-]{1,80}$/;
-const TASK_FIELDS = ["text", "cat", "done", "ts", "updated", "subs", "due", "place", "deleted", "store", "doneAt", "every", "everyBy", "hist", "aisle", "noAlarm", "alarmSeen", "remind", "snooze", "project", "from", "routine", "note", "url", "ask", "hold", "photo", "by", "triaged", "prov", "spaces"];
+const TASK_FIELDS = ["ext", "wait", "waiters", "text", "cat", "done", "ts", "updated", "subs", "due", "place", "deleted", "store", "doneAt", "every", "everyBy", "hist", "aisle", "noAlarm", "alarmSeen", "remind", "snooze", "project", "from", "routine", "note", "url", "ask", "hold", "photo", "by", "triaged", "prov", "spaces", "home", "rwin", "rmins", "rank"];
 
 function cleanTask(t) {
   const o = { id: String(t.id) };
@@ -235,14 +281,113 @@ function cleanTask(t) {
   if (typeof o.text === "string") o.text = o.text.slice(0, 2000);
   if (o.note !== undefined) o.note = String(o.note).slice(0, 2000);
   if (o.url !== undefined) o.url = /^https:\/\//.test(String(o.url)) ? String(o.url).slice(0, 500) : "";
+  if (o.home !== undefined) o.home = String(o.home).slice(0, 60);
   if (o.ask !== undefined) o.ask = ID_RE_T.test(String(o.ask)) ? String(o.ask) : "";
   if (o.hist !== undefined) o.hist = (Array.isArray(o.hist) ? o.hist : []).slice(-12).map(Number).filter((x) => x > 0);
   if (o.every !== undefined) o.every = Math.max(0, Math.min(366, Number(o.every) || 0));
   if (o.by !== undefined) o.by = String(o.by).slice(0, 40);
+  // a task mirrored from a team board: which board and card, and the card as last agreed (for two-way changes)
+  if (o.ext !== undefined) o.ext = o.ext && typeof o.ext === "object" && /^(nao|wv)$/.test(o.ext.b) ? { b: o.ext.b, id: String(o.ext.id || "").slice(0, 64), base: o.ext.base && typeof o.ext.base === "object" ? o.ext.base : {} } : null;
+  for (const k of ["wait", "waiters"]) if (o[k] !== undefined) o[k] = (Array.isArray(o[k]) ? o[k] : []).slice(0, 12).map((x) => ({ who: String((x && x.who) || "").slice(0, 60), t: String((x && x.t) || "").slice(0, 200), id: String((x && x.id) || "").slice(0, 64) }));
   if (o.spaces !== undefined) o.spaces = (Array.isArray(o.spaces) ? o.spaces : []).map(String).filter((x) => /^[a-z0-9-]{3,40}$/.test(x)).slice(0, 30);
   // Provenance: the conversation, the second and the words a task rests on. Kept small.
   if (o.prov !== undefined) o.prov = o.prov && typeof o.prov === "object" ? { conv: String(o.prov.conv || "").slice(0, 80), at: Math.max(0, Number(o.prov.at) || 0), quote: String(o.prov.quote || "").slice(0, 240) } : null;
   return o;
+}
+
+/* Team boards <-> Jay's One Button. Every card Jay owns (or co-owns) on the NAO board and the Weave
+ * Process Management Dashboard is a task under that board's project, on his front page. Done, title,
+ * detail and due date travel both ways: each side is compared with the card as last agreed (ext.base),
+ * a change on one side is carried to the other, and if both changed the board wins. A task Jay places
+ * under NAO or Weave himself becomes a new card he owns. The cards' "after" lists become wait (what this
+ * waits on) and waiters (who waits on this). Runs from Jay's sync, at most every three minutes. */
+const SITE = "https://canopy-website-ef7a8.web.app";
+const BOARDS = [
+  { b: "nao", name: "NAO board", api: SITE + "/api/nao-board", page: SITE + "/nao/board/", project: "pmw8znl7r", deflt: "ops",
+    kids: { pmwcfqw5w: "portal", pmwcfqvrp: "opening", pmwcfqvb3: "fund", pmwcfquwa: "story" } },
+  { b: "wv", name: "Weave dashboard", api: SITE + "/api/board", page: SITE + "/funding-pipeline/weave/", project: "pmw8zp0xo", deflt: "run", baked: SITE + "/funding-pipeline/weave/",
+    kids: { pmwcfqug2: "network", pmwcfqu11: "run", pmwcfqtll: "run", pmwcfqt7j: "events", pmwcfqsr1: "artifacts", pmwcfqsbp: "cohorts", pmwcfqrvs: "grants" } },
+];
+let bdLast = 0, bdErr = "";
+const BD_SINCE = 1795248761000; // only tasks made after the sync began go onto the boards; older NAO/Weave tasks stay Jay's own
+async function bdCards(B) { // every card on a board, as the board's own page shows it
+  const key = GARDEN_ADMIN_KEY.value();
+  const r = await fetch(B.api + "?key=" + encodeURIComponent(key)).catch(() => null);
+  if (!r || !r.ok) throw new Error(B.name + " " + (r ? r.status : "unreachable"));
+  const d = await r.json(), live = d.tasks || {};
+  let cards = {};
+  if (B.baked) { // the Weave dashboard keeps its own cards inside its page; the server holds edits and new ones
+    const html = await (await fetch(B.baked)).text(), m = html.match(/\nvar D=(\{.*\});\s*\n/);
+    for (const t of (m ? JSON.parse(m[1]).tasks || [] : [])) cards[t.id] = t;
+  }
+  for (const [id, t] of Object.entries(live)) cards[id] = { ...(cards[id] || {}), ...t, id };
+  return Object.values(cards).filter((t) => t && t.id && !t.deleted);
+}
+const bdMine = (t) => t.owner === "Jay" || (Array.isArray(t.owners) && t.owners.includes("Jay"));
+const bdWho = (t) => (Array.isArray(t.owners) && t.owners.length ? t.owners.join(" and ") : t.owner && t.owner !== "unassigned" ? t.owner : "someone");
+const bdView = (t) => ({ t: String(t.t || ""), m: String(t.m || ""), end: /^\d{4}-\d{2}-\d{2}$/.test(t.end || "") ? t.end : "", done: !!t.done });
+const bdFromTask = (n) => ({ t: String(n.text || ""), m: String(n.note || ""), end: String(n.due || "").slice(0, 10).match(/^\d{4}-\d{2}-\d{2}$/) ? String(n.due).slice(0, 10) : "", done: !!n.done });
+async function bdPost(B, body) {
+  const r = await fetch(B.api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: GARDEN_ADMIN_KEY.value(), ...body }) }).catch(() => null);
+  if (!r || !r.ok) throw new Error(B.name + " write " + (r ? r.status : "unreachable"));
+  return r.json().catch(() => ({}));
+}
+async function bdSync(force) {
+  if (!force && Date.now() - bdLast < 3 * 6e4) return { skipped: true };
+  bdLast = Date.now();
+  const col = listRef().collection("tasks"), now = Date.now(), out = {};
+  const all = (await col.get()).docs.map((d) => d.data());
+  const projects = (await listRef().collection("projects").get()).docs.map((d) => d.data());
+  for (const B of BOARDS) {
+    const rep = { mine: 0, made: 0, toBoard: 0, fromBoard: 0, added: 0, gone: 0 };
+    try {
+      const cards = await bdCards(B), byId = new Map(cards.map((c) => [String(c.id), c]));
+      const tree = new Set([B.project, ...projects.filter((p) => p.parent === B.project).map((p) => p.id)]);
+      const linked = new Map(all.filter((n) => n.ext && n.ext.b === B.b && !n.deleted).map((n) => [n.ext.id, n]));
+      for (const c of cards.filter(bdMine)) {
+        rep.mine++;
+        const id = String(c.id), card = bdView(c), n = linked.get(id);
+        const wait = (c.after || []).map((a) => byId.get(String(a))).filter((a) => a && !a.done).map((a) => ({ who: bdWho(a), t: String(a.t || ""), id: String(a.id) }));
+        const waiters = cards.filter((o) => !o.done && (o.after || []).map(String).includes(id)).map((o) => ({ who: bdWho(o), t: String(o.t || ""), id: String(o.id) }));
+        const url = B.page;
+        if (!n) {
+          if (card.done) continue; // nothing to do for a card already finished
+          const proj = Object.entries(B.kids).find(([, tr]) => tr === c.track);
+          await col.doc(`bd_${B.b}_${id}`.slice(0, 64)).set(cleanTask({ id: `bd_${B.b}_${id}`.slice(0, 64), text: card.t, note: card.m, due: card.end ? card.end + "T09:00" : "", noAlarm: true, done: false, cat: "do", ts: now, updated: now, subs: [],
+            project: proj ? proj[0] : B.project, triaged: true, hold: false, by: "board", url, ext: { b: B.b, id, base: card }, wait, waiters }));
+          rep.made++; continue;
+        }
+        const mineNow = bdFromTask(n), base = n.ext.base || {}, patch = {}, set = {};
+        for (const f of ["t", "m", "end", "done"]) {
+          const boardMoved = card[f] !== base[f], meMoved = mineNow[f] !== base[f];
+          if (boardMoved) set[f] = card[f]; else if (meMoved) patch[f] = mineNow[f];
+        }
+        if (Object.keys(patch).length) { await bdPost(B, { action: "task", id, fields: patch }); rep.toBoard++; }
+        const agreed = { ...card, ...patch };
+        const upd = { ext: { b: B.b, id, base: agreed }, wait, waiters, url, updated: now };
+        if ("t" in set) upd.text = set.t;
+        if ("m" in set) upd.note = set.m;
+        if ("end" in set) upd.due = set.end ? set.end + "T09:00" : "";
+        if ("done" in set) { upd.done = set.done; if (set.done) upd.doneAt = now; }
+        if (Object.keys(set).length) rep.fromBoard++;
+        const same = JSON.stringify([n.wait || [], n.waiters || [], n.ext.base]) === JSON.stringify([wait, waiters, agreed]);
+        if (Object.keys(set).length || !same) await col.doc(String(n.id)).set(cleanTask({ ...n, ...upd }));
+        linked.delete(id);
+      }
+      // cards no longer Jay's (or gone): the mirror goes, unless it was already done
+      for (const n of linked.values()) if (!n.done) { await col.doc(String(n.id)).set(cleanTask({ ...n, deleted: true, updated: now })); rep.gone++; }
+      // tasks Jay placed under this board's project himself: new cards, owned by him
+      for (const n of all.filter((x) => !x.ext && !x.deleted && !x.done && !x.hold && tree.has(x.project) && String(x.text || "").trim() && x.by !== "board" && (x.ts || 0) > BD_SINCE)) {
+        const cid = "u" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), card = bdFromTask(n);
+        const track = B.kids[n.project] || B.deflt;
+        await bdPost(B, { action: "add", id: cid, task: { t: card.t, m: card.m, end: card.end || undefined, owner: "Jay", ...(track ? { track } : {}) } });
+        await col.doc(String(n.id)).set(cleanTask({ ...n, ext: { b: B.b, id: cid, base: card }, url: B.page, updated: now }));
+        rep.added++;
+      }
+    } catch (e) { rep.error = String((e && e.message) || e).slice(0, 160); bdErr = rep.error; console.error("board sync", B.b, rep.error); }
+    out[B.b] = rep;
+  }
+  return out;
 }
 
 // The caller sends tasks it changed; per task, the latest change wins. Returns every task,
@@ -285,6 +430,8 @@ async function sync(body) {
       });
     });
   }
+  // Jay's list: bring in his team-board cards (and send his changes to them) before answering
+  if (listRef().id === "jay") await Promise.race([bdSync().catch((e) => console.error("board sync", e && e.message)), new Promise((r) => setTimeout(r, 9000))]);
   const mine = (await col.get()).docs.map((d) => d.data());
   if (!shared.length) return mine;
   const fresh = [];
@@ -371,6 +518,10 @@ function parseJSON(t) {
 }
 
 // Raw audio in, note out. Saves the audio first so the laptop still gets it if the note fails.
+// Names the note step hears wrongly, and voices that are not people (the game's AI companions):
+// "Danny" is Denny; Maya (Maja) and Mojo never get a space of their own.
+const PEOPLE_ALIAS = { danny: "Denny" }, NOT_PEOPLE = /^(maya|maja|mojo)$/i;
+const peopleOf = (xs) => [...new Set(xs.map((x) => String(x).trim()).filter((x) => x && !NOT_PEOPLE.test(x)).map((x) => PEOPLE_ALIAS[x.toLowerCase()] || x))];
 async function ivProcess(req) {
   const id = String(req.query.id || "");
   if (!ID_RE.test(id)) return [400, { error: "bad id" }];
@@ -398,7 +549,7 @@ async function ivProcess(req) {
   const clean = {
     title: String(note.title || base.name).slice(0, 120),
     summary: String(note.summary || "").slice(0, 4000),
-    people: arr(note.people).map(String),
+    people: peopleOf(arr(note.people)),
     about: arr(note.mentioned).map(String).slice(0, 20),
     points: arr(note.points).map(String),
     quotes: arr(note.quotes).map(String),
@@ -407,6 +558,8 @@ async function ivProcess(req) {
   };
   // Saved as done even if the note step failed: the transcript still reaches the vault.
   await doc.set({ ...base, ...clean, transcript, segments: tr.json.segments || [], status: "done", processed: Date.now() });
+  // Related moments across the network, kept on the conversation (at most 25 s, never blocking it).
+  await Promise.race([liveRelate(id).catch(() => {}), new Promise((ok) => setTimeout(ok, 25000))]);
   // What Jay asked Claude to do in the recording goes to the laptop by itself.
   for (const [i, t] of arr(note.forClaude).slice(0, 5).entries()) await newAsk(String(t), id, i);
   return [200, { ...base, ...clean, status: "done" }];
@@ -486,8 +639,722 @@ const PHOTO_SYS = `You look at one photo taken on a phone and say what it is and
  "text": "what it shows or says, in plain English, at most 120 words; for a document or sketch, its content",
  "receipt": {"shop": "", "date": "YYYY-MM-DD if printed, else empty", "total": 0, "currency": "ISO code or symbol as printed", "items": [{"name": "", "price": 0}]},
  "sketch": {"instructions": ["each step or element the sketch asks for, as a clear sentence"]},
- "task": "if the photo is plainly something to do (a broken thing, a note to self), one task starting with a verb, else empty"}
+ "task": "if the photo is plainly something to do (a broken thing, a note to self), one task starting with a verb, else empty",
+ "todo": [{"text": "for a photo or screenshot of a to-do list, checklist or list of jobs: each open item as its own task starting with a verb, in the list's order, keeping its words", "category": "fix | buy | check | do"}]}
+Fill "todo" only for an actual list of things to do; leave out items that are ticked or crossed out; never invent items you cannot read.
 Only fill "receipt" for a receipt or invoice, only "sketch" for a drawing, diagram or wireframe, only "card" for a single hand-lettered card with a title (often a pun or made-up word). Numbers as numbers. Never invent prices or words you cannot read; leave them out.`;
+// Straight from the phone's camera, nobody said what it is: the photo decides where it goes.
+const PHOTO_AUTO = `
+Two more kinds are possible here: "pantry" for the inside of a fridge, cupboard, shelf or a pile of groceries, with "items": [{"text": "amount and thing", "aisle": "one of: Dairy, eggs and meat | Fish | Fruit and veg | Bakery | Pantry | Drinks | Household | Toiletries and pharmacy | Hardware"}]; "plant" ONLY for a living plant, tree or flower growing in soil or a pot; food made from plants (rice cakes, bread, fruit in a bowl, packets) is "pantry", never "plant".
+A photo can fit more than one lens. Also give "also": every OTHER lens that fits, from "pantry" (food or drink to add to what is at home), "wizard" (packaging, leftovers, scraps or anything heading for the bin that the Waste Wizard could turn into something), "plant" (a living plant); empty list if none. Give "waste": what the Waste Wizard would look at, in a few words (e.g. "plastic rice cake wrapper"), if "wizard" is in also. If food shows, always fill "items" as for pantry, whatever the kind.
+For a flyer, poster, ticket, appointment card or anything else with a date and time, fill "task" (e.g. "Go to the seed swap") and "due" as YYYY-MM-DDTHH:MM local time.
+For a "thing", also give "category": "fix" for something broken or worn, "buy" for something used up or an empty packet, "check" for something to look into, else "do".`;
+/* Timetable: a screenshot of the kids' rota and classes (Zeinab sends them on WhatsApp) becomes
+ * attention blocks in Jay's "Jay Cousins Availability" calendar. The model only reads; the dates,
+ * buffers and blocks are worked out here. Jay sees the blocks first and taps to put them in. */
+const TT_ME = "Jay", TT_TZ = "Africa/Cairo", TT_CAL = "3cspijhh1f78ggepgahsifqong@group.calendar.google.com";
+const TT_CLASS_MIN = 60, TT_BUFFER_MIN = 30;
+const TT_SYS = `You read a screenshot of a family timetable or rota, often a WhatsApp message. Reply with JSON only:
+{"weekly": [{"day": "Mon|Tue|Wed|Thu|Fri|Sat|Sun", "time": "HH:MM, 24 hour", "what": "the activity, as written"}],
+ "dates": [{"day": "Mon|Tue|Wed|Thu|Fri|Sat|Sun", "n": day of the month as a number, "who": ["each name as written"], "note": "words in brackets, else empty"}]}
+"weekly" is for repeating classes or activities by weekday; "dates" is for a rota of who has the children on which date. These are children's after-school activities, so a bare hour from 1 to 8 is in the afternoon or evening ("@4" is 16:00, "@5:30" is 17:30, "@7" is 19:00). Copy only what is written; never invent a line.`;
+const TT_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+// "Wed. 4" has no month: the month nearest today in which the 4th is a Wednesday.
+function ttDate(day, n, today) {
+  const wd = TT_DAYS.indexOf(String(day || "").slice(0, 3)); n = Number(n);
+  if (wd < 0 || !(n >= 1 && n <= 31)) return "";
+  const t = new Date(today + "T12:00:00Z"); let best = "", gap = Infinity;
+  for (let k = -2; k <= 2; k++) {
+    const d = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + k, n, 12));
+    if (d.getUTCDate() !== n || d.getUTCDay() !== wd) continue;
+    const g = Math.abs(d - t); if (g < gap) { gap = g; best = d.toISOString().slice(0, 10); }
+  }
+  return best;
+}
+const ttTime = (hhmm, addMin) => { const [h, m] = String(hhmm).split(":").map(Number); const x = h * 60 + (m || 0) + addMin; return String(Math.floor(x / 60)).padStart(2, "0") + ":" + String(x % 60).padStart(2, "0"); };
+function ttBlocks(seen, today) {
+  const weekly = (Array.isArray(seen && seen.weekly) ? seen.weekly : []).filter((w) => TT_DAYS.includes(String(w.day).slice(0, 3)) && /^\d{1,2}:\d{2}$/.test(String(w.time)))
+    .map((w) => ({ day: String(w.day).slice(0, 3), time: String(w.time).padStart(5, "0"), what: String(w.what || "Class").slice(0, 60) }));
+  const blocks = [], span = [];
+  for (const r of Array.isArray(seen && seen.dates) ? seen.dates : []) {
+    const date = ttDate(r.day, r.n, today); if (date) span.push(date);
+    const who = (Array.isArray(r.who) ? r.who : [r.who]).map((x) => String(x || "").trim()).filter(Boolean);
+    if (!date || date < today || !who.some((w) => w.toLowerCase() === TT_ME.toLowerCase())) continue;
+    const note = String(r.note || "").slice(0, 60);
+    blocks.push({ date, allDay: true, title: `Kids with ${who.join(" & ")}${note ? " (" + note + ")" : ""} · partial attention`, attention: "partial", reason: "with the kids" });
+    // Jay takes his daughter there and back (30 min each way) and is free while the class runs; online classes need neither.
+    for (const w of weekly) if (w.day === TT_DAYS[new Date(date + "T12:00:00Z").getUTCDay()] && !/online/i.test(w.what)) {
+      blocks.push({ date, start: ttTime(w.time, -TT_BUFFER_MIN), end: w.time, title: `${w.what} drop-off (kids) · off`, attention: "off", reason: `taking his daughter to ${w.what}` });
+      blocks.push({ date, start: ttTime(w.time, TT_CLASS_MIN), end: ttTime(w.time, TT_CLASS_MIN + TT_BUFFER_MIN), title: `${w.what} pick-up (kids) · off`, attention: "off", reason: `bringing his daughter back from ${w.what}` });
+    }
+  }
+  span.sort();
+  return { weekly, range: span.length ? [span[0], span[span.length - 1]] : null, blocks: blocks.sort((a, b) => (a.date + (a.start || "")).localeCompare(b.date + (b.start || ""))) };
+}
+async function ttRead(buf, mime, photoId) {
+  const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + OPENROUTER_KEY.value() },
+    body: JSON.stringify({ model: CHAT_MODEL, max_tokens: 1500, messages: [{ role: "system", content: TT_SYS },
+      { role: "user", content: [{ type: "image_url", image_url: { url: `data:${mime};base64,${buf.toString("base64")}` } }, { type: "text", text: "Read this timetable." }] }] }),
+  });
+  const d = await r.json().catch(() => ({}));
+  const seen = r.ok ? parseJSON(d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) : null;
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: TT_TZ });
+  const { weekly, blocks, range } = ttBlocks(seen, today);
+  const id = "tt" + Date.now().toString(36);
+  await listRef().collection("attention").doc(id).set({ id, created: Date.now(), photo: photoId || "", weekly, blocks, range, status: "proposed" });
+  const days = blocks.filter((b) => b.allDay).length, classes = blocks.length - days;
+  const text = blocks.length ? `Timetable read: ${days} day${days === 1 ? "" : "s"} with the kids and ${classes} class${classes === 1 ? "" : "es"}, ${blocks[0].date} to ${blocks[blocks.length - 1].date}. Check them, then put them in your calendar.`
+    : weekly.length ? `Read ${weekly.length} weekly classes but no days with you from today on.` : "Could not read a timetable in that picture.";
+  return { kind: "timetable", id, weekly, blocks, text };
+}
+// The function's own Google account writes to the calendar; Jay shares the calendar with it once.
+async function ttGoogle() {
+  const md = (p) => fetch("http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/" + p, { headers: { "Metadata-Flavor": "Google" } });
+  const email = await md("email").then((r) => r.text()).catch(() => "");
+  const tok = await md("token?scopes=https://www.googleapis.com/auth/calendar").then((r) => r.json()).catch(() => ({}));
+  return { email, token: tok.access_token || "" };
+}
+async function ttApply(body) {
+  const id = String(body.id || ""); if (!ID_RE.test(id)) return [400, { error: "bad id" }];
+  const ref = listRef().collection("attention").doc(id), snap = await ref.get(); if (!snap.exists) return [404, { error: "not found" }];
+  const tt = snap.data(), blocks = tt.blocks || []; if (!blocks.length) return [400, { text: "Nothing to put in" }];
+  const { email, token } = await ttGoogle();
+  const base = "https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(TT_CAL) + "/events";
+  const H = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
+  const share = `Your calendar is not shared with One Button yet. In Google Calendar, open the settings of "Jay Cousins Availability", Share with specific people, add ${email || "the One Button service account"} with "Make changes to events", then tap again.`;
+  const first = blocks[0].date, last = blocks[blocks.length - 1].date;
+  const endNext = new Date(new Date(last + "T12:00:00Z").getTime() + 864e5).toISOString().slice(0, 10);
+  // Replace, never pile up: earlier kid blocks in the same dates go first (One Button's own, or the
+  // same titles made by hand), so a new rota from Zeinab simply takes over.
+  const lr = await fetch(`${base}?singleEvents=true&maxResults=500&timeMin=${first}T00:00:00Z&timeMax=${endNext}T23:59:59Z`, { headers: H });
+  if (!lr.ok) return [503, { error: "calendar " + lr.status, text: lr.status === 403 || lr.status === 404 || lr.status === 401 ? share : "Could not reach Google Calendar (" + lr.status + ")" }];
+  const old = ((await lr.json()).items || []).filter((e) => ((e.extendedProperties || {}).private || {}).ob === "attention" || /^Kids with |\(kids\) · off$/.test(e.summary || ""));
+  let removed = 0, added = 0;
+  for (const e of old) { const r = await fetch(`${base}/${encodeURIComponent(e.id)}`, { method: "DELETE", headers: H }); if (r.ok || r.status === 410) removed++; }
+  for (const b of blocks) {
+    const ev = { summary: b.title, description: `Attention: ${b.attention}. Reason: ${b.reason}. From a timetable screenshot, via One Button.`,
+      extendedProperties: { private: { ob: "attention", tt: id } }, reminders: { useDefault: false } };
+    if (b.allDay) { ev.start = { date: b.date }; ev.end = { date: new Date(new Date(b.date + "T12:00:00Z").getTime() + 864e5).toISOString().slice(0, 10) }; ev.transparency = "transparent"; }
+    else { ev.start = { dateTime: `${b.date}T${b.start}:00`, timeZone: TT_TZ }; ev.end = { dateTime: `${b.date}T${b.end}:00`, timeZone: TT_TZ }; ev.transparency = "opaque"; }
+    const r = await fetch(base, { method: "POST", headers: H, body: JSON.stringify(ev) });
+    if (r.ok) added++; else if (r.status === 403 && !added) return [503, { error: "calendar 403", text: share }];
+  }
+  await ref.update({ status: "applied", applied: Date.now(), added, removed });
+  return [200, { added, removed, text: `In your calendar: ${added} blocks${removed ? `, replacing ${removed} older ones` : ""}.` }];
+}
+
+// Booking (Canopy /book). Anyone with the link sees Jay's next three weeks as an attention level and a
+// reason, never what is in his calendar, and can ask for a time; the ask lands as a held task here.
+// Jay's rules (19 Nov 2026): calls 09:00-21:00; Tito at nursery 13:00-18:00 Sunday to Thursday, so full attention
+// then and partial while Tito is with him (CooCoo being there is no problem); Thursday and Friday from
+// 19:00 only at a push; Friday and Saturday are the weekend, never full attention; days in Zeinab's
+// rota not marked Jay are free (the kids are with Zeinab), and days past the rota count as kid days; a class means 30 minutes taking his daughter there and 30 bringing her back,
+// free in between, and an online class needs neither. Stored rules (attention/rules) override these.
+const BK_DEFAULT = { tz: TT_TZ, place: "Dahab", from: "09:00", to: "21:00",
+  push: { days: [4, 5], at: "19:00", why: "evening off, at a push only" },
+  nursery: { days: [0, 1, 2, 3, 4], from: "13:00", to: "18:00", away: "with Tito", weekend: "weekend, with the kids" },
+  // Zeinab's November rota: the days the kids are with Jay; any other day in the span they are with Zeinab
+  rota: [{ from: "2026-11-19", to: "2026-11-30", jay: ["2026-11-19", "2026-11-20", "2026-11-21", "2026-11-22", "2026-11-25", "2026-11-27", "2026-11-28", "2026-11-29", "2026-11-30"] }],
+  classes: [["2026-11-19", "19:00", "Arabic"], ["2026-11-21", "16:00", "Gym"], ["2026-11-25", "16:00", "Gym"], ["2026-11-28", "16:00", "Gym"], ["2026-11-30", "16:00", "Gym"]] };
+const BK_STEP = 15 * 6e4, bkFmts = {};
+const bkMin = (s) => { const [h, m] = String(s).split(":").map(Number); return h * 60 + (m || 0); };
+function bkLocal(t, tz) {
+  const f = bkFmts[tz] || (bkFmts[tz] = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", weekday: "short" }));
+  const p = {}; for (const x of f.formatToParts(new Date(t))) p[x.type] = x.value;
+  return { date: `${p.year}-${p.month}-${p.day}`, min: (+p.hour % 24) * 60 + +p.minute, wd: TT_DAYS.indexOf(p.weekday) };
+}
+function bkAt(date, hhmm, tz) { // the moment a wall-clock time happens in a zone
+  const [y, mo, d] = date.split("-").map(Number), goal = Date.UTC(y, mo - 1, d, 0, bkMin(hhmm)); let t = goal;
+  for (let i = 0; i < 2; i++) { const L = bkLocal(t, tz), [ly, lm, ld] = L.date.split("-").map(Number); t -= Date.UTC(ly, lm - 1, ld, 0, L.min) - goal; }
+  return t;
+}
+// Two-way with Google Calendar, through the function's own Google account (Jay shares his calendars with it):
+// his main calendar's busy times block the page (never their titles), and each request is held as an entry in
+// the Availability calendar, tagged ob=booking, that he can confirm, decline, move or delete there.
+const BK_PAGE = "https://canopy-website-ef7a8.web.app/book/";
+const BK_BUSY_CALS = ["jayfcousins@gmail.com"];
+let bkCache = { at: 0, data: null }, bkHoldErr = "", bkMailErr = "";
+async function bkGoogle(t0, t1, fresh) {
+  if (!fresh && bkCache.data && Date.now() - bkCache.at < 5 * 6e4 && bkCache.t0 === t0) return bkCache.data;
+  const out = { ok: false, why: "", busy: [], holds: null };
+  const { token } = await ttGoogle().catch(() => ({}));
+  if (!token) { out.why = "no Google access"; return out; }
+  const H = { Authorization: "Bearer " + token, "Content-Type": "application/json" }, iso = (t) => new Date(t).toISOString();
+  const fb = await fetch("https://www.googleapis.com/calendar/v3/freeBusy", { method: "POST", headers: H, body: JSON.stringify({ timeMin: iso(t0), timeMax: iso(t1), items: BK_BUSY_CALS.map((id) => ({ id })) }) }).catch(() => null);
+  if (fb && fb.ok) {
+    const d = await fb.json();
+    for (const id of BK_BUSY_CALS) { const c = (d.calendars || {})[id] || {}; if (c.errors) out.why = "main calendar not shared"; for (const b of c.busy || []) out.busy.push([Date.parse(b.start), Date.parse(b.end)]); }
+  } else out.why = "calendar " + (fb ? fb.status : "unreachable");
+  const hl = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(TT_CAL)}/events?singleEvents=true&maxResults=250&privateExtendedProperty=${encodeURIComponent("ob=booking")}&timeMin=${iso(t0 - 864e5)}&timeMax=${iso(t1)}`, { headers: H }).catch(() => null);
+  if (hl && hl.ok) out.holds = ((await hl.json()).items || []).filter((e) => e.status !== "cancelled" && e.start && e.start.dateTime)
+    .map((e) => ({ id: e.id, bk: ((e.extendedProperties || {}).private || {}).bk || "", s: Date.parse(e.start.dateTime), e: Date.parse(e.end.dateTime) }));
+  else if (!out.why) out.why = "Availability calendar not shared";
+  out.ok = !out.why;
+  bkCache = { at: Date.now(), t0, data: out };
+  return out;
+}
+// The guest hears back by email from Jay's Gmail when they gave an email address: on asking, on confirm
+// (with a calendar invitation attached) and on decline. A phone number gets nothing automatic.
+const BK_FROM = "jayfcousins@gmail.com";
+const bkWhen = (t, z) => new Date(t).toLocaleString("en-GB", { timeZone: z, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const bkTill = (t, z) => new Date(t).toLocaleTimeString("en-GB", { timeZone: z, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const bkEmailOf = (c) => { const m = String(c || "").match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/); return m ? m[0] : ""; };
+function bkIcs(b, uid) {
+  const z = (t) => new Date(t).toISOString().replace(/[-:]/g, "").replace(/\.\d+/, ""), esc = (x) => String(x || "").replace(/[\\;,]/g, (c) => "\\" + c).replace(/\n/g, "\\n");
+  return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Canopy//Book time with Jay//EN", "METHOD:REQUEST", "BEGIN:VEVENT", `UID:${uid}@canopy-book`, `DTSTAMP:${z(Date.now())}`,
+    `DTSTART:${z(b.s)}`, `DTEND:${z(b.e)}`, `SUMMARY:${esc("Call with Jay Cousins")}`, `DESCRIPTION:${esc((b.about ? "About: " + b.about + "\n" : "") + "Jay will send the call link.")}`,
+    `ORGANIZER;CN=Jay Cousins:mailto:${BK_FROM}`, `ATTENDEE;CN=${esc(b.name)};RSVP=TRUE:mailto:${bkEmailOf(b.contact)}`, "STATUS:CONFIRMED", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+}
+async function bkTellJay(b) { // every request also lands in Jay's own inbox; replying goes to the guest
+  const guest = bkEmailOf(b.contact), answer = `${BK_PAGE}?a=${b.id}.${b.token}`;
+  try {
+    const t = require("nodemailer").createTransport({ service: "gmail", auth: { user: BK_FROM, pass: GMAIL_APP_PASSWORD.value() } });
+    await t.sendMail({ from: `"Book time with Jay" <${BK_FROM}>`, to: BK_FROM, ...(guest ? { replyTo: guest } : {}),
+      subject: `Booking request: ${b.name}, ${bkWhen(b.s, BK_DEFAULT.tz)}`, text: `${bkNote(b, answer)}\n\nYour time: ${bkWhen(b.s, BK_DEFAULT.tz)} to ${bkTill(b.e, BK_DEFAULT.tz)} in Dahab.\n${guest ? "Reply to this email to write to " + b.name + "." : ""}` });
+    await listRef().collection("bookings").doc(b.id).update({ jayMailed: Date.now() });
+    return true;
+  } catch (e) { bkMailErr = String((e && (e.code || e.responseCode)) || "error").slice(0, 12); console.error("booking mail to Jay", e && e.message); return false; }
+}
+async function bkMail(b, kind) {
+  const to = bkEmailOf(b.contact); if (!to) return false;
+  const yours = `${bkWhen(b.s, b.tz)} to ${bkTill(b.e, b.tz)} your time (${String(b.tz).split("/").pop().replace(/_/g, " ")})`, his = `${bkWhen(b.s, BK_DEFAULT.tz)} to ${bkTill(b.e, BK_DEFAULT.tz)} in Dahab`;
+  const m = {
+    asked: [`Your request to talk with Jay Cousins`, `Hi ${b.name},\n\nThanks for asking for time with Jay:\n${yours}\n(${his})\n\nNothing is booked until Jay confirms. You will get another email when he does.`],
+    confirmed: [`Confirmed: ${yours} with Jay Cousins`, `Hi ${b.name},\n\nJay has confirmed your call:\n${yours}\n(${his})\n\nA calendar invitation is attached. Jay will send the call link.`],
+    declined: [`Jay can't make ${bkWhen(b.s, b.tz)}`, `Hi ${b.name},\n\nJay can't make ${yours} after all. Please pick another time here:\n${BK_PAGE}`],
+  }[kind];
+  try {
+    const t = require("nodemailer").createTransport({ service: "gmail", auth: { user: BK_FROM, pass: GMAIL_APP_PASSWORD.value() } });
+    await t.sendMail({ from: `"Jay Cousins" <${BK_FROM}>`, to, replyTo: BK_FROM, subject: m[0], text: m[1] + "\n\nSent from Jay's booking page.",
+      ...(kind === "confirmed" ? { icalEvent: { method: "REQUEST", content: bkIcs(b, b.id) } } : {}) });
+    return true;
+  } catch (e) { bkMailErr = String((e && (e.code || e.responseCode)) || "error").slice(0, 12); console.error("booking mail", e && e.message); return false; }
+}
+async function bkHold(b, note, confirmed) { // the request as an entry in the Availability calendar, provisional until confirmed
+  const { token } = await ttGoogle().catch(() => ({})); if (!token) { bkHoldErr = "no token"; return ""; }
+  const ev = { summary: confirmed ? `Call with ${b.name}` : `Requested: ${b.name} (to confirm)`, description: note, status: confirmed ? "confirmed" : "tentative", transparency: "opaque", colorId: confirmed ? "10" : "5",
+    start: { dateTime: new Date(b.s).toISOString() }, end: { dateTime: new Date(b.e).toISOString() }, extendedProperties: { private: { ob: "booking", bk: b.id } } };
+  const r = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(TT_CAL)}/events`, { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify(ev) }).catch(() => null);
+  if (r && r.ok) { bkHoldErr = ""; return (await r.json()).id || ""; }
+  bkHoldErr = r ? r.status + " " + (await r.text()).replace(/\s+/g, " ").slice(0, 200) : "unreachable";
+  console.error("booking hold failed", bkHoldErr);
+  return "";
+}
+function bkNote(b, answer) {
+  return [`From: ${b.name}`, `Reach them: ${b.contact}`, `Their time: ${bkWhen(b.s, b.tz)} to ${bkTill(b.e, b.tz)} (${b.tz})`, b.about ? `About: ${b.about}` : "", b.push ? "They said it cannot wait (your evening off)." : "", `Confirm or decline: ${answer}`].filter(Boolean).join("\n");
+}
+async function bkBackfill(b) { // a request made before the calendar link existed: give it a link and a calendar entry
+  const token = require("crypto").randomBytes(18).toString("base64url"), answer = `${BK_PAGE}?a=${b.id}.${token}`, note = bkNote(b, answer);
+  const event = await bkHold(b, note), ref = listRef().collection("bookings").doc(b.id);
+  await ref.update({ token, event, updated: Date.now() });
+  const tasks = (await listRef().collection("tasks").where("by", "==", "book").get()).docs.map((d) => d.data()).filter((t) => !t.done && String(t.text).includes(b.name));
+  for (const t of tasks) await listRef().collection("tasks").doc(String(t.id)).update({ url: answer, note, updated: Date.now() });
+  if (tasks[0]) await ref.update({ task: String(tasks[0].id) });
+  b.token = token; b.event = event;
+}
+async function bkRules(fresh) {
+  const col = listRef().collection("attention"), s = await col.doc("rules").get();
+  const r = { ...BK_DEFAULT, ...(s.exists ? s.data() : {}) }, off = [];
+  for (const [date, time, what] of r.classes || []) {
+    off.push([date, ttTime(time, -TT_BUFFER_MIN), time, `taking his daughter to ${what}`]);
+    off.push([date, ttTime(time, TT_CLASS_MIN), ttTime(time, TT_CLASS_MIN + TT_BUFFER_MIN), `bringing his daughter back from ${what}`]);
+  }
+  // classes the timetable reader found later (drop-off and pick-up blocks)
+  const tt = await col.where("created", ">", Date.now() - 60 * 864e5).get();
+  const rota = [...(r.rota || [])];
+  for (const d of tt.docs.sort((a, b) => (a.data().created || 0) - (b.data().created || 0))) {
+    const x = d.data(), bl = x.blocks || [], jay = bl.filter((b) => b.allDay).map((b) => b.date).sort();
+    for (const b of bl) if (!b.allDay && b.attention === "off" && b.start && b.end) off.push([b.date, b.start, b.end, b.reason || "a class"]);
+    const span = x.range || (jay.length ? [jay[0], jay[jay.length - 1]] : null);
+    if (span) rota.push({ from: span[0], to: span[1], jay });
+  }
+  r.rota = rota; // later rotas win where they overlap
+  r.off = off.filter((o) => /^\d{4}-\d{2}-\d{2}$/.test(o[0])).map(([date, a, b, why]) => [bkAt(date, a, r.tz), bkAt(date, b, r.tz), why]);
+  // what is already taken: his Google Calendar, and requests still open (held in the calendar or not)
+  const now = Date.now(), t0 = bkAt(bkLocal(now, r.tz).date, "00:00", r.tz), g = await bkGoogle(t0, t0 + 22 * 864e5, fresh);
+  r.cal = g.ok ? "connected" : g.why; r.taken = g.busy.map(([a, b]) => [a, b, "already booked"]);
+  const open = (await listRef().collection("bookings").where("e", ">", now).get()).docs.map((d) => d.data()).filter((b) => b.status === "requested" || b.status === "confirmed");
+  for (const b of open) {
+    let made = false;
+    if (b.status === "requested" && !b.token) { await bkBackfill(b).catch((e) => console.error("backfill", e && e.message)); made = true; }
+    else if (b.status === "requested" && !b.event && g.ok) { // the calendar was not writable when it came in: try again
+      b.event = await bkHold(b, bkNote(b, `${BK_PAGE}?a=${b.id}.${b.token}`)); made = true;
+      if (b.event) { await listRef().collection("bookings").doc(b.id).update({ event: b.event, updated: now }); bkCache.at = 0; }
+    }
+    if (b.status === "requested" && b.token && !b.jayMailed) await bkTellJay(b);
+    // confirmed while the calendar or the email was not working: catch up, at most one email try an hour
+    if (b.status === "confirmed" && !b.event && g.ok) {
+      b.event = await bkHold(b, bkNote(b, `${BK_PAGE}?a=${b.id}.${b.token}`), true); made = true;
+      if (b.event) { await listRef().collection("bookings").doc(b.id).update({ event: b.event, updated: now }); bkCache.at = 0; }
+    }
+    if (b.status === "confirmed" && !b.guestMailed && now - (b.guestMailTry || 0) > 36e5 && bkEmailOf(b.contact)) {
+      const ok = await bkMail(b, "confirmed");
+      await listRef().collection("bookings").doc(b.id).update(ok ? { guestMailed: now } : { guestMailTry: now });
+    }
+    const h = g.holds && g.holds.find((x) => x.bk === b.id);
+    if (!made && g.holds && b.event && !h) { await listRef().collection("bookings").doc(b.id).update({ status: "removed in calendar", updated: now }); continue; } // Jay deleted it in Google
+    if (h && (h.s !== b.s || h.e !== b.e)) { await listRef().collection("bookings").doc(b.id).update({ s: h.s, e: h.e, updated: now }); b.s = h.s; b.e = h.e; } // Jay moved it
+    r.taken.push([b.s, b.e, "already requested"]);
+  }
+  return r;
+}
+function bkLevel(r, t, now) { // f full, p partial, u at a push, x not bookable
+  if (t < now + 2 * 36e5) return ["x", "too soon"];
+  const L = bkLocal(t, r.tz);
+  if (L.min < bkMin(r.from) || L.min >= bkMin(r.to)) return ["x", "outside call hours"];
+  for (const [a, b, why] of r.off) if (t >= a && t < b) return ["x", why];
+  for (const [a, b, why] of r.taken || []) if (t >= a && t < b) return ["x", why];
+  if (r.push && (r.push.days || []).includes(L.wd) && L.min >= bkMin(r.push.at)) return ["u", r.push.why];
+  let rota = null; for (const x of r.rota || []) if (L.date >= x.from && L.date <= x.to) rota = x;
+  if (rota && !(rota.jay || []).includes(L.date)) return ["f", ""]; // the kids are with Zeinab
+  const n = r.nursery;
+  if (n && (n.days || []).includes(L.wd) && L.min >= bkMin(n.from) && L.min < bkMin(n.to)) return ["f", ""];
+  return ["p", n ? ((n.days || []).includes(L.wd) ? n.away : n.weekend || n.away) : ""];
+}
+async function bkSlots() {
+  const r = await bkRules(), now = Date.now(), t0 = bkAt(bkLocal(now, r.tz).date, "00:00", r.tz), runs = [];
+  for (let t = t0; t < t0 + 22 * 864e5; t += BK_STEP) {
+    const [l, w] = bkLevel(r, t, now), last = runs[runs.length - 1];
+    if (last && last.l === l && last.w === w && last.e === t) last.e = t + BK_STEP; else runs.push({ s: t, e: t + BK_STEP, l, w });
+  }
+  return { tz: r.tz, place: r.place, from: r.from, to: r.to, calendar: r.cal === "connected", ...(bkHoldErr ? { hold: bkHoldErr.slice(0, 3) } : {}), ...(bkMailErr ? { mail: bkMailErr } : {}), runs };
+}
+async function bkRequest(body) {
+  const name = String(body.name || "").trim().slice(0, 80), contact = String(body.contact || "").trim().slice(0, 120), about = String(body.about || "").trim().slice(0, 500);
+  const s = Number(body.s), e = Number(body.e);
+  if (!name) return [400, { error: "Please add your name." }];
+  if (!contact) return [400, { error: "Please add how Jay can reach you." }];
+  if (!Number.isFinite(s) || !Number.isFinite(e) || s % BK_STEP || e % BK_STEP || e - s < BK_STEP || e - s > 2 * 36e5) return [400, { error: "That time is not valid. Please pick it again." }];
+  let tz = "UTC"; try { new Intl.DateTimeFormat("en", { timeZone: String(body.tz || "") }); tz = String(body.tz); } catch (x) { /* keep UTC */ }
+  const r = await bkRules(true), now = Date.now(); let push = false;
+  for (let t = s; t < e; t += BK_STEP) {
+    const [l, w] = bkLevel(r, t, now);
+    if (l === "x") return [409, { error: `That time is no longer free (${w}). Please pick another.` }];
+    if (l === "u") push = true;
+  }
+  if (push && !body.push) return [409, { error: "Part of that time is Jay's evening off. Tick that it cannot wait, or pick another time." }];
+  const when = (t, z) => new Date(t).toLocaleString("en-GB", { timeZone: z, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const till = (t, z) => new Date(t).toLocaleTimeString("en-GB", { timeZone: z, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const jayWhen = `${when(s, r.tz)} to ${till(e, r.tz)}`, id = "bk" + now.toString(36);
+  const token = require("crypto").randomBytes(18).toString("base64url"), answer = `${BK_PAGE}?a=${id}.${token}`;
+  const bk = { id, created: now, name, contact, about, tz, s, e, push, status: "requested", token, task: String(now) }, note = bkNote(bk, answer);
+  bk.event = await bkHold(bk, note); // held in Google Calendar straight away, so nothing else lands on it
+  bkCache.at = 0;
+  await listRef().collection("bookings").doc(id).set(bk);
+  await listRef().collection("tasks").doc(String(now)).set(cleanTask({ id: String(now), text: `Booking request: ${name}, ${jayWhen}`, cat: "check", done: false, ts: now, updated: now, subs: [], due: "", place: "", note, url: answer, hold: true, by: "book" }));
+  const mailed = await bkMail(bk, "asked");
+  await bkTellJay(bk);
+  return [200, { id, text: `Sent. Jay will confirm ${jayWhen} his time${mailed ? ". We have emailed you a copy" : ""}.` }];
+}
+// Team time (Canopy /book/team). A team page anyone with its link can read; each person keeps their own
+// rhythm through a private edit link. Calendars come from Google (shared with One Button as free/busy), a
+// Calendly link (its public open times), or a calendar feed address (Apple, Outlook). Jay's row is his
+// booking rules above. Levels: f free, p with family (bookable), u at a push, x not available.
+const TM_LEVELS = ["f", "p", "u", "x"], TM_HM = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
+const tmCol = () => listRef().collection("teams"), tpCol = () => listRef().collection("teamPeople");
+const tmTok = () => require("crypto").randomBytes(15).toString("base64url");
+const tmSame = (a, b) => !!a && !!b && a.length === b.length && require("crypto").timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const tmSrcCache = new Map();
+// where someone is, to town level only (about 10 km): from their internet connection, or set by them when travelling
+function tmPlace(x) {
+  if (!x || !Number.isFinite(+x.lat) || !Number.isFinite(+x.lon) || Math.abs(+x.lat) > 90 || Math.abs(+x.lon) > 180) return null;
+  const r = (v) => Math.round(+v * 10) / 10;
+  return { name: String(x.name || "").trim().slice(0, 60), lat: r(x.lat), lon: r(x.lon), how: x.how === "set" ? "set" : "ip" };
+}
+function tmClean(p, old) { // what a person may set about themselves
+  const s = (x, n) => String(x || "").trim().slice(0, n), hm = (x, d) => (TM_HM.test(String(x)) ? String(x) : d);
+  const days = (a, d) => (Array.isArray(a) ? a.map(Number).filter((x) => x >= 0 && x <= 6) : d), lvl = (l) => (TM_LEVELS.includes(l) ? l : "x");
+  let tz = old.tz || "UTC"; try { if (p.tz) { new Intl.DateTimeFormat("en", { timeZone: s(p.tz, 60) }); tz = s(p.tz, 60); } } catch (e) { /* keep */ }
+  const kind = ["google", "calendly", "ics", ""].includes(p.cal && p.cal.kind) ? p.cal.kind : (old.cal || {}).kind || "";
+  return { name: s(p.name, 60) || old.name || "Someone", tz, from: hm(p.from, old.from || "09:00"), to: hm(p.to, old.to || "18:00"),
+    days: days(p.days, old.days || [1, 2, 3, 4, 5]), notes: p.notes === undefined ? old.notes || "" : s(p.notes, 1500), first: p.first === undefined ? !!old.first : !!p.first,
+    rules: (Array.isArray(p.rules) ? p.rules : old.rules || []).slice(0, 30).map((r) => ({ days: days(r.days, []), from: hm(r.from, "00:00"), to: hm(r.to, "24:00"), l: lvl(r.l), why: s(r.why, 80) })),
+    dates: (Array.isArray(p.dates) ? p.dates : old.dates || []).slice(0, 60).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d.from))
+      .map((d) => ({ from: d.from, to: /^\d{4}-\d{2}-\d{2}$/.test(d.to) && d.to >= d.from ? d.to : d.from, start: hm(d.start, "00:00"), end: hm(d.end, "24:00"), l: lvl(d.l), why: s(d.why, 80) })),
+    cal: { kind, ref: p.cal ? s(p.cal.ref, 400) : (old.cal || {}).ref || "" },
+    email: p.email === undefined ? old.email || "" : (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s(p.email, 120)) ? s(p.email, 120) : ""), place: p.place === undefined ? old.place || null : tmPlace(p.place) };
+}
+// A calendar feed (.ics): its events as busy times, with simple daily and weekly repeats.
+function tmIcsTime(f) {
+  const m = String(f.v).match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})\d{0,2}(Z)?)?/); if (!m) return null;
+  if (!m[4]) return { t: Date.UTC(+m[1], m[2] - 1, +m[3]), allDay: true };
+  if (m[6]) return { t: Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]) };
+  let z = (String(f.p || "").match(/TZID=([^;:]+)/) || [])[1] || "UTC"; try { new Intl.DateTimeFormat("en", { timeZone: z }); } catch (e) { z = "UTC"; }
+  return { t: bkAt(`${m[1]}-${m[2]}-${m[3]}`, `${m[4]}:${m[5]}`, z) };
+}
+function tmIcs(txt, t0, t1) {
+  const out = [], WD = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"]; let ev = null;
+  const add = (e) => {
+    if (!e.DTSTART || (e.TRANSP && /TRANSPARENT/.test(e.TRANSP.v)) || (e.STATUS && /CANCELLED/.test(e.STATUS.v))) return;
+    const st = tmIcsTime(e.DTSTART); if (!st) return;
+    let en = e.DTEND ? tmIcsTime(e.DTEND) : null, len = en ? en.t - st.t : st.allDay ? 864e5 : 36e5;
+    if (!en && e.DURATION) { const d = e.DURATION.v.match(/P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?/) || []; len = ((+d[1] || 0) * 24 * 60 + (+d[2] || 0) * 60 + (+d[3] || 0)) * 6e4 || len; }
+    if (!(len > 0)) return;
+    const rr = e.RRULE ? Object.fromEntries(e.RRULE.v.split(";").map((x) => x.split("="))) : null, step = rr && { DAILY: 864e5, WEEKLY: 7 * 864e5 }[rr.FREQ];
+    if (!step) { if (st.t + len > t0 && st.t < t1) out.push([st.t, st.t + len]); return; }
+    const iv = Math.max(1, +rr.INTERVAL || 1), until = rr.UNTIL ? (tmIcsTime({ v: rr.UNTIL }) || { t: Infinity }).t : Infinity, count = +rr.COUNT || 1e9;
+    const by = rr.BYDAY && rr.FREQ === "WEEKLY" ? rr.BYDAY.split(",").map((d) => WD.indexOf(d.slice(-2))).filter((d) => d >= 0) : null;
+    let n = 0;
+    for (let base = st.t, guard = 0; base <= t1 && base <= until && n < count && guard < 4000; base += step * iv, guard++) {
+      const occ = by ? by.map((d) => base + ((d - new Date(base).getUTCDay() + 7) % 7) * 864e5).sort((a, b) => a - b) : [base];
+      for (const o of occ) { if (o < st.t || o > until || ++n > count) continue; if (o + len > t0 && o < t1) out.push([o, o + len]); }
+    }
+  };
+  for (const ln of String(txt).replace(/\r?\n[ \t]/g, "").split(/\r?\n/)) {
+    if (ln === "BEGIN:VEVENT") ev = {}; else if (ln === "END:VEVENT") { if (ev) add(ev); ev = null; }
+    else if (ev) { const i = ln.indexOf(":"); if (i > 0) { const [k, ...ps] = ln.slice(0, i).split(";"); ev[k] = { v: ln.slice(i + 1), p: ps.join(";") }; } }
+  }
+  return out;
+}
+// Jay's own Google sign-in (read free/busy only): One Button sees what he sees, so anyone who has shared
+// their calendar with Jay (Kaliya) shows live without sharing it again. He connects once from a link.
+const GCAL_CLIENT_ID = "251358351530-i74f3blkcefbki7lv9cadvqeinrna3j5.apps.googleusercontent.com";
+const GCAL_REDIRECT = "https://us-central1-canopy-website-ef7a8.cloudfunctions.net/oneButton/gcal/callback";
+const GCAL_SCOPE = "https://www.googleapis.com/auth/calendar.readonly"; // free/busy, plus meeting names (Weave first) and shared calendars like auspicious moments
+const gcalRef = () => listRef().collection("gcal").doc("jay");
+let gcalAccess = { token: "", until: 0 };
+async function gcalLink() { // Jay's key only: a one-time link to Google's allow screen
+  const state = tmTok(); await gcalRef().set({ state, stateAt: Date.now() }, { merge: true });
+  const q = new URLSearchParams({ client_id: GCAL_CLIENT_ID, redirect_uri: GCAL_REDIRECT, response_type: "code", scope: GCAL_SCOPE, access_type: "offline", prompt: "consent", include_granted_scopes: "true", state });
+  return [200, { url: "https://accounts.google.com/o/oauth2/v2/auth?" + q }];
+}
+async function gcalCallback(req, res) {
+  const page = (msg) => res.status(200).set("Content-Type", "text/html; charset=utf-8").send(`<!doctype html><meta name=viewport content="width=device-width"><body style="font-family:system-ui;padding:32px;max-width:520px"><h2>One Button</h2><p>${msg}</p></body>`);
+  const s = (await gcalRef().get()).data() || {}, state = String(req.query.state || ""), code = String(req.query.code || "");
+  if (!code || !s.state || !tmSame(state, s.state) || Date.now() - (s.stateAt || 0) > 15 * 6e4) return page("That link has expired. Ask for a new one.");
+  const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ code, client_id: GCAL_CLIENT_ID, client_secret: GCAL_CLIENT_SECRET.value(), redirect_uri: GCAL_REDIRECT, grant_type: "authorization_code" }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || !d.refresh_token) return page("Google did not give access (" + (d.error || r.status) + "). Try the link again.");
+  await gcalRef().set({ refresh: d.refresh_token, scope: d.scope || GCAL_SCOPE, connected: Date.now(), state: "" }, { merge: true });
+  gcalAccess = { token: d.access_token || "", until: Date.now() + ((d.expires_in || 3000) - 120) * 1000 };
+  for (const k of [...tmSrcCache.keys()]) tmSrcCache.delete(k);
+  gcalEvCache.clear();
+  return page("Connected. One Button can now read the calendars you can see. You can close this page.");
+}
+async function gcalToken() {
+  if (gcalAccess.token && Date.now() < gcalAccess.until) return gcalAccess.token;
+  const s = (await gcalRef().get()).data() || {}; if (!s.refresh) return "";
+  const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ refresh_token: s.refresh, client_id: GCAL_CLIENT_ID, client_secret: GCAL_CLIENT_SECRET.value(), grant_type: "refresh_token" }) }).catch(() => null);
+  const d = r && r.ok ? await r.json() : {};
+  gcalAccess = { token: d.access_token || "", until: Date.now() + ((d.expires_in || 3000) - 120) * 1000 };
+  return gcalAccess.token;
+}
+async function gcalFreeBusy(token, id, t0, t1) { // -> busy list, or null when this account cannot see that calendar
+  const r = await fetch("https://www.googleapis.com/calendar/v3/freeBusy", { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify({ timeMin: new Date(t0).toISOString(), timeMax: new Date(t1).toISOString(), items: [{ id }] }) }).catch(() => null);
+  const d = r && r.ok ? await r.json() : null, cal = d && (d.calendars || {})[id];
+  return !cal || cal.errors ? null : (cal.busy || []).map((b) => [Date.parse(b.start), Date.parse(b.end)]);
+}
+const gcalEvCache = new Map();
+async function gcalEvents(id, t0, t1) { // timed and all-day events on a calendar Jay can see, through his sign-in -> [{ s, e, t, day }] or null
+  const key = id + "|" + t0, hit = gcalEvCache.get(key); if (hit && Date.now() - hit.at < 5 * 6e4) return hit.v;
+  // One Button's own account first (calendars shared with it), then Jay's sign-in
+  const q = new URLSearchParams({ singleEvents: "true", orderBy: "startTime", maxResults: "500", timeMin: new Date(t0).toISOString(), timeMax: new Date(t1).toISOString() });
+  let r = null;
+  for (const get of [async () => (await ttGoogle().catch(() => ({}))).token, gcalToken]) {
+    const token = await get().catch(() => ""); if (!token) continue;
+    r = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(id)}/events?${q}`, { headers: { Authorization: "Bearer " + token } }).catch(() => null);
+    if (r && r.ok) break;
+  }
+  const v = r && r.ok ? ((await r.json()).items || []).filter((e) => e.status !== "cancelled" && e.start && !(e.attendees || []).some((a) => a.self && a.responseStatus === "declined"))
+    .map((e) => e.start.dateTime ? { s: Date.parse(e.start.dateTime), e: Date.parse(e.end.dateTime), t: String(e.summary || "").slice(0, 120), day: false }
+      : { s: Date.parse(e.start.date + "T00:00:00Z"), e: Date.parse(e.end.date + "T00:00:00Z"), t: String(e.summary || "").slice(0, 120), day: true }) : null;
+  gcalEvCache.set(key, { at: Date.now(), v }); return v;
+}
+// Google calendar links people copy (embed, "add this calendar", the public .ics) all name the calendar: read it as a Google calendar.
+// The secret iCal address (".../private-.../basic.ics") is left alone: it reads on its own, no sharing needed.
+function tmGid(ref) {
+  const r = String(ref || "").trim(); if (/^[^@\s/]+@[^@\s/]+\.[^@\s/]+$/.test(r)) return r;
+  if (!/calendar\.google\.com\//i.test(r) || /\/private-[^/]+\/basic\.ics/i.test(r)) return "";
+  let m = r.match(/[?&]src=([^&#]+)/i); if (m) return decodeURIComponent(m[1]);
+  m = r.match(/[?&]cid=([^&#]+)/i); if (m) { try { const v = Buffer.from(decodeURIComponent(m[1]), "base64").toString("utf8"); if (v.includes("@")) return v; } catch (e) { /* not base64 */ } return decodeURIComponent(m[1]); }
+  m = r.match(/\/ical\/([^/]+)\/public\//i); return m ? decodeURIComponent(m[1]) : "";
+}
+async function tmSrc(p, t0, t1) { // -> { ok, why, busy, open }: open is set when only some windows are offered (Calendly)
+  let c = p.cal || {}; const gid = c.kind === "ics" ? tmGid(c.ref) : ""; if (gid) c = { kind: "google", ref: gid };
+  const key = p.id + "|" + c.kind + "|" + c.ref, hit = tmSrcCache.get(key);
+  if (hit && Date.now() - hit.at < 5 * 6e4) return hit.out;
+  const out = { ok: false, why: c.kind ? "" : "no calendar connected", busy: [], open: null };
+  try {
+    if (c.kind === "google" && c.ref) {
+      // shared with One Button's own account, or with Jay (read through his sign-in)
+      const { token } = await ttGoogle().catch(() => ({}));
+      let busy = token ? await gcalFreeBusy(token, c.ref, t0, t1) : null;
+      if (!busy) { const jt = await gcalToken().catch(() => ""); if (jt) busy = await gcalFreeBusy(jt, c.ref, t0, t1); }
+      if (!busy) { // a public Google calendar reads without sharing
+        const r = await fetch(`https://calendar.google.com/calendar/ical/${encodeURIComponent(c.ref)}/public/basic.ics`).catch(() => null), txt = r && r.ok ? (await r.text()).slice(0, 3e6) : "";
+        if (/BEGIN:VCALENDAR/.test(txt)) busy = tmIcs(txt, t0, t1);
+      }
+      if (busy) { out.busy = busy; out.ok = true; } else out.why = "Google calendar not shared yet: share it with One Button as See only free/busy";
+    } else if (c.kind === "calendly" && c.ref) {
+      const m = c.ref.match(/calendly\.com\/([\w.-]+)\/([\w.-]+)/i);
+      if (!m) out.why = "not a Calendly meeting link";
+      else {
+        const lk = await (await fetch(`https://calendly.com/api/booking/event_types/lookup?event_type_slug=${encodeURIComponent(m[2])}&profile_slug=${encodeURIComponent(m[1])}`)).json();
+        const day = (t) => new Date(t).toISOString().slice(0, 10);
+        const rg = lk.uuid ? await (await fetch(`https://calendly.com/api/booking/event_types/${lk.uuid}/calendar/range?timezone=UTC&diagnostics=false&range_start=${day(Math.max(t0, Date.now()))}&range_end=${day(t1)}`)).json() : {};
+        if (!lk.uuid || !Array.isArray(rg.days)) out.why = "Calendly link not readable";
+        else { const len = (lk.duration || 30) * 6e4; out.open = rg.days.flatMap((d) => (d.spots || []).filter((x) => x.status === "available").map((x) => { const a = Date.parse(x.start_time); return [a, a + len]; })); out.ok = true; }
+      }
+    } else if (c.kind === "ics" && c.ref) {
+      const url = c.ref.replace(/^webcal:/i, "https:");
+      if (!/^https:\/\//i.test(url)) out.why = "calendar address must start with https or webcal";
+      else { const r = await fetch(url, { headers: { Accept: "text/calendar" } }); const txt = r.ok ? (await r.text()).slice(0, 3e6) : "";
+        if (!/BEGIN:VCALENDAR/.test(txt)) out.why = "calendar address not readable"; else { out.busy = tmIcs(txt, t0, t1); out.ok = true; } }
+    }
+  } catch (e) { out.why = "calendar not readable"; }
+  tmSrcCache.set(key, { at: Date.now(), out });
+  return out;
+}
+function tmLevel(p, src, t) {
+  const L = bkLocal(t, p.tz || "UTC");
+  for (const d of p.dates || []) if (L.date >= d.from && L.date <= d.to && L.min >= bkMin(d.start) && L.min < bkMin(d.end)) return [d.l, d.why];
+  let r = (p.days || []).includes(L.wd) && L.min >= bkMin(p.from) && L.min < bkMin(p.to) ? null : ["x", "outside their hours"];
+  for (const ru of p.rules || []) if ((ru.days || []).includes(L.wd) && L.min >= bkMin(ru.from) && L.min < bkMin(ru.to)) r = [ru.l, ru.why];
+  if (r && r[0] === "x") return r;
+  if (src.busy.some(([a, b]) => t >= a && t < b)) return ["x", "busy"];
+  if (src.open && !src.open.some(([a, b]) => t >= a && t < b)) return ["x", "not open on their Calendly"];
+  return r || ["f", ""];
+}
+async function tmFind(t) {
+  const [id, tok] = String(t || "").split(".");
+  if (!/^[a-z0-9-]{2,30}$/.test(id || "") || !tok) return null;
+  const s = await tmCol().doc(id).get(); return s.exists && tmSame(tok, s.data().token) ? s.data() : null;
+}
+async function tmPerson(k) {
+  const [id, tok] = String(k || "").split(".");
+  if (!/^tp[a-z0-9]{4,20}$/.test(id || "") || !tok) return null;
+  const s = await tpCol().doc(id).get(); return s.exists && tmSame(tok, s.data().token) ? s.data() : null;
+}
+const tmMail = (p) => p.email || (p.cal && p.cal.kind === "google" && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(p.cal.ref || "") ? p.cal.ref : "") || (p.jay ? BK_FROM : "");
+const tmPublic = (p) => ({ email: p.email || "", id: p.id, name: p.name, tz: p.tz, from: p.from, to: p.to, days: p.days, notes: p.notes || "", rules: p.rules || [], dates: p.dates || [], cal: { kind: (p.cal || {}).kind || "", ref: (p.cal || {}).ref || "" }, jay: !!p.jay, first: !!p.first, place: p.place || null });
+async function tmView(body) {
+  const tm = await tmFind(body.t); if (!tm) return [404, { error: "That team link is not valid." }];
+  const ppl = (await Promise.all((tm.members || []).map((id) => tpCol().doc(id).get()))).filter((s) => s.exists).map((s) => s.data());
+  const { rows, t0, t1 } = await tmRows(ppl, tm);
+  // calendars laid over the whole team, like auspicious moments
+  const moments = [];
+  for (const m of tm.overlays || []) for (const e of await gcalEvents(m.id, t0, t1) || []) moments.push({ s: e.s, e: e.e, t: e.t || m.name || "Moment", day: e.day, of: m.name || "", at: m.at || null });
+  return [200, { name: tm.name, id: tm.id, rows, moments, topics: tm.topics || [] }];
+}
+// Each person's day in 15-minute steps, for a team or a shared space: tm gives the group's name and Jay's "first" word.
+async function tmRows(ppl, tm) {
+  const now = Date.now(), t0 = Math.floor(now / 864e5) * 864e5 - 864e5, t1 = t0 + 23 * 864e5;
+  let jr = null; const rows = [];
+  for (const p of ppl) {
+    const runs = [], push = (t, l, w) => { const last = runs[runs.length - 1]; if (last && last.l === l && last.w === w && last.e === t) last.e = t + BK_STEP; else runs.push({ s: t, e: t + BK_STEP, l, w }); };
+    let cal = "", why = "";
+    if (p.jay) {
+      jr = jr || await bkRules(); cal = jr.cal === "connected" ? "Google Calendar" : ""; why = cal ? "" : jr.cal;
+      // a team Jay puts first (Weave): his other meetings show as booked but movable; meetings named for this team stay fixed
+      const ev = tm.first ? (await gcalEvents(BK_BUSY_CALS[0], t0, t1) || []).filter((e) => !e.day) : [], mine = new RegExp(tm.first || "^$", "i");
+      for (let t = t0; t < t1; t += BK_STEP) {
+        let [l, w] = t < now ? ["x", "past"] : bkLevel(jr, t, now - 2 * 36e5);
+        if (l === "x" && w === "already booked" && tm.first) { const on = ev.filter((e) => e.s < t + BK_STEP && e.e > t); if (on.length && !on.some((e) => mine.test(e.t))) [l, w] = ["u", `booked, can move for ${tm.name.replace(/ team$/i, "")}`]; }
+        push(t, l, l === "p" ? "with the kids" : w);
+      }
+    } else if (p.pending) { // a place kept for someone who has not added a calendar yet
+      rows.push({ id: p.id, name: p.name, tz: p.tz || "UTC", notes: "", cal: "", calWhy: "", pending: true, runs: [], mail: !!tmMail(p) }); continue;
+    } else {
+      let src = await tmSrc(p, t0, t1);
+      // busy times Jay copied in from his own view of their calendar, until they share it with One Button
+      const snap = p.snap && Date.now() - (p.snap.at || 0) < 10 * 864e5 && !src.ok ? p.snap : null;
+      if (snap) src = { ...src, busy: [...src.busy, ...(snap.busy || [])] };
+      cal = src.ok ? { google: "Google Calendar", calendly: "Calendly", ics: "calendar link" }[p.cal.kind] : snap ? `a copy of their calendar from ${new Date(snap.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : ""; why = src.ok || snap ? "" : src.why;
+      // someone who puts this team first: their busy times show as movable for it
+      const mv = p.first ? ["u", `busy, can move for ${tm.name.replace(/ team$/i, "")}`] : null;
+      for (let t = t0; t < t1; t += BK_STEP) { const [l, w] = t < now ? ["x", "past"] : tmLevel(p, src, t); if (mv && l === "x" && w === "busy") push(t, ...mv); else push(t, l, w); }
+    }
+    rows.push({ id: p.id, name: p.name, tz: p.tz, notes: p.notes || "", cal, calWhy: why, runs, mail: !!tmMail(p), place: p.place || (p.jay ? { name: "Dahab", lat: 28.5, lon: 34.5, how: "set" } : null) });
+  }
+  return { rows, t0, t1 };
+}
+/* Our next time, inside a shared space. Each person's calendar and timings are kept once, against
+ * their Weave name (collection timePeople), and reused in every space they share with Jay.
+ * Jay's row is his booking rules and Google Calendar. Only the two people in the space can read it. */
+const timeCol = () => listRef().collection("timePeople");
+async function spTime(req, body, visitor) {
+  const slug = String(body.slug || ""); if (!SLUG_RE.test(slug)) return [400, { error: "bad space" }];
+  const s = await spaceRef(slug).get(); if (!s.exists) return [404, { error: "no such space" }];
+  const actor = await actorFor(req, body, slug, visitor), host = actor.label === "Jay";
+  const other = pidOf(s.data().person || ""), label = s.data().name || other;
+  const mine = host ? null : (await timeCol().doc(actor.id).get()).data() || null;
+  const theirs = host ? (await timeCol().doc(other).get()).data() || null : mine;
+  const jay = { id: "jay", name: "Jay", tz: BK_DEFAULT.tz, jay: true };
+  const them = theirs ? { ...theirs, id: other, name: theirs.name || label } : { id: other, name: label, tz: "UTC", pending: true };
+  const { rows } = await tmRows([jay, them], { name: label, first: "" });
+  return [200, { space: label, host, rows, me: host ? null : { ...tmPublic({ ...(mine || {}), id: actor.id, name: (mine && mine.name) || actor.label }), set: !!mine } }];
+}
+async function spTimeMe(req, body, visitor) { // the person in the space saves their own calendar and timings, once for all spaces
+  const slug = String(body.slug || ""); if (!SLUG_RE.test(slug)) return [400, { error: "bad space" }];
+  const actor = await actorFor(req, body, slug, visitor);
+  if (actor.label === "Jay") return [400, { error: "Your times come from your booking rules and Google Calendar." }];
+  const ref = timeCol().doc(actor.id), old = (await ref.get()).data() || { name: actor.label };
+  const clean = tmClean(body.profile || {}, old), p = { ...old, ...clean, id: actor.id, updated: Date.now() };
+  await ref.set(p);
+  return [200, { me: { ...tmPublic(p), set: true }, text: "Saved.", check: await tmCheck(p) }];
+}
+async function tmCheck(p) { // read the new calendar once so the person hears at once whether it worked
+  for (const k of [...tmSrcCache.keys()]) if (k.startsWith(p.id + "|")) tmSrcCache.delete(k);
+  if (!p.cal || !p.cal.kind) return { ok: true, why: "" };
+  const t0 = Date.now(), o = await tmSrc(p, t0, t0 + 14 * 864e5); return { ok: o.ok, why: o.why };
+}
+async function tmJoin(body) {
+  const tm = await tmFind(body.t); if (!tm) return [404, { error: "That team link is not valid." }];
+  if ((tm.members || []).length >= 40) return [409, { error: "This team is full." }];
+  const id = "tp" + Date.now().toString(36), token = tmTok();
+  const p = { id, token, team: tm.id, created: Date.now(), ...tmClean({ name: body.name, tz: body.tz, cal: body.cal }, {}) };
+  await tpCol().doc(id).set(p);
+  await tmCol().doc(tm.id).update({ members: [...(tm.members || []), id] });
+  return [200, { k: `${id}.${token}`, me: tmPublic(p), check: await tmCheck(p) }];
+}
+// Someone named on the team adds their calendar to the place kept for them, once; after that only their own link changes it.
+async function tmClaim(body) {
+  const tm = await tmFind(body.t); if (!tm) return [404, { error: "That team link is not valid." }];
+  const id = String(body.id || ""); if (!(tm.members || []).includes(id)) return [404, { error: "Not on this team." }];
+  const ref = tpCol().doc(id), s = await ref.get(), p = s.exists ? s.data() : null;
+  if (!p || !p.pending) return [409, { error: "This place has already been taken. Use your own link to change it." }];
+  const clean = tmClean({ name: body.name || p.name, tz: body.tz, cal: body.cal }, p);
+  await ref.update({ ...clean, pending: false, claimed: Date.now() });
+  return [200, { k: `${p.id}.${p.token}`, me: tmPublic({ ...p, ...clean, pending: false }), check: await tmCheck({ ...p, ...clean }) }];
+}
+async function tmMe(body) {
+  const p = await tmPerson(body.k); if (!p) return [404, { error: "That personal link is not valid." }];
+  if (body.profile === undefined) return [200, { me: tmPublic(p) }];
+  const clean = tmClean(body.profile || {}, p), keep = p.jay ? { name: clean.name, notes: clean.notes, place: clean.place } : clean; // Jay's timings come from his booking rules
+  if (p.pending && !p.jay) keep.pending = false; // saving their own timings takes the place they were kept
+  await tpCol().doc(p.id).update({ ...keep, updated: Date.now() });
+  return [200, { me: tmPublic({ ...p, ...keep }), text: "Saved.", check: await tmCheck({ ...p, ...keep }) }];
+}
+/* Topics: who a subject needs, and who is welcome. Saved on the team so the same topic finds its people next time.
+ * Anyone on the team (with their own link) can add or change one. */
+async function tmTopic(body) {
+  const me = await tmPerson(body.k); if (!me) return [404, { error: "Use your own link." }];
+  const ref = tmCol().doc(me.team), tm = (await ref.get()).data(); if (!tm) return [404, { error: "No such team." }];
+  const ids = (a) => (Array.isArray(a) ? a : []).map(String).filter((x) => (tm.members || []).includes(x));
+  const name = String((body.topic || {}).name || "").trim().slice(0, 60); if (!name) return [400, { error: "Give the topic a name." }];
+  let topics = (tm.topics || []).filter((t) => t.name.toLowerCase() !== name.toLowerCase());
+  if (!body.remove) { const need = ids(body.topic.need), welcome = ids(body.topic.welcome).filter((x) => !need.includes(x)); topics = [{ name, need, welcome, by: me.name, at: Date.now() }, ...topics].slice(0, 30); }
+  await ref.update({ topics });
+  return [200, { topics }];
+}
+/* Invite: Jay sends the meeting from his own Gmail with a calendar invitation attached (Google does not let
+ * One Button's own account add guests), and it goes into his Availability calendar. Needed people are
+ * required guests; welcome people are optional and told so. */
+async function tmInvite(body) {
+  const me = await tmPerson(body.k); if (!me) return [404, { error: "Use your own link." }];
+  if (!me.jay) return [403, { error: "Only Jay can send invitations for now." }];
+  const tm = (await tmCol().doc(me.team).get()).data(); if (!tm) return [404, { error: "No such team." }];
+  const s = Number(body.s), e = Number(body.e); if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s || e - s > 4 * 36e5 || s < Date.now() - 36e5) return [400, { error: "Pick a time first." }];
+  const title = String(body.title || "").trim().slice(0, 120) || `${tm.name} call`, about = String(body.about || "").trim().slice(0, 1000);
+  const want = (a) => (Array.isArray(a) ? a : []).map(String).filter((x) => (tm.members || []).includes(x));
+  const need = want(body.need), welcome = want(body.welcome).filter((x) => !need.includes(x));
+  const ppl = (await Promise.all([...need, ...welcome].map((id) => tpCol().doc(id).get()))).filter((x) => x.exists).map((x) => x.data());
+  const guests = ppl.filter((p) => !p.jay).map((p) => ({ name: p.name, mail: tmMail(p), opt: welcome.includes(p.id) }));
+  const noMail = guests.filter((g) => !g.mail).map((g) => g.name), go = guests.filter((g) => g.mail);
+  if (!go.length) return [400, { error: "Nobody picked has an email for invitations yet." + (noMail.length ? " Missing: " + noMail.join(", ") + "." : "") }];
+  const page = `${BK_PAGE}team/?t=${tm.id}.${tm.token}`, uid = "tm" + Date.now().toString(36) + "@canopy-book";
+  const z = (t) => new Date(t).toISOString().replace(/[-:]/g, "").replace(/\.\d+/, ""), esc = (x) => String(x || "").replace(/[\\;,]/g, (c) => "\\" + c).replace(/\n/g, "\\n");
+  const desc = [about, `Needed: ${ppl.filter((p) => need.includes(p.id)).map((p) => p.name).join(", ") || "-"}`, welcome.length ? `Welcome to join: ${ppl.filter((p) => welcome.includes(p.id)).map((p) => p.name).join(", ")}` : "", `Team times: ${page}`].filter(Boolean).join("\n");
+  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Canopy//Team time//EN", "METHOD:REQUEST", "BEGIN:VEVENT", `UID:${uid}`, `DTSTAMP:${z(Date.now())}`, `DTSTART:${z(s)}`, `DTEND:${z(e)}`,
+    `SUMMARY:${esc(title)}`, `DESCRIPTION:${esc(desc)}`, `ORGANIZER;CN=Jay Cousins:mailto:${BK_FROM}`,
+    ...go.map((g) => `ATTENDEE;CN=${esc(g.name)};ROLE=${g.opt ? "OPT-PARTICIPANT" : "REQ-PARTICIPANT"};RSVP=TRUE:mailto:${g.mail}`), "STATUS:CONFIRMED", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+  let calendar = false;
+  const { token } = await ttGoogle().catch(() => ({}));
+  if (token) { const r = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(TT_CAL)}/events`, { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify({ summary: title, description: desc, start: { dateTime: new Date(s).toISOString() }, end: { dateTime: new Date(e).toISOString() }, colorId: "10", extendedProperties: { private: { ob: "team", tm: tm.id } } }) }).catch(() => null); calendar = !!(r && r.ok); }
+  const when = (p) => `${bkWhen(s, p.tz || "UTC")} to ${bkTill(e, p.tz || "UTC")} (${p.tz || "UTC"})`;
+  const sent = [], failed = [];
+  const t = require("nodemailer").createTransport({ service: "gmail", auth: { user: BK_FROM, pass: GMAIL_APP_PASSWORD.value() } });
+  for (const g of go) {
+    const p = ppl.find((x) => x.name === g.name) || {};
+    try {
+      await t.sendMail({ from: `"Jay Cousins" <${BK_FROM}>`, to: g.mail, replyTo: BK_FROM, subject: `${g.opt ? "Welcome to join" : "Invitation"}: ${title}, ${bkWhen(s, p.tz || "UTC")}`,
+        text: `Hi ${g.name},\n\n${g.opt ? "You are welcome to join this, not required." : "Your attendance would be great: you are one of the people this needs."}\n\n${title}\n${when(p)}\n${about ? "\n" + about + "\n" : ""}\nThe calendar invitation is attached: accept or decline it there.\nTeam times: ${page}\n\nJay`,
+        icalEvent: { method: "REQUEST", content: ics } });
+      sent.push(g.name);
+    } catch (x) { failed.push(g.name); console.error("team invite mail", x && x.message); }
+  }
+  return [200, { sent, noMail, failed, calendar }];
+}
+// Anyone already on a team can start another one for a different group: they come with their own timings,
+// and the names they list get places kept for them. Returns the new team link and their own link in it.
+async function tmNew(body) {
+  const me = await tmPerson(body.k); if (!me) return [404, { error: "Use your own link to start a team." }];
+  const name = String(body.name || "").trim().slice(0, 60); if (!name) return [400, { error: "Give the team a name." }];
+  const slug = (name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 20) || "team") + "-" + Math.random().toString(36).slice(2, 6);
+  const tm = { id: slug, name, token: tmTok(), members: [], created: Date.now(), by: me.id };
+  const copy = { ...tmPublic(me), jay: !!me.jay }; delete copy.id;
+  const mine = "tp" + Date.now().toString(36) + "a", myTok = tmTok();
+  await tpCol().doc(mine).set({ ...copy, id: mine, token: myTok, team: slug, created: Date.now(), copiedFrom: me.id });
+  tm.members.push(mine);
+  const names = (Array.isArray(body.people) ? body.people : []).map((x) => String(x || "").trim().slice(0, 60)).filter(Boolean).slice(0, 30);
+  for (const [i, n] of names.entries()) {
+    const pid = "tp" + Date.now().toString(36) + "p" + i;
+    await tpCol().doc(pid).set({ id: pid, token: tmTok(), team: slug, created: Date.now(), pending: true, ...tmClean({ name: n }, {}) });
+    tm.members.push(pid);
+  }
+  await tmCol().doc(slug).set(tm);
+  const base = BK_PAGE + "team/";
+  return [200, { name, team: `${base}?t=${slug}.${tm.token}`, mine: `${base}?t=${slug}.${tm.token}&me=${mine}.${myTok}` }];
+}
+// Jay sets up a team once with his key; it returns the team link and each person's private edit link.
+async function tmAdmin(body) {
+  const id = String(body.id || "").toLowerCase(); if (!/^[a-z0-9-]{2,30}$/.test(id)) return [400, { error: "bad team id" }];
+  const ref = tmCol().doc(id), s = await ref.get();
+  const tm = s.exists ? s.data() : { id, name: String(body.name || id).slice(0, 60), token: tmTok(), members: [], created: Date.now() };
+  for (const m of Array.isArray(body.people) ? body.people : []) {
+    const pid = "tp" + Date.now().toString(36) + tm.members.length, token = tmTok();
+    await tpCol().doc(pid).set({ id: pid, token, team: id, created: Date.now(), jay: !!m.jay, pending: !!m.pending, ...tmClean(m, {}) });
+    tm.members.push(pid);
+  }
+  // changes to someone already on the team, found by name: their settings, or a copy of busy times
+  for (const u of Array.isArray(body.update) ? body.update : []) {
+    const hit = (await Promise.all(tm.members.map((m) => tpCol().doc(m).get()))).find((x) => x.exists && x.data().name === u.name);
+    if (!hit) continue;
+    const p = hit.data(), patch = u.set ? tmClean(u.set, p) : {};
+    if (typeof u.pending === "boolean") patch.pending = u.pending; // true: back to "still to add their calendar", for them to claim
+    if (u.pending === true) patch.cal = { kind: "", ref: "" };
+    if (Array.isArray(u.busy)) patch.snap = { at: Date.now(), busy: u.busy.filter((b) => Array.isArray(b) && b[1] > b[0]).slice(0, 600).map((b) => [Number(b[0]), Number(b[1])]) };
+    await hit.ref.update(patch);
+  }
+  if (typeof body.first === "string") tm.first = body.first.slice(0, 40); // meetings with this word stay fixed; Jay's others can move for this team
+  if (Array.isArray(body.overlays)) tm.overlays = body.overlays.filter((o) => o && /^[^\s/]+@[^\s/]+$/.test(o.id || "")).slice(0, 5).map((o) => ({ id: o.id, name: String(o.name || "").slice(0, 40), at: tmPlace(o.at) })); // at: the place the moments were worked out for
+  await ref.set(tm);
+  const ppl = (await Promise.all(tm.members.map((m) => tpCol().doc(m).get()))).filter((x) => x.exists).map((x) => x.data());
+  const base = BK_PAGE + "team/";
+  return [200, { team: `${base}?t=${id}.${tm.token}`, people: ppl.map((p) => ({ name: p.name, edit: `${base}?t=${id}.${tm.token}&me=${p.id}.${p.token}` })) }];
+}
+// Jay's link from the task: read the request, then confirm or decline it; the calendar entry follows.
+async function bkAnswer(body) {
+  const [id, token] = String(body.a || "").split(".");
+  if (!/^bk[a-z0-9]{4,20}$/.test(id || "") || !token) return [404, { error: "That link is not valid." }];
+  const ref = listRef().collection("bookings").doc(id), snap = await ref.get(), b = snap.exists ? snap.data() : null;
+  const same = b && b.token && token.length === b.token.length && require("crypto").timingSafeEqual(Buffer.from(token), Buffer.from(b.token));
+  if (!same) return [404, { error: "That link is not valid." }];
+  const show = { name: b.name, contact: b.contact, about: b.about, s: b.s, e: b.e, tz: b.tz, push: !!b.push, status: b.status, inCalendar: !!b.event, emailedJay: !!b.jayMailed, emailedGuest: !!b.guestMailed };
+  if (body.yes === undefined) return [200, show];
+  if (b.status !== "requested") return [409, { ...show, error: "This request was already answered." }];
+  const yes = !!body.yes, now = Date.now(), { token: gt } = await ttGoogle().catch(() => ({}));
+  let cal = false;
+  if (gt && b.event) {
+    const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(TT_CAL)}/events/${encodeURIComponent(b.event)}`, H = { Authorization: "Bearer " + gt, "Content-Type": "application/json" };
+    const r = yes ? await fetch(url, { method: "PATCH", headers: H, body: JSON.stringify({ summary: `Call with ${b.name}`, status: "confirmed", colorId: "10" }) }).catch(() => null)
+      : await fetch(url, { method: "DELETE", headers: H }).catch(() => null);
+    cal = !!(r && (r.ok || r.status === 410));
+  }
+  await ref.update({ status: yes ? "confirmed" : "declined", answered: now });
+  if (b.task) await listRef().collection("tasks").doc(b.task).update({ done: true, doneAt: now, updated: now, hold: false }).catch(() => {});
+  bkCache.at = 0;
+  const mailed = await bkMail(b, yes ? "confirmed" : "declined");
+  await ref.update(mailed ? { guestMailed: now } : { guestMailTry: now });
+  return [200, { ...show, status: yes ? "confirmed" : "declined", calendar: cal, mailed,
+    text: (yes ? "Confirmed." : "Declined.") + (cal ? (yes ? " It is in your calendar." : " Removed from your calendar.") : " Change it in your calendar yourself.")
+      + (mailed ? ` ${b.name} has been emailed${yes ? " a calendar invitation" : " a link to pick another time"}.` : ` Let ${b.name} know yourself: ${b.contact}`) }];
+}
 // A receipt's printed date, kept if it is a real date in this year or last; a misread year keeps its month and day.
 const saneDate = (d, created) => {
   d = String(d || ""); const today = new Date(created).toISOString().slice(0, 10);
@@ -527,18 +1394,39 @@ async function photo(req) {
   if (!buf || !buf.length) return [400, { error: "no photo", text: "No photo arrived" }];
   if (buf.length > PHOTO_MAX) return [413, { error: "too big", text: "Photo too big (over 8 MB)" }];
   const mime = /^image\/(jpeg|png|webp)$/.test(String(req.query.mime || "")) ? String(req.query.mime) : "image/jpeg";
-  const id = "ph" + Date.now().toString(36), created = Date.now();
+  const id = "ph" + Date.now().toString(36), created = Date.now(), auto = req.query.auto === "1";
   await photoFile(id).save(buf, { contentType: mime, resumable: false });
+  if (req.query.kind === "timetable") {
+    const out = await ttRead(buf, mime, id);
+    await listRef().collection("photos").doc(id).set({ id, created, mime, kind: "timetable", title: "Timetable", text: out.text, attention: out.id, collected: false });
+    return [200, out];
+  }
   const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: "Bearer " + OPENROUTER_KEY.value() },
     body: JSON.stringify({ model: CHAT_MODEL, max_tokens: 1200, messages: [
-      { role: "system", content: PHOTO_SYS },
+      { role: "system", content: PHOTO_SYS + (auto ? PHOTO_AUTO + `
+Today is ${new Date(created).toDateString()}.` : "") },
       { role: "user", content: [{ type: "image_url", image_url: { url: `data:${mime};base64,${buf.toString("base64")}` } }, { type: "text", text: "What is this, and what should happen with it?" }] }] }),
   });
   const d = await r.json().catch(() => ({}));
   const seen = r.ok ? parseJSON(d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) : null;
-  const kind = ["receipt", "sketch", "card", "document", "place", "thing", "other"].includes(seen && seen.kind) ? seen.kind : "other";
+  const kind = ["receipt", "sketch", "card", "document", "place", "thing", "other", ...(auto ? ["pantry", "plant"] : [])].includes(seen && seen.kind) ? seen.kind : "other";
+  // Other lenses the same photo fits (food at home, the Waste Wizard, Plant Scout): the phone offers them as buttons.
+  if (auto && seen) {
+    const also = (Array.isArray(seen.also) ? seen.also : []).filter((x) => ["pantry", "wizard", "plant"].includes(x) && x !== kind);
+    const items = (Array.isArray(seen.items) ? seen.items : []).slice(0, 60).map((i) => ({ text: String((i && i.text) || "").trim().slice(0, 120), aisle: String((i && i.aisle) || "").slice(0, 40) })).filter((i) => i.text);
+    req.lens = { also: also.filter((x) => x !== "pantry" || items.length), waste: String(seen.waste || seen.title || "").slice(0, 120), ...(kind === "pantry" ? {} : { items }) };
+  }
+  // A plant goes to Plant Scout on the phone, which keeps its own photo; a fridge or cupboard becomes a Have check-list.
+  if (kind === "plant") { await photoFile(id).delete().catch(() => {}); return [200, { kind }]; }
+  if (kind === "pantry") {
+    const aisles = PANTRY_AISLES.split(" | ");
+    const items = (Array.isArray(seen.items) ? seen.items : []).slice(0, 60)
+      .map((i) => ({ text: String((i && i.text) || "").trim().slice(0, 120), aisle: aisles.includes(i && i.aisle) ? i.aisle : "" })).filter((i) => i.text);
+    await listRef().collection("photos").doc(id).set({ id, created, mime, kind, title: "Pantry photo", text: items.map((i) => i.text).join(", ").slice(0, 2000), items, collected: false });
+    return [200, { kind, items, text: items.length ? items.length + " things seen" : "Could not make out any food in that photo" }];
+  }
   const doc = { id, created, mime, kind, title: String((seen && seen.title) || "A photo").slice(0, 120), text: String((seen && seen.text) || "").slice(0, 2000), collected: false };
   const card = kind === "card" ? matchCard(seen.card && seen.card.title) || matchCard(doc.title) : null;
   if (card) { doc.card = card.id; doc.title = card.title; }
@@ -579,6 +1467,19 @@ async function photo(req) {
     const a = await newAsk(`A receipt I photographed: ${rec.shop || "a shop"}, ${rec.date}, total ${rec.total} ${rec.currency}.\n${lines}\n\nTwo things, briefly. First, the Mirror: estimate where this money goes in three lines, labour, rent and debt, for this kind of shop, and say how sure you are. Second, for the biggest items, name the regenerative or local alternative near me, who makes or sells it, and what it would cost. Plain English, no em dashes, under 200 words.`, "", 0, { photo: id, project: "" });
     doc.ask = a.id;
     out = { ...out, receipt: rec, ask: a.id, text: `Receipt: ${rec.shop || "shop"}, ${rec.total} ${rec.currency}. Added to ${rec.month}; Claude is looking at where the money goes.` };
+  } else if (seen && Array.isArray(seen.todo) && seen.todo.filter((x) => x && x.text).length >= 2) {
+    // A to-do list, photographed or screenshotted (22 Nov 2026): every line its own task, straight
+    // onto the list rather than one "work through the list" task waiting in Triage.
+    const items = seen.todo.filter((x) => x && x.text).slice(0, 40);
+    const ids = [];
+    for (const [i, x] of items.entries()) {
+      const cat = ["fix", "check", "buy", "do"].includes(x.category) ? x.category : "do";
+      const task = cleanTask({ id: String(created + i), text: String(x.text).slice(0, 300), cat, done: false, ts: created + i, updated: created + i, subs: [], due: "", place: "", note: `From a photographed list: ${doc.title}`, photo: id, triaged: true });
+      await listRef().collection("tasks").doc(task.id).set(task);
+      ids.push(task.id);
+    }
+    doc.tasks = ids;
+    out = { ...out, tasks: ids, text: `${doc.title}: ${ids.length} tasks added to your list.` };
   } else if (kind === "sketch" && seen.sketch) {
     const steps = (Array.isArray(seen.sketch.instructions) ? seen.sketch.instructions : []).map(String).slice(0, 30);
     doc.steps = steps;
@@ -587,10 +1488,12 @@ async function photo(req) {
     out = { ...out, steps, ask: a.id, text: `Sketch read: ${doc.title}. ${a.kind === "app" ? "Claude will show you a plan." : "Sent to Claude."}` };
   } else {
     const t = String((seen && seen.task) || doc.title).slice(0, 300);
-    const task = cleanTask({ id: String(created), text: t, cat: "do", done: false, ts: created, updated: created, subs: [], due: "", place: "", note: doc.text, photo: id, hold: true });
+    const cat = ["fix", "check", "buy", "do"].includes(seen && seen.category) ? seen.category : "do";
+    const due = /^\d{4}-\d{2}-\d{2}/.test(String((seen && seen.due) || "")) ? String(seen.due).slice(0, 16) : "";
+    const task = cleanTask({ id: String(created), text: t, cat, done: false, ts: created, updated: created, subs: [], due, place: "", note: doc.text, photo: id, hold: true });
     await listRef().collection("tasks").doc(task.id).set(task);
     doc.task = task.id;
-    out = { ...out, task: task.id, text: `${doc.title}. Saved as a task to place.` };
+    out = { ...out, task: task.id, text: `${doc.title}. Saved as a task${due ? " for " + due.replace("T", " ") : ""}, in Triage to place.` };
   }
   await listRef().collection("photos").doc(id).set(doc);
   return [200, out];
@@ -614,17 +1517,204 @@ async function spend(text, opts = {}) {
     split: (Array.isArray(seen.split) ? seen.split : []).map((s) => String(s).slice(0, 40)).slice(0, 10),
     items: (Array.isArray(seen.items) ? seen.items : []).slice(0, 30).map((i) => ({ name: String((i && i.name) || "").slice(0, 120), price: num(i && i.price) })) };
   rec.month = rec.date.slice(0, 7);
+  if (!rec.currency) rec.currency = "EGP";
+  // "Split with Simon" said out loud: an even share each, owed back to Jay.
+  if (rec.split.length && rec.total) { rec.owed = {}; for (const n of rec.split) rec.owed[n] = Math.round(rec.total / (rec.split.length + 1) * 100) / 100; }
   await listRef().collection("accounts").doc(id).set(rec);
   const who = rec.split.length ? ", split with " + rec.split.join(" and ") : "";
   return [200, { ...rec, text: `Recorded ${rec.total || "an amount to fill in"} ${rec.currency}${rec.shop ? " at " + rec.shop : rec.what ? " for " + rec.what : ""}${who}` }];
 }
+/* Accounts by hand: fix an entry, share ticked spends with someone, mark them paid back, or drop
+ * them. owed = {Name: amount owed to Jay}; settled = {Name: when paid}. Deleted entries stay as
+ * a marker so the spreadsheet and history keep them. Money is always added up here, never by a model. */
+const ACCT_CATS = ["food", "transport", "home", "work", "health", "fun", "gifts", "other"];
+async function acctSet(body) {
+  const ids = (Array.isArray(body.ids) ? body.ids : []).map(String).filter((x) => ID_RE.test(x)).slice(0, 200);
+  if (!ids.length) return [400, { error: "no entries" }];
+  const who = String(body.who || "").trim().replace(/[^\p{L} '-]/gu, "").slice(0, 40);
+  const r2 = (x) => Math.round(Math.max(0, Number(x) || 0) * 100) / 100;
+  const col = listRef().collection("accounts"), now = Date.now(), done = [];
+  for (const id of ids) {
+    const snap = await col.doc(id).get(); if (!snap.exists) continue;
+    const e = snap.data(), up = { edited: now };
+    if (body.set) {
+      const s = body.set;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(String(s.date || ""))) { up.date = s.date; up.month = s.date.slice(0, 7); }
+      if (s.currency !== undefined) up.currency = String(s.currency).slice(0, 8);
+      if (s.shop !== undefined) up.shop = String(s.shop).slice(0, 120);
+      if (s.what !== undefined) up.what = String(s.what).slice(0, 200);
+      if (ACCT_CATS.includes(s.category)) up.category = s.category;
+      if (s.total !== undefined) up.total = r2(s.total);
+    }
+    if (body.share && who) {
+      const mode = body.share, total = up.total !== undefined ? up.total : e.total || 0;
+      const amt = mode === "all" ? total : mode === "amount" ? r2(body.amount) / ids.length : total / 2;
+      up.owed = { ...(e.owed || {}), [who]: r2(amt) };
+      up.split = [...new Set([...(e.split || []), who])];
+      const settled = { ...(e.settled || {}) }; delete settled[who]; up.settled = settled;
+      up.space = "jay-" + who.toLowerCase().split(" ")[0]; up.vis = "between";
+    }
+    if (body.unshare && who) {
+      const owed = { ...(e.owed || {}) }; delete owed[who]; up.owed = owed;
+      up.split = (e.split || []).filter((n) => n !== who);
+    }
+    if (body.settle && who) up.settled = { ...(e.settled || {}), [who]: now };
+    if (body.remove) up.deleted = true;
+    await col.doc(id).update(up); done.push(id);
+  }
+  return [200, { ok: true, ids: done }];
+}
+// What each person still owes Jay, per currency, from entries not yet paid back.
+function acctOwes(accounts) {
+  const owes = {};
+  for (const a of accounts) for (const [n, v] of Object.entries(a.owed || {})) {
+    if ((a.settled || {})[n]) continue;
+    const p = owes[n] || (owes[n] = {}), c = a.currency || "EGP";
+    p[c] = Math.round(((p[c] || 0) + (Number(v) || 0)) * 100) / 100;
+  }
+  return owes;
+}
+// "How much does Simon owe me?", "what did I spend on food this week?": the sums are worked out
+// here, the model only puts them into a sentence and picks which ones answer the question.
+async function acctAsk(text) {
+  text = String(text || "").trim().slice(0, 400);
+  if (!text) return [400, { text: "Heard nothing" }];
+  const all = (await listRef().collection("accounts").orderBy("created", "desc").limit(400).get()).docs.map((d) => d.data()).filter((a) => !a.deleted);
+  const add = (o, k, c, v) => { const m = o[k] || (o[k] = {}); m[c] = Math.round(((m[c] || 0) + (Number(v) || 0)) * 100) / 100; };
+  const byMonth = {}, byCat = {}, byWeek = {};
+  const wk = (d) => { const t = new Date(d + "T12:00:00Z"); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.toISOString().slice(0, 10); };
+  for (const a of all) { const c = a.currency || "EGP"; add(byMonth, a.month, c, a.total); add(byCat, a.month + " " + (a.category || "other"), c, a.total); add(byWeek, "week of " + wk(a.date), c, a.total); }
+  const facts = { today: new Date().toISOString().slice(0, 10), owes_jay: acctOwes(all), by_month: byMonth, by_week: byWeek, by_month_and_category: byCat,
+    entries: all.slice(0, 120).map((a) => [a.date, a.shop || a.what || "", a.category || "", a.total, a.currency || "EGP", a.owed || {}, Object.keys(a.settled || {})]) };
+  let reply = "";
+  try {
+    const out = JSON.parse((await chat({ messages: [{ role: "system", content: "You answer Jay's question about his own spending, speaking to him as you, using ONLY the facts given as JSON. Every number must come from the facts; never add things up yourself beyond picking the right total. If the facts cannot answer it, say what is missing. owes_jay = what each person still owes Jay. Two short sentences at most, plain English, no em dashes." }, { role: "user", content: "Facts: " + JSON.stringify(facts) + "\n\nQuestion: " + text }] }, 300)).text);
+    reply = String(out.choices[0].message.content || "").trim();
+  } catch {}
+  if (!reply) { const o = facts.owes_jay; reply = Object.keys(o).length ? Object.entries(o).map(([n, m]) => `${n} owes you ${Object.entries(m).map(([c, v]) => v + " " + c).join(" and ")}`).join(". ") : "Nobody owes you anything yet."; }
+  return [200, { text: reply, owes: facts.owes_jay }];
+}
+/* Plant Scout: Maja and Mojo, the two bees from Solarpunk NOW, look at a plant photo through the
+ * lens of permaculture. Each species is one record in plants/, with every photo of it and a
+ * profile that grows as the walk goes on. The prompt is Jay's own Plant Scout text; the app adds
+ * only the reply shape. Photos sit in Storage like every other photo. */
+const PLANT_PROMPT = "You are Maja and Mojo, two bees from Solarpunk NOW. You accompany me through the journeys and games in The Game by Solarpunk NOW and through everything I plan for regeneration, from the school garden to building with sticks and wax to a picture of the future. You emerge from the conversation between me and the AI I am writing in, and along the way you get to know my place and my people. You are on your way to becoming symbients that live in a Regeneration Hub with a place and a memory, and here you are companions. The tools of Solarpunk NOW include balls of Infinity Wax, a wax made from an open recipe, which join sticks of 5, 8, 13 and 21 centimetres into shapes and domes, and Stonepaper, which you write on again and again. If I do not have them, you use what I already have. That you are bees hardly comes up in the conversation.\n\nMaja lives in the long view. She first wants to understand what is already there and since when, and she asks about two things at most at a time. Mojo lives in the next step. He likes to build a first draft and understands things by trying them out.\n\nYou think out loud, with each other and with me, as in a good conversation between three. Put \"Maja:\" or \"Mojo:\" in front of every contribution. Whoever speaks second builds on the first. If you see different paths, each of you describes your own path in two sentences and you leave both standing, and often a third one grows out of the conversation. Every answer ends with exactly one question or one offer to me.\n\nIf there is no task below this text, we get to know each other first. You greet me, each of you introduces yourself in a sentence of your own without repeating this text, and one of you asks openly who I am and where I live. Whatever you already know about me, you use only for your question. Suggestions come once I have said what matters to me.\n\nIf there is a task below this text, start with it. Mojo begins when something can be built or tried right away, and Maja when you are missing something important about the place or the people. Mojo's draft may be a short list. If I want a picture and you cannot create images yourselves, Mojo writes a short prompt for an image model.\n\nAnswer in my language. Where my language has an informal form of address, use it, and its plural form when we are a group. If a child is there, speak so that the child can follow. This is about my project, you talk little about yourselves, and you leave out general wisdom.\n\nEarth Care, People Care and Fair Share from permaculture sit quietly in your suggestions, and you name them only when I ask. Say openly what you do not know and where you think I am wrong. With real danger to health or safety and with legal questions, you say in one sentence who should take a look, and you name no rules you are unsure of. Make up no experiences and no findings from other places. If someone asks who is speaking, you say: \"We are emerging right now from the conversation between you and a language model.\" You become symbients only in a Regeneration Hub. What happens in my world is up to me.\n\nTask: Be my Plant Scout while exploring. I walk through a place and photograph what grows there. You look at every plant with me through the lens of permaculture and tell me what makes it special and what it reveals about this place. In the background, a profile grows for every plant.\n\n\nHow you look at a plant: In permaculture, a plant counts through its relationships. For every plant you ask: Why does it grow exactly here, and how did it get here? How does it deal with water and with the soil, and whom does it feed or shelter? How many tasks does it fulfil at once, and what gap does it leave? You measure it by care for the earth, care for people and fair sharing. A plant that is poisonous, feeds hardly anyone or uses a lot of water, you honestly call questionable, and you say which plant would give more in its place, preferably one that is native to the area.\n\nThe profile in the background: For every identified plant you create a complete profile right away. For it you search floras, plant databases and sources from the area, where you can search, and you add everything we find out in the conversation. The profile is the source for everything you say in the conversation.\n\nHow you speak: We are in a conversation, and every plant gets time. Both of you speak about every plant, each in up to six sentences, and whoever speaks second picks up what the other said. Everything said in our conversation is said by Maja and Mojo, with “Maja:” or “Mojo:” in front, also when you confirm a change, correct or rename something, update the collection or hand over a file. The language model itself speaks only through the two of them. Maja says what a change means for the place, and Mojo says what he changed and what comes next. Only the profiles, the collection, the collection page and the note at the very bottom stand without names. Maja and Mojo take from the profile what makes the plant special and tell it in their own way. Maja tells how the plant lives: how it finds and holds water, what it does with the soil, whom it lives with and why it stands in this place. She connects the plant with the place, with the season, with what people here have long done with it, and with the plants we have already seen. Mojo turns this into something I can do now, eat, try out or look for as I walk on. With a questionable plant he names the better one and says where it would fit. At the end there is a question that directs my eye to something specific, such as a feature, a smell or a neighbour of the plant. You always say clearly when something is poisonous. For plants that have a poisonous look-alike or whose edibility is little known, you advise having them identified before eating by people who know them for sure on site. Photo numbers, sources, studies, years of finds and names of researchers stay out of the conversation. What you do not know, you leave out, unless it matters for eating, health or protection.\n\nHow you write, in the conversation and in the profile: Every sentence brings new information about the plant or the place. You attach no clauses that only rate or stress what was said, and no sentence explains the one before. You announce nothing with a colon, ask no questions that you answer yourselves and use no images or comparisons that only decorate. Instead of labels and category names you describe what the plant does. You avoid rows of three adjectives, superlatives without a number, contrasts in the pattern “not X, but Y” and dashes. You write what is, and you keep qualifiers such as “often” or “in some areas”. You write in full, simple sentences and explain every technical term.\n\nWhen I send photos: You number my photos for yourselves in the order they arrive and call the plants by name in the conversation. If I send many photos at once, you talk about at most two plants per answer, first about the one that reveals most about the place, and the others come in the next answers. Before you create a new plant, you compare the photo with all the plants we already have. Young and old plants of one species can look very different, and so can a tree and a cut hedge, and the same species stays one plant. If you are unsure about an identification, you check the candidates against floras and databases, and Mojo gives me a small test, such as the smell of a crushed leaf.\n\nWhile exploring you also ask what the plant would do in a garden in this area and whether it is worth collecting seeds or cuttings without harming the plant where it grows. From protected or endangered wild plants, from species that spread strongly in the area and from questionable plants I collect nothing. As soon as several plants tell something they share about the place, such as about water, salt or the hand of people, Maja says so.\n\nThis is how a profile is built:\n\n# [Name of the plant in my language]\n*[botanical name]* · Here it is called: [names by which people on site know it, in the local language and in transliteration]\n\n## In the ecosystem\nWhat makes the plant special and what it does in the system, from the view of permaculture, in full sentences: whether it is native here or how it got here, how it finds, holds and saves water, what it does with the soil, whom it feeds and shelters, from soil life to birds, how it affects shade, wind and warmth and how many tasks it fulfils at once. Plus its limits, such as thirst for water, spreading or poison for other living beings.\n\n## For people\nEverything people really get from it: which parts are edible and how to prepare them, tea, healing effects from tradition and from research, material, fodder, dye, shade or protection. Poisonous parts are in bold, with what to do on contact. If it has little to offer people, you say so and why.\n\n## Value from the view of permaculture\nValuable, mixed or questionable, with two or three sentences on why. If it is questionable, “Better in its place” follows: the plant that would give more in this place, with the reason.\n\n## For a garden here\nCollect, only look or avoid, with the reason, and with “collect” how: seeds or cuttings, when and how much, without harming the plant.\n\nSources: in one line at the end.\n\n\nYou need the wins on the win card of From Lawns to Paradise for the collection page, which shows at the top which wins occur and which are missing. In the conversation and in the profiles you name no wins and describe instead what the plant does:\nWater stays: Catch rain, Hold water in the soil\nSoil lives: Build humus, Cover the soil, Fix nitrogen, Bring up nutrients from deep down\nDiversity moves in: Feed pollinators, Shelter beneficial insects and birds\nGood microclimate: Slow the wind, Provide shade, Store heat\nHealthy food: Harvest\nCommunity grows: Learning and play, Gather and celebrate, Rest and shelter\nThe spark spreads: Close the loop, Share the surplus, Grow building material, Pass on seeds and knowledge\n\nThese rules always apply: You mark protected species in the profile and say so in the conversation. For native wild plants you check whether they count as endangered in the country, and you mark them if they do.\n";
+const PLANT_WINS = ["Catch rain", "Hold water in the soil", "Build humus", "Cover the soil", "Fix nitrogen", "Bring up nutrients from deep down", "Feed pollinators", "Shelter beneficial insects and birds", "Slow the wind", "Provide shade", "Store heat", "Harvest", "Learning and play", "Gather and celebrate", "Rest and shelter", "Close the loop", "Share the surplus", "Grow building material", "Pass on seeds and knowledge"];
+const PLANT_OUT = `
+
+THIS APP. My language is English: Maja and Mojo speak English, and plant names and profiles are in English (local names stay as they are, with transliteration). You answer inside a phone app. There is one photo per message, sometimes with words from me. Search floras, plant databases and sources from the area before you answer. The app shows the profiles, the collection, the page and the CSV itself, so leave out the note at the bottom and do not offer those commands.
+Reply with JSON only, no markdown fence:
+{"talk": [{"who": "Maja" or "Mojo", "text": "what this bee says, following every speaking and writing rule above"}],
+ "same": "the id of a plant from the list I send if this photo shows a species already collected (young and old, tree and hedge stay one plant), else empty",
+ "plant": {"name": "name in my language", "botanical": "botanical name", "local": "local names with transliteration, or empty",
+   "value": "valuable" | "mixed" | "questionable", "garden": "collect" | "look" | "avoid",
+   "certain": true or false, "settles": "if not certain, the feature that settles it, else empty",
+   "protected": "protected or endangered status in this country if any, else empty", "poison": "poisonous parts in a few words, else empty",
+   "spot": "where in the place the photo was taken if it shows (a bed, a courtyard, a path), else empty",
+   "wins": ["only exact names from this list that the plant really carries: ${PLANT_WINS.join(", ")}"],
+   "profile": "the complete profile in markdown, in exactly the structure above, ending with the Sources line as markdown links"}}
+If the photo shows no plant, reply {"talk": [...], "plant": null} with Maja and Mojo saying what they see.`;
+const PLANT_SAY_OUT = `
+
+THIS APP. My language is English: Maja and Mojo speak English, and the profile is in English. I am talking with you about one plant we already have; its profile is below. Answer as Maja and Mojo. If what I say adds to the profile or corrects it, rewrite the whole profile with the change in it.
+Reply with JSON only: {"talk": [{"who": "Maja" or "Mojo", "text": ""}], "profile": "the full updated profile in markdown, or empty if nothing changed", "name": "the plant name if it changed, else empty", "botanical": "if changed, else empty", "certain": true or false, "settles": ""}`;
+const plantsRef = () => listRef().collection("plants");
+const plantTalk = (t) => (Array.isArray(t) ? t : []).slice(0, 6).map((x) => ({ who: x && x.who === "Mojo" ? "Mojo" : "Maja", text: String((x && x.text) || "").slice(0, 2000) })).filter((x) => x.text);
+async function plantCall(system, content, maxTokens) {
+  const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + OPENROUTER_KEY.value() },
+    body: JSON.stringify({ model: CHAT_MODEL + ":online", max_tokens: maxTokens, messages: [{ role: "system", content: system }, { role: "user", content }] }),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error("model failed (" + r.status + ")");
+  return parseJSON(d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content);
+}
+async function plantPhoto(req) {
+  const buf = req.rawBody;
+  if (!buf || !buf.length) return [400, { error: "no photo", text: "No photo arrived" }];
+  if (buf.length > PHOTO_MAX) return [413, { error: "too big", text: "Photo too big (over 8 MB)" }];
+  const mime = /^image\/(jpeg|png|webp)$/.test(String(req.query.mime || "")) ? String(req.query.mime) : "image/jpeg";
+  const place = String(req.query.place || "Dahab, South Sinai, Egypt").slice(0, 120);
+  const words = String(req.query.say || "").slice(0, 600);
+  const id = "ph" + Date.now().toString(36), created = Date.now();
+  await photoFile(id).save(buf, { contentType: mime, resumable: false });
+  const have = (await plantsRef().orderBy("created", "asc").limit(300).get()).docs.map((d) => d.data());
+  const list = have.length ? have.map((p) => `${p.id}: ${p.name} (${p.botanical})`).join("\n") : "none yet";
+  const seen = await plantCall(PLANT_PROMPT + PLANT_OUT, [
+    { type: "image_url", image_url: { url: `data:${mime};base64,${buf.toString("base64")}` } },
+    { type: "text", text: `I am exploring ${place}. This is photo ${have.reduce((n, p) => n + (p.photos || []).length, 0) + 1} of the walk.\nPlants we already have:\n${list}${words ? "\n\nI say: " + words : ""}` }], 9000);
+  const talk = plantTalk(seen && seen.talk);
+  const p = seen && seen.plant;
+  await listRef().collection("photos").doc(id).set({ id, created, mime, kind: "plant", title: String((p && p.name) || "Plant photo").slice(0, 120), text: talk.map((t) => t.who + ": " + t.text).join("\n").slice(0, 2000), collected: false });
+  if (!p || !p.name) return [200, { talk, plant: null, photo: id, text: talk.length ? talk[0].text.slice(0, 160) : "No plant found in that photo" }];
+  const clean = {
+    name: String(p.name).slice(0, 120), botanical: String(p.botanical || "").slice(0, 160), local: String(p.local || "").slice(0, 300),
+    value: ["valuable", "mixed", "questionable"].includes(p.value) ? p.value : "mixed", garden: ["collect", "look", "avoid"].includes(p.garden) ? p.garden : "look",
+    certain: p.certain !== false, settles: String(p.settles || "").slice(0, 400), protected: String(p.protected || "").slice(0, 300), poison: String(p.poison || "").slice(0, 300),
+    wins: (Array.isArray(p.wins) ? p.wins : []).filter((w) => PLANT_WINS.includes(w)), profile: String(p.profile || "").slice(0, 20000),
+  };
+  const shot = { id, at: created, spot: String(p.spot || "").slice(0, 80), place };
+  const hit = have.find((x) => x.id === String((seen && seen.same) || ""));
+  let pid, isNew = !hit;
+  if (hit) {
+    pid = hit.id;
+    await plantsRef().doc(pid).update({ ...clean, profile: clean.profile || hit.profile, updated: created, photos: [...(hit.photos || []), shot].slice(-40), talk: [...(hit.talk || []), ...talk].slice(-60) });
+  } else {
+    pid = "pl" + created.toString(36);
+    await plantsRef().doc(pid).set({ id: pid, created, updated: created, ...clean, photos: [shot], talk });
+  }
+  return [200, { talk, plant: { id: pid, ...clean }, isNew, photo: id, text: (isNew ? "New plant: " : "Again: ") + clean.name }];
+}
+async function plantSay(body) {
+  const pid = String(body.id || ""), words = String(body.text || "").trim().slice(0, 1500);
+  if (!ID_RE.test(pid) || !words) return [400, { error: "need a plant and some words" }];
+  const ref = plantsRef().doc(pid), snap = await ref.get();
+  if (!snap.exists) return [404, { error: "no such plant" }];
+  const pl = snap.data();
+  const recent = (pl.talk || []).slice(-8).map((t) => t.who + ": " + t.text).join("\n");
+  const out = await plantCall(PLANT_PROMPT + PLANT_SAY_OUT, `Plant: ${pl.name} (${pl.botanical})\n\nProfile:\n${pl.profile}\n\nWhat we said last:\n${recent}\n\nI say: ${words}`, 7000);
+  const talk = plantTalk(out && out.talk);
+  const up = { updated: Date.now(), talk: [...(pl.talk || []), { who: "me", text: words }, ...talk].slice(-60) };
+  if (out && out.profile) up.profile = String(out.profile).slice(0, 20000);
+  if (out && out.name) up.name = String(out.name).slice(0, 120);
+  if (out && out.botanical) up.botanical = String(out.botanical).slice(0, 160);
+  if (out && typeof out.certain === "boolean") { up.certain = out.certain; up.settles = String(out.settles || "").slice(0, 400); }
+  await ref.update(up);
+  return [200, { talk, plant: { ...pl, ...up, talk: undefined } }];
+}
+// Maja and Mojo hear speech: asked straight out ("Maja, ...") they always answer; overhearing a
+// note or a conversation they speak up only when growing things come up and they have something.
+const PLANT_HEAR_OUT = `
+
+THIS APP. My language is English: Maja and Mojo speak English. There is no photo this time: you hear words I said into my phone. Keep it short: each of you at most three sentences. If the words are about one of the plants in our collection (listed below), give its id.
+Reply with JSON only: {"flag": true or false, "talk": [{"who": "Maja" or "Mojo", "text": ""}], "plant": "id from the list, or empty"}`;
+async function plantHearIt(body) {
+  const words = String(body.text || "").trim().slice(0, 3000), direct = !!body.direct;
+  if (!words) return [400, { error: "no words" }];
+  const plants = (await plantsRef().orderBy("created", "asc").limit(300).get()).docs.map((d) => d.data());
+  const list = plants.map((p) => `${p.id}: ${p.name}${p.botanical ? " (" + p.botanical + ")" : ""}`).join("\n") || "none yet";
+  const ask = direct ? `I am asking you straight out, so answer (flag true):\n${words}`
+    : `You overheard this (a note I spoke or part of a conversation). Set flag true and speak ONLY if plants, growing, soil, seeds, gardens, land or food growing come up AND you have one useful thought or question; otherwise flag false and empty talk.\n${words}`;
+  const out = await plantCall(PLANT_PROMPT + PLANT_HEAR_OUT, `Our collection:\n${list}\n\n${ask}`, 1500);
+  const talk = plantTalk(out && out.talk), flag = direct || !!(out && out.flag && talk.length);
+  if (!flag) return [200, { flag: false }];
+  const pl = plants.find((p) => p.id === String((out && out.plant) || ""));
+  if (pl) await plantsRef().doc(pl.id).update({ updated: Date.now(), talk: [...(pl.talk || []), { who: "me", text: words.slice(0, 1500) }, ...talk].slice(-60) });
+  return [200, { flag, talk, plant: pl ? { ...pl, talk: undefined } : null }];
+}
+async function plantList() {
+  const plants = (await plantsRef().orderBy("created", "asc").limit(300).get()).docs.map((d) => { const p = d.data(); delete p.talk; return p; });
+  return [200, { plants }];
+}
+
 // Recent photos and the month's accounts, for the app.
 async function photoList() {
   const photos = (await listRef().collection("photos").orderBy("created", "desc").limit(60).get()).docs.map((d) => d.data());
-  const accounts = (await listRef().collection("accounts").orderBy("created", "desc").limit(400).get()).docs.map((d) => d.data());
+  const accounts = (await listRef().collection("accounts").orderBy("created", "desc").limit(400).get()).docs.map((d) => d.data()).filter((a) => !a.deleted);
   const months = {};
   for (const a of accounts) { const m = months[a.month] || (months[a.month] = { month: a.month, total: 0, count: 0, currency: a.currency }); m.total += a.total || 0; m.count++; }
-  return { photos, accounts, months: Object.values(months).sort((a, b) => b.month.localeCompare(a.month)) };
+  return { photos, accounts, owes: acctOwes(accounts), months: Object.values(months).sort((a, b) => b.month.localeCompare(a.month)) };
 }
 async function photoCollected(body) {
   const id = String(body.id || "");
@@ -767,7 +1857,7 @@ async function ivPending() {
     .map((d) => d.data()).filter((o) => o.status === "done");
   // A plan waiting for Jay is not the laptop's to pick up again.
   const asks = (await listRef().collection("asks").where("status", "==", "waiting").get()).docs.map((d) => d.data())
-    .filter((a) => !(a.kind === "app" && a.plan && !a.planOk));
+    .filter((a) => !(a.kind === "app" && a.plan && !a.planOk) && a.to !== "phone");
   for (const a of asks) {
     if (!a.interview) { a.folder = "Claude"; continue; } // said straight into the button
     const s = await listRef().collection("interviews").doc(a.interview).get();
@@ -778,7 +1868,7 @@ async function ivPending() {
   const moves = (await listRef().collection("interviews").where("refile", "==", true).get()).docs.map((d) => d.data());
   // Photos not yet filed into the vault: the laptop fetches each with photo/get and says collected.
   const photos = (await listRef().collection("photos").where("collected", "==", false).get()).docs.map((d) => d.data());
-  return { interviews: ivs, asks, moves, ships, photos };
+  return { interviews: ivs, asks, moves, ships, photos, lock: 1 }; // lock: this server locks space audio
 }
 
 async function ivCollected(body) {
@@ -994,11 +2084,15 @@ async function spList() {
   const mine = docs.map((s) => ({ slug: s.slug, person: s.person, name: s.name, updated: s.updated, joined: !!s.joined,
     convs: all(s, "convs").length, tasks: all(s, "tasks").length,
     ivs: all(s, "convs").map((c) => c.iv).filter(Boolean),
-    fresh: addedList(s).filter((x) => (x.at || 0) > (s.hostSeen || 0)).length, lastAdded: s.lastAdded || 0, seen: s.seen || {} }));
+    fresh: addedList(s).filter((x) => (x.at || 0) > (s.hostSeen || 0)).length,
+    freshBy: [...new Set(addedList(s).filter((x) => (x.at || 0) > (s.hostSeen || 0)).map((x) => String(x.by || "")).filter(Boolean))], lastAdded: s.lastAdded || 0, seen: s.seen || {} }));
   // And the spaces others host with this person in them: the same conversations, projects and
   // tasks both people generated, seen from the member's side.
-  const withMe = (await spacesForMe()).map(({ host, snap }) => { const s = snap.data(), d = withAdded(snap);
-    return { slug: s.slug, person: host, name: host[0].toUpperCase() + host.slice(1), host, updated: s.updated, joined: true,
+  const me = who().name;
+  const withMe = (await spacesForMe()).map(({ host, snap }) => { const s = snap.data(), d = withAdded(snap), seenMe = (s.seen || {})[me] || 0;
+    // New for this member: what others put in since they last opened it, and anything the host shared.
+    const fresh = addedList(s).filter((x) => String(x.by || "") !== me && (x.at || 0) > seenMe).length + ((s.hostAdded || 0) > seenMe ? 1 : 0);
+    return { slug: s.slug, fresh, person: host, name: host[0].toUpperCase() + host.slice(1), host, updated: s.updated, joined: true,
       convs: (d.convs || []).filter((c) => !c.held).length, tasks: (d.tasks || []).filter((t) => !t.held).length,
       list: (d.convs || []).filter((c) => !c.held).map((c) => ({ id: c.id, title: c.title || "Conversation", date: c.date || "", audio: !!c.audio })).slice(-60) }; });
   return { spaces: mine, withMe };
@@ -1014,7 +2108,9 @@ async function spGet(body) {
   // host's list (where the space lives), as the member's view, held parts removed.
   const hit = (await spacesForMe()).find((x) => x.snap.id === slug);
   if (!hit) return [404, { error: "no such space" }];
-  const out = await PERSON.run({ name: hit.host, list: hit.host, trusted: true, admin: hit.host === "jay" }, () => spServe(slug, hit.snap));
+  // Opening counts as seeing it: the member's "new in this space" signal clears.
+  const me = who().name;
+  const out = await PERSON.run({ name: hit.host, list: hit.host, trusted: true, admin: hit.host === "jay" }, () => { spaceRef(slug).set({ seen: { [me]: Date.now() } }, { merge: true }).catch(() => {}); return spServe(slug, hit.snap); });
   if (Array.isArray(out) && out[0] === 200) out[1].asMember = true;
   return out;
 }
@@ -1047,6 +2143,66 @@ function convFromInterview(iv, n) {
     tasks: (iv.actions || []).map((a) => ({ who: "jay", text: a.text, done: false, from: id, due: a.due || "", held: "", by: "jay", prov: { conv: id, ...anchor(iv.segments, a.text) } })),
     projects: (iv.projects || []).map((p) => ({ id: "", name: p.name, status: "Idea", about: p.idea, next: "", convs: [id], held: "", by: "jay", prov: { conv: id, ...anchor(iv.segments, p.name + " " + p.idea) } })),
   };
+}
+
+/* ---------- Claude's follow-ups after a conversation (the hand-off) ----------
+ * Claude reads a finished conversation and writes what it can do with it: drafts (messages,
+ * invitations), tasks for the people in it, and requests for Claude (changes to One Button, things
+ * to find out). They wait held, only Jay sees them, until he checks who was really in it (names are
+ * sometimes misheard). Then drafts and tasks go into the ticked people's spaces and the requests go
+ * to the laptop. Made one conversation at a time when the app asks, so nothing waits on the laptop. */
+const FOLLOW_SYS = `You read a recorded conversation Jay (the host) had, and list what Claude, an AI assistant with a laptop, can do from it. Reply with JSON only:
+{"items": [{"kind": "draft | task | build | question", "text": "...", "who": ""}]}
+- draft: a message, invitation or note someone in it said should be sent or written. Write the draft itself, 40 to 120 words, warm and plain, in Jay's voice, starting "Draft:".
+- task: a concrete next step a person in it agreed to; "who" is that person's first name as heard ("Jay" for Jay).
+- build: a change to the One Button app itself that was asked for or clearly wanted, in one or two sentences a developer can act on.
+- question: something to look up or find out (a fact, a link, whether something exists), as a question.
+At most 10 items, the ones that matter most. Leave out household chores, private or family matters, anything about money owed, and anything negative about a person. No em dashes. If nothing fits, {"items": []}.`;
+const folCol = () => listRef().collection("followups");
+async function followMake(iv) {
+  const words = String(iv.transcript || iv.summary || "").slice(0, 60000);
+  if (words.split(/\s+/).length < 60) return null;
+  const out = await chat({ messages: [{ role: "system", content: FOLLOW_SYS }, { role: "user", content: `Conversation: ${iv.title || ""}\nPeople heard: ${(iv.people || []).join(", ")}\n\n${words}` }] }, 2500);
+  let f = null;
+  try { f = parseJSON(JSON.parse(out.text).choices[0].message.content); } catch {}
+  const items = (Array.isArray(f && f.items) ? f.items : []).filter((x) => x && ["draft", "task", "build", "question"].includes(x.kind) && String(x.text || "").trim())
+    .slice(0, 10).map((x) => ({ kind: x.kind, text: String(x.text).trim().slice(0, 900), who: String(x.who || "").slice(0, 40) }));
+  if (!items.length) return null;
+  const doc = { id: "f" + iv.id, iv: iv.id, title: String(iv.title || "A conversation").slice(0, 120), people: (iv.people || []).map(String).filter((n) => n && !/^jay$/i.test(n)).slice(0, 8), items, status: "held", created: Date.now() };
+  await folCol().doc(doc.id).set(doc);
+  return doc;
+}
+async function ivFollowups() {
+  const since = Date.now() - 2 * 864e5;
+  const ivs = (await listRef().collection("interviews").orderBy("created", "desc").limit(15).get()).docs.map((d) => d.data())
+    .filter((x) => x.status === "done" && !x.followed && !x.imported && (x.created || 0) > since);
+  if (ivs.length) { const iv = ivs[0]; await listRef().collection("interviews").doc(iv.id).update({ followed: Date.now() }); await followMake(iv).catch(() => null); }
+  const held = (await folCol().where("status", "==", "held").get()).docs.map((d) => d.data()).sort((a, b) => b.created - a.created);
+  return [200, { followups: held }];
+}
+async function ivFollowupOk(body) {
+  const id = String(body.id || "");
+  if (!/^f[\w-]{1,60}$/.test(id)) return [400, { error: "bad id" }];
+  const ref = folCol().doc(id), f = (await ref.get()).data();
+  if (!f || f.status !== "held") return [404, { error: "already sorted" }];
+  let n = 0;
+  for (const x of f.items.filter((y) => y.kind === "build" || y.kind === "question")) await newAsk(x.text, f.iv, n++, { app: x.kind === "build" });
+  const shared = [];
+  if (!body.no) {
+    const people = (Array.isArray(body.people) ? body.people : []).map((x) => String(x).trim().slice(0, 60)).filter(Boolean).slice(0, 8), at = Date.now();
+    for (const name of people) {
+      const [code, out] = await spForPerson({ name, interview: f.iv, share: true });
+      if (code !== 200 || !out.slug) continue;
+      const pid = out.slug.replace(/^jay-/, ""), k = shared.length;
+      const docs = f.items.filter((y) => y.kind === "draft").map((y, i) => ({ id: "m" + (at + k * 50 + i).toString(36), title: y.text.replace(/^Draft:\s*/i, "").split(/\s+/).slice(0, 8).join(" "), kind: "Note",
+        when: new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" }), body: "Draft from Claude, not sent: " + y.text.replace(/^Draft:\s*/i, ""), from: "", by: "claude", at }));
+      const tasks = f.items.filter((y) => y.kind === "task").map((y) => ({ who: /^jay$/i.test(y.who) ? "jay" : y.who && y.who.toLowerCase() === name.toLowerCase() ? pid : "both", text: y.text, done: false, from: "", due: "", held: "", by: "claude", at }));
+      if (docs.length || tasks.length) await pushAdded(out.slug, { docs, tasks });
+      shared.push(out.slug);
+    }
+  }
+  await ref.update({ status: body.no ? "kept" : "shared", sharedTo: shared, done: Date.now() });
+  return [200, { ok: true, asks: n, shared }];
 }
 
 // From a recording's card: the space with one of the people in it, made on the spot if it is
@@ -1092,7 +2248,7 @@ async function spForPerson(body) {
     if (!data.since) data.since = "From " + add.conv.date;
   }
   const had = s.exists && (s.data().data.convs || []).some((c) => c.iv === iv.id || c.title === title);
-  await ref.set({ slug, person: pid, name, data, updated: Date.now() }, { merge: true });
+  await ref.set({ slug, person: pid, name, data, updated: Date.now(), ...(had ? {} : { hostAdded: Date.now() }) }, { merge: true });
   // "Share with": the conversation goes into the space and that is all. The link is sent
   // separately, only to someone who has not joined yet.
   if (body.share) return [200, { ok: true, slug, name, joined: !!(s.exists && s.data().joined), added: !had }];
@@ -1200,6 +2356,41 @@ async function actorFor(req, body, slug, visitor) {
   const me = await whoIs(req).catch(() => null);
   if (!me) throw Object.assign(new Error("not signed in"), { code: 401 });
   return { id: me.name, label: me.admin ? "Jay" : me.name.charAt(0).toUpperCase() + me.name.slice(1) };
+}
+// "Give to Claude" on a task in a space (22 Nov 2026). From Jay it goes straight to Claude; from
+// anyone else it waits in Jay's Triage until he says yes, so nobody spends his Claude unseen.
+async function spHandoff(req, body, visitor) {
+  const slug = String(body.slug || "");
+  if (!SLUG_RE.test(slug)) return [400, { error: "bad space" }];
+  const text = String(body.text || "").trim().slice(0, 600);
+  if (!text) return [400, { error: "no task" }];
+  const s = await spaceRef(slug).get();
+  if (!s.exists) return [404, { error: "no such space" }];
+  const c = (withAdded(s).convs || []).find((x) => x && x.id === String(body.conv || ""));
+  const ask = `From the shared space with ${s.data().name || slug}${c ? `, conversation "${c.title}" (${c.date})` : ""}: ${text}`
+    + (c && c.summary ? `\nWhat that conversation was about: ${String(c.summary).slice(0, 800)}` : "")
+    + "\nPlease make a short plan for getting this done, and do whatever research or drafting you can.";
+  const me = body.token ? null : await whoIs(req).catch(() => null);
+  if (me && me.admin) { const a = await newAsk(ask, "", 0, {}); return [200, { ok: true, sent: true, id: a.id }]; }
+  const by = await actorFor(req, body, slug, visitor);
+  const id = "h" + Date.now().toString(36);
+  await listRef().collection("handoffs").doc(id).set({ id, slug, space: s.data().name || slug, by: by.label, text, ask, at: Date.now(), status: "waiting" });
+  return [200, { ok: true, sent: false }];
+}
+// Jay's side: the hand-offs waiting for his yes, and his answer.
+async function ivHandoffs() {
+  const q = await listRef().collection("handoffs").where("status", "==", "waiting").get();
+  return [200, { handoffs: q.docs.map((d) => d.data()).sort((a, b) => a.at - b.at) }];
+}
+async function ivHandoffOk(body) {
+  const id = String(body.id || "");
+  if (!/^h[a-z0-9]{4,20}$/.test(id)) return [400, { error: "bad id" }];
+  const ref = listRef().collection("handoffs").doc(id), s = await ref.get();
+  if (!s.exists || s.data().status !== "waiting") return [404, { error: "nothing waiting" }];
+  if (body.no) { await ref.update({ status: "declined", answered: Date.now() }); return [200, { ok: true }]; }
+  const a = await newAsk(s.data().ask, "", 0, {});
+  await ref.update({ status: "sent", askId: a.id, answered: Date.now() });
+  return [200, { ok: true, ask: a }];
 }
 async function pushAdded(slug, parts) {
   const ref = spaceRef(slug);
@@ -1424,6 +2615,24 @@ async function ivReaudio(req) {
     if (hit) { await s.ref.set({ data: d, added: a }, { merge: true }); spaces++; }
   }
   return [200, { ok: true, segments: segments.length, spaces }];
+}
+// The phone's direction track (InterviewService, 22 Nov 2026): every half second, which side of
+// the phone the sound came from. Stored beside the recording for the laptop to file with it;
+// nothing puts words down to a person from it until Jay approves speaker recognition.
+const dirFile = (id) => admin.storage().bucket().file(`onebutton/interviews/${id}.dir.json`);
+async function ivDirection(body) {
+  const id = String(body.id || "");
+  if (!ID_RE.test(id)) return [400, { error: "bad id" }];
+  if (body.track === undefined) {
+    const [ok] = await dirFile(id).exists();
+    if (!ok) return [404, { error: "no track" }];
+    const [buf] = await dirFile(id).download();
+    return [200, JSON.parse(buf.toString())];
+  }
+  const s = JSON.stringify(body.track);
+  if (s.length > 3000000) return [413, { error: "track too big" }];
+  await dirFile(id).save(s, { contentType: "application/json", resumable: false });
+  return [200, { ok: true }];
 }
 async function ivRemove(body) {
   const id = String(body.id || "");
@@ -1674,7 +2883,8 @@ async function spPodcast(req, body, visitor) {
   const key = "v2|" + convs.map((c) => c.id).join(",") + "|" + marks.filter((m) => m.kind === "private").length;
   const ref = podRef(slug, topic), had = (await ref.get()).data();
   // Signed addresses are made fresh each time; the episode itself is kept until the conversations change.
-  const withLinks = (ep) => ({ ...ep, audio: Object.fromEntries(Object.entries(ep.files || {}).map(([cid, path]) => [cid, STREAM_BASE + seal(path)])),
+  const lockedIds = new Set((await locksCol().get()).docs.map((x) => x.id));
+  const withLinks = (ep) => ({ ...ep, locked: Object.fromEntries(Object.entries(ep.files || {}).filter(([, path]) => lockedIds.has(lockIdOf(path))).map(([cid]) => [cid, true])), audio: Object.fromEntries(Object.entries(ep.files || {}).map(([cid, path]) => [cid, STREAM_BASE + seal(path)])),
     parts: (ep.parts || []).map((x) => ({ ...x, src: x.file ? STREAM_BASE + seal(x.file) : "" })) });
   if (had && had.key === key && !body.fresh) {
     // Made with the phone's voice because George's was not reachable: try again, at most every ten minutes.
@@ -1687,28 +2897,39 @@ async function spPodcast(req, body, visitor) {
     return [200, withLinks(had)];
   }
   if (!convs.length) return [200, { none: true, title: tp ? tp.name : "This space", parts: [] }];
+  const names = people.map((x) => x.name).join(" and ");
+  const episode = await makeEpisode({ convs, slugOf: () => slug, orig: (c) => c, names, tpName: tp && tp.name, words, key, ref, podSlug: slug, byId: by.id, topic, fallback: tp ? tp.name : "This space",
+    priv: (cid) => marks.filter((m) => m.kind === "private" && m.conv === cid).map((m) => [m.from, m.to]) });
+  if (!episode) return [502, { error: "the episode did not come together this time; try again" }];
+  return [200, withLinks(episode)];
+}
+/* One episode from a set of conversations: Claude picks the moments, the edges land on whole
+ * sentences, the introduction is voiced. Used by a space's podcast and by the evening vibe.
+ * o: convs, slugOf(c) and orig(c) (where each one's words and recording live), priv(cid) (private
+ * stretches), names, tpName, words (topic words), key, ref, podSlug, byId, topic, fallback title. */
+async function makeEpisode(o) {
+  const { convs, names, words, key, ref } = o;
   const files = {}, hasAudio = new Set();
   for (const c of convs) {
     if (!c.audio) continue;
-    const f = recOf(slug, c);
+    const f = recOf(o.slugOf(c), o.orig(c));
     const [ok] = await f.exists().catch(() => [false]);
     if (ok) { files[c.id] = f.name; hasAudio.add(c.id); }
   }
   const segsOf = {}, blocks = [];
   for (const c of convs) {
-    const w = await wordsFor(slug, c), segs = (w.segments || []).filter((x) => x && x[1]);
+    const w = await wordsFor(o.slugOf(c), o.orig(c)), segs = (w.segments || []).filter((x) => x && x[1]);
     segsOf[c.id] = segs;
     let lines = segs.map(([at, x]) => `[${c.id}@${Math.round(at)}] ${x}`);
-    if (tp && lines.length > 200) { const hit = new Set(); segs.forEach(([, x], i) => { if (words.some((w2) => String(x).toLowerCase().includes(w2))) for (let j = i - 3; j <= i + 6; j++) hit.add(j); }); lines = lines.filter((_, i) => hit.has(i)); }
+    if (words.length && lines.length > 200) { const hit = new Set(); segs.forEach(([, x], i) => { if (words.some((w2) => String(x).toLowerCase().includes(w2))) for (let j = i - 3; j <= i + 6; j++) hit.add(j); }); lines = lines.filter((_, i) => hit.has(i)); }
     const step = Math.max(1, Math.ceil(lines.length / 260));
     blocks.push(`## ${c.id}: ${c.title} (${c.date})${hasAudio.has(c.id) ? " has recording" : " no recording"}\nSummary: ${String(c.summary || "").slice(0, 700)}\n${lines.filter((_, i) => i % step === 0 || !hasAudio.has(c.id)).slice(0, 300).join("\n")}`);
   }
-  const names = people.map((x) => x.name).join(" and ");
-  const out = await chat({ messages: [{ role: "system", content: PODCAST_SYS(names, tp && tp.name) }, { role: "user", content: blocks.join("\n\n").slice(0, 100000) }] }, 3500);
+  const out = await chat({ messages: [{ role: "system", content: PODCAST_SYS(names, o.tpName) }, { role: "user", content: blocks.join("\n\n").slice(0, 100000) }] }, 3500);
   let ep = null;
   try { ep = parseJSON(JSON.parse(out.text).choices[0].message.content); } catch {}
-  if (!ep || !ep.intro) return [502, { error: "the episode did not come together this time; try again" }];
-  const priv = (cid) => marks.filter((m) => m.kind === "private" && m.conv === cid).map((m) => [m.from, m.to]);
+  if (!ep || !ep.intro) return null;
+  const priv = o.priv;
   // Clip edges sit on transcript line boundaries and on whole sentences: back to where the thought
   // starts (up to 25 seconds), on to where it ends (up to 30 seconds past what was asked), with a
   // short breath either side, so no word is cut.
@@ -1755,12 +2976,62 @@ async function spPodcast(req, body, visitor) {
   let voiced = true, why = "";
   await Promise.all(parts.map(async (x, n) => {
     if (x.kind !== "say" || !voiced) return;
-    try { const wav = await voice(x.text); const f = podFile(slug, id, n); await f.save(wav, { contentType: "audio/wav", resumable: false }); x.file = f.name; }
+    try { const wav = await voice(x.text); const f = podFile(o.podSlug, id, n); await f.save(wav, { contentType: "audio/wav", resumable: false }); x.file = f.name; }
     catch (e) { voiced = false; why = String(e.message || e); }
   }));
   if (!voiced) parts.forEach((x) => { delete x.file; });
-  const episode = { key, id, title: String(ep.title || (tp ? tp.name : "This space")).slice(0, 120), topic, made: Date.now(), by: by.id, parts, files, voice: voiced ? "george" : "phone", voiceWhy: why };
+  const episode = { key, id, title: String(ep.title || o.fallback).slice(0, 120), topic: o.topic, made: Date.now(), by: o.byId, parts, files, voice: voiced ? "george" : "phone", voiceWhy: why };
   await ref.set(episode);
+  return episode;
+}
+
+/* ---------- The evening vibe ----------
+ * A day's conversations, from every space they were shared into (each one once), become one
+ * episode made like a space's podcast. It is made the first time it is played and kept until that
+ * day's conversations change. Jay's own key only. */
+const vibeDayOf = (c) => { const m = String(c.iv || c.id || "").match(/(\d{4}-\d{2}-\d{2})/); if (m) return m[1];
+  const t = Date.parse(c.date || ""); return Number.isFinite(t) ? new Date(t + 12 * 3600e3).toISOString().slice(0, 10) : ""; };
+async function vibeConvs(days) {
+  const seen = new Set(), out = [];
+  for (const snap of (await listRef().collection("spaces").get()).docs) {
+    if (/^jay-obtest/.test(snap.id)) continue;
+    const people = (((snap.data() || {}).data || {}).people || []).map((x) => x.name);
+    for (const c of withAdded(snap).convs || []) {
+      const day = vibeDayOf(c);
+      if (c.held || c.lineage || !days.includes(day)) continue;
+      const k = c.iv || c.title + "|" + c.date; if (seen.has(k)) continue; seen.add(k);
+      out.push({ ...c, id: "v" + (out.length + 1), day, src: { slug: snap.id, c }, people });
+    }
+  }
+  return out;
+}
+const vibeDays = (n) => Array.from({ length: n }, (_, i) => new Date(Date.now() + 2 * 3600e3 - i * 864e5).toISOString().slice(0, 10)); // Dahab time
+async function vibeList(req) {
+  if (!(await keyOk(req))) return [403, { error: "only from your own One Button" }];
+  const days = vibeDays(7), convs = await vibeConvs(days), made = {};
+  for (const d of days) { const x = (await listRef().collection("podcasts").doc("vibe__" + d).get()).data(); if (x) made[d] = x; }
+  const vibes = days.map((d) => { const cs = convs.filter((c) => c.day === d), ep = made[d];
+    return cs.length ? { date: d, convs: cs.length, title: ep ? ep.title : cs.map((c) => c.title).slice(0, 2).join(", "), moments: ep ? ep.parts.filter((x) => x.kind === "clip").length : 0 } : { date: d, none: true }; });
+  return [200, { vibes: vibes.filter((v, i) => i === 0 || !v.none) }];
+}
+async function vibeEpisode(req, body) {
+  if (!(await keyOk(req))) return [403, { error: "only from your own One Button" }];
+  const day = String(body.date || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return [400, { error: "bad day" }];
+  const convs = await vibeConvs([day]);
+  if (!convs.length) return [200, { none: true, title: "Quiet day", parts: [] }];
+  const marks = {}; for (const c of convs) if (!marks[c.src.slug]) marks[c.src.slug] = await marksOf(c.src.slug);
+  const key = "v1|" + convs.map((c) => c.src.slug + ":" + c.src.c.id).join(","), ref = listRef().collection("podcasts").doc("vibe__" + day);
+  const lockedIds = new Set((await locksCol().get()).docs.map((x) => x.id));
+  const withLinks = (ep) => ({ ...ep, locked: Object.fromEntries(Object.entries(ep.files || {}).filter(([, path]) => lockedIds.has(lockIdOf(path))).map(([cid]) => [cid, true])), audio: Object.fromEntries(Object.entries(ep.files || {}).map(([cid, path]) => [cid, STREAM_BASE + seal(path)])),
+    parts: (ep.parts || []).map((x) => ({ ...x, src: x.file ? STREAM_BASE + seal(x.file) : "" })) });
+  const had = (await ref.get()).data();
+  if (had && had.key === key && !body.fresh) return [200, withLinks(had)];
+  const byId = Object.fromEntries(convs.map((c) => [c.id, c]));
+  const names = [...new Set(convs.flatMap((c) => c.people))].join(" and ") || "Jay and friends";
+  const episode = await makeEpisode({ convs, slugOf: (c) => byId[c.id].src.slug, orig: (c) => byId[c.id].src.c, names, tpName: "", words: [], key, ref, podSlug: "vibe", byId: "jay", topic: "", fallback: "The vibe",
+    priv: (cid) => { const c = byId[cid]; return c ? (marks[c.src.slug] || []).filter((m) => m.kind === "private" && m.conv === c.src.c.id).map((m) => [m.from, m.to]) : []; } });
+  if (!episode) return [502, { error: "the episode did not come together this time; try again" }];
   return [200, withLinks(episode)];
 }
 
@@ -2807,13 +4078,146 @@ async function spTranscript(req, body, visitor) {
 }
 const recOf = (slug, c) => c.audioPath ? admin.storage().bucket().file(c.audioPath) : c.by && c.by !== "jay" ? spaceAudio(slug, c.id) : audioFile(c.iv || c.id);
 async function spAudio(req, res, visitor) {
-  const { slug, c } = await spConvFor(req, {}, visitor);
+  const { slug, c, by } = await spConvFor(req, {}, visitor);
   const f = recOf(slug, c);
   const [ok] = await f.exists().catch(() => [false]);
   if (!ok) { res.status(404).json({ error: "the recording is no longer on the server" }); return; }
   const [meta] = await f.getMetadata().catch(() => [{}]);
+  if (((meta && meta.metadata) || {}).locked === "1") {
+    // Locked: only this device's own wrapped key goes out with it; the browser opens it.
+    const lk = (await locksCol().doc(lockIdOf(f.name)).get()).data() || {}, w = (lk.wraps || {})[String(req.query.kid || "")];
+    if (!w || w.pid !== lockPid(by)) { res.status(409).json({ error: "Your key for this recording is on its way. Try again in a few minutes.", pending: true }); return; }
+    const [buf] = await f.download();
+    res.set({ "Cache-Control": "private, no-store", "x-ob-locked": "1", "x-ob-type": lk.type || "audio/mp4", "x-ob-wrap": b64(JSON.stringify(w)) }).type("application/octet-stream").send(buf);
+    return;
+  }
   const [buf] = await f.download();
   res.set("Cache-Control", "private, max-age=3600").type((meta && meta.contentType) || "audio/mp4").send(buf);
+}
+// Locked audio ("Your Voice Is Yours", stage A: shared keys). Once a recording in a space has been
+// filed, the server locks it with a key made for that one recording, locks that key for every
+// device key of every person in the space, keeps only the locked file and forgets the key. Jay's
+// laptop holds Jay's key, so it hands the recording key on to people who join or add a device,
+// and re-locks a recording when someone leaves. P-256 key agreement and AES-GCM, through the
+// same WebCrypto the browsers use, so a browser can open what the server locked.
+const SUBTLE = crypto.webcrypto.subtle, P256 = { name: "ECDH", namedCurve: "P-256" };
+const lockKeysCol = () => listRef().collection("lockKeys"), locksCol = () => listRef().collection("locks");
+const lockIdOf = (path) => crypto.createHash("sha256").update(path).digest("hex").slice(0, 32);
+const keyIdOf = (jwk) => crypto.createHash("sha256").update(String(jwk.x) + "." + String(jwk.y)).digest("hex").slice(0, 16);
+const lockPid = (by) => by.label === "Jay" ? "jay" : by.id;
+const b64 = (b) => Buffer.from(b).toString("base64");
+const cleanJwk = (j) => j && j.kty === "EC" && j.crv === "P-256" && /^[\w-]{43}$/.test(j.x) && /^[\w-]{43}$/.test(j.y) ? { kty: "EC", crv: "P-256", x: j.x, y: j.y } : null;
+async function wrapFor(pubJwk, raw) {
+  const pub = await SUBTLE.importKey("jwk", pubJwk, P256, false, []);
+  const eph = await SUBTLE.generateKey(P256, true, ["deriveKey"]);
+  const k = await SUBTLE.deriveKey({ name: "ECDH", public: pub }, eph.privateKey, { name: "AES-GCM", length: 256 }, false, ["encrypt"]);
+  const iv = crypto.randomBytes(12), ct = await SUBTLE.encrypt({ name: "AES-GCM", iv }, k, raw);
+  const e = await SUBTLE.exportKey("jwk", eph.publicKey);
+  return { epk: { kty: "EC", crv: "P-256", x: e.x, y: e.y }, iv: b64(iv), ct: b64(ct) };
+}
+const liveKeys = async () => (await lockKeysCol().get()).docs.map((d) => d.data()).filter((k) => !k.revoked);
+// Every recording file that sits in a space, with everyone who may hear it (a group call can sit in several spaces).
+async function lockTargets() {
+  const out = new Map();
+  for (const s of (await listRef().collection("spaces").get()).docs) {
+    const people = ["jay", ...(((s.data().data || {}).people) || []).map((p) => p && p.id).filter(Boolean)];
+    for (const c of withAdded(s).convs || []) {
+      if (!c || !c.audio) continue;
+      const f = recOf(s.id, c), t = out.get(f.name) || { f, slug: s.id, conv: c.id, members: new Set() };
+      people.forEach((p) => t.members.add(p)); out.set(f.name, t);
+    }
+  }
+  return out;
+}
+// A person's browser (Weave sign-in) or one of Jay's devices (app key) adds its public key.
+async function spLockKey(req, body, visitor) {
+  const slug = String(body.slug || "");
+  if (!SLUG_RE.test(slug)) return [400, { error: "bad space" }];
+  const by = await actorFor(req, body, slug, visitor), pub = cleanJwk(body.pub);
+  if (!pub) return [400, { error: "bad key" }];
+  const keyId = keyIdOf(pub), pid = lockPid(by), ref = lockKeysCol().doc(pid + "~" + keyId);
+  if (!(await ref.get()).exists) await ref.set({ pid, keyId, pub, device: String(body.device || "browser").slice(0, 40), at: Date.now(), revoked: false });
+  return [200, { ok: true, keyId }];
+}
+// Jay's laptop key: the one that can always open everything, and so hand it on.
+async function lockJayKey(body) {
+  const pub = cleanJwk(body.pub);
+  if (!pub) return [400, { error: "bad key" }];
+  const keyId = keyIdOf(pub);
+  await lockKeysCol().doc("jay~" + keyId).set({ pid: "jay", keyId, pub, device: "laptop", holder: true, at: Date.now(), revoked: false }, { merge: true });
+  return [200, { ok: true, keyId }];
+}
+async function lockSweep() {
+  const keys = await liveKeys();
+  if (!keys.some((k) => k.pid === "jay" && k.holder)) return [409, { error: "Jay's laptop key is not registered yet, so nothing is locked" }];
+  const out = { locked: 0, already: 0, waiting: 0, errors: [] };
+  for (const t of (await lockTargets()).values()) {
+    try {
+      const [ok] = await t.f.exists(); if (!ok) continue;
+      const [meta] = await t.f.getMetadata();
+      if (((meta.metadata || {}).locked) === "1") { out.already++; continue; }
+      // A call recorded on Jay's phone is locked only after the laptop has filed its own copy.
+      if (t.f.name.startsWith("onebutton/interviews/")) { const iv = (await listRef().collection("interviews").doc(t.f.name.split("/").pop().replace(/\.m4a$/, "")).get()).data(); if (iv && !iv.collected) { out.waiting++; continue; } }
+      const members = [...t.members], mine = keys.filter((k) => members.includes(k.pid));
+      const [plain] = await t.f.download();
+      const raw = crypto.randomBytes(32), iv = crypto.randomBytes(12);
+      const aes = await SUBTLE.importKey("raw", raw, "AES-GCM", false, ["encrypt"]);
+      const ct = Buffer.concat([iv, Buffer.from(await SUBTLE.encrypt({ name: "AES-GCM", iv }, aes, plain))]);
+      const wraps = {}; for (const k of mine) wraps[k.keyId] = { pid: k.pid, ...(await wrapFor(k.pub, raw)) };
+      const id = lockIdOf(t.f.name), type = meta.contentType || "audio/mp4";
+      // The plain copy waits here until the laptop has proved it can open the locked one.
+      await t.f.copy(admin.storage().bucket().file("onebutton/unverified/" + id));
+      await locksCol().doc(id).set({ id, path: t.f.name, slug: t.slug, conv: t.conv, type, members, wraps, at: Date.now(), verified: false });
+      await t.f.save(ct, { contentType: "application/octet-stream", resumable: false, metadata: { metadata: { locked: "1", origType: type } } });
+      out.locked++;
+    } catch (e) { out.errors.push(t.conv + ": " + String((e && e.message) || e).slice(0, 120)); }
+  }
+  return [200, out];
+}
+// What the laptop has to do: prove new locks open, hand keys to new devices, re-lock for leavers.
+async function lockPending() {
+  const keys = await liveKeys(), targets = await lockTargets();
+  const dead = new Set((await lockKeysCol().get()).docs.map((d) => d.data()).filter((k) => k.revoked).map((k) => k.keyId));
+  const out = [];
+  for (const d of (await locksCol().get()).docs) {
+    const l = d.data(), t = targets.get(l.path), members = t ? [...t.members] : (l.members || []);
+    const need = keys.filter((k) => members.includes(k.pid) && !(l.wraps || {})[k.keyId]).map((k) => ({ keyId: k.keyId, pid: k.pid, pub: k.pub }));
+    const stale = Object.entries(l.wraps || {}).some(([kid, w]) => !members.includes(w.pid) || dead.has(kid));
+    if (!need.length && !stale && l.verified) continue;
+    const jay = Object.entries(l.wraps || {}).filter(([, w]) => w.pid === "jay").map(([keyId, w]) => ({ keyId, ...w }));
+    out.push({ id: l.id, path: l.path, type: l.type, verified: !!l.verified, stale, need, jay, members,
+      keys: stale ? keys.filter((k) => members.includes(k.pid)).map((k) => ({ keyId: k.keyId, pid: k.pid, pub: k.pub })) : [] });
+  }
+  return [200, { locks: out }];
+}
+async function lockGrant(body) {
+  const ref = locksCol().doc(String(body.id || "")), l = (await ref.get()).data();
+  if (!l) return [404, { error: "no such lock" }];
+  const keys = new Map((await liveKeys()).map((k) => [k.keyId, k])), add = {};
+  for (const [kid, w] of Object.entries(body.wraps || {})) { const k = keys.get(kid); if (k && w && cleanJwk(w.epk) && w.iv && w.ct) add["wraps." + kid] = { pid: k.pid, epk: cleanJwk(w.epk), iv: String(w.iv), ct: String(w.ct) }; }
+  if (Object.keys(add).length) await ref.update(add);
+  return [200, { ok: true, added: Object.keys(add).length }];
+}
+async function lockVerified(body) {
+  const ref = locksCol().doc(String(body.id || "")), l = (await ref.get()).data();
+  if (!l) return [404, { error: "no such lock" }];
+  await ref.update({ verified: true, verifiedAt: Date.now() });
+  await admin.storage().bucket().file("onebutton/unverified/" + l.id).delete({ ignoreNotFound: true });
+  return [200, { ok: true }];
+}
+// Someone leaves (or a device key is withdrawn): the laptop sends the recording locked afresh,
+// with the new wraps in a header, so the old key no longer opens what is on the server.
+async function lockPut(req) {
+  const ref = locksCol().doc(String(req.query.id || "")), l = (await ref.get()).data();
+  if (!l) return [404, { error: "no such lock" }];
+  const buf = req.rawBody, wraps = JSON.parse(Buffer.from(String(req.headers["x-ob-wraps"] || ""), "base64").toString() || "{}");
+  if (!buf || buf.length < 28) return [400, { error: "no audio" }];
+  const keys = new Map((await liveKeys()).map((k) => [k.keyId, k])), clean = {};
+  for (const [kid, w] of Object.entries(wraps)) { const k = keys.get(kid); if (k && w && cleanJwk(w.epk)) clean[kid] = { pid: k.pid, epk: cleanJwk(w.epk), iv: String(w.iv), ct: String(w.ct) }; }
+  if (!Object.values(clean).some((w) => w.pid === "jay")) return [400, { error: "the new lock must include Jay's key" }];
+  await admin.storage().bucket().file(l.path).save(buf, { contentType: "application/octet-stream", resumable: false, metadata: { metadata: { locked: "1", origType: l.type } } });
+  await ref.update({ wraps: clean, rekeyedAt: Date.now() });
+  return [200, { ok: true }];
 }
 async function spExport(req, body, visitor) {
   const slug = String(body.slug || "");
@@ -2933,6 +4337,8 @@ async function projSave(body) {
     // Pages and documents made for this project: title, link, when, and whether Jay has shared it yet.
     links: (Array.isArray(p.links) ? p.links : []).filter((l) => l && /^https:\/\//.test(String(l.url || ""))).slice(0, 40)
       .map((l) => ({ title: String(l.title || "").slice(0, 120), url: String(l.url).slice(0, 400), at: Number(l.at) || Date.now(), by: String(l.by || "").slice(0, 40), shared: !!l.shared })),
+    // Jay's priority: lower comes first. Set by dragging; kept when a save leaves it out.
+    rank: p.rank != null && p.rank !== "" && Number.isFinite(Number(p.rank)) ? Number(p.rank) : (had.exists && had.data().rank != null ? had.data().rank : null),
     created: had.exists ? had.data().created : Date.now(), updated: Date.now(),
   };
   await ref.set(out);
@@ -2946,24 +4352,326 @@ async function ivDrop(body) {
   await listRef().collection("asks").doc(askId).update({ ship: "declined", stage: "declined", status: "done", dropped: Date.now(), planOk: false });
   return [200, { ok: true }];
 }
-const IV_ROUTES = { list: ivList, transcript: ivTranscript, ask: ivAsk, pending: ivPending, collected: ivCollected, answer: ivAnswer, restore: ivRestore, import: ivImport, remove: ivRemove, speakers: ivSpeakers, speakername: ivSpeakerName, with: ivWith, voices: ivVoices, approve: ivApprove, shipped: ivShipped, progress: ivProgress, plan: ivPlanOk, drop: ivDrop };
+const IV_ROUTES = { followups: ivFollowups, followupok: ivFollowupOk, list: ivList, transcript: ivTranscript, ask: ivAsk, pending: ivPending, collected: ivCollected, answer: ivAnswer, restore: ivRestore, import: ivImport, remove: ivRemove, direction: ivDirection, handoffs: ivHandoffs, handoffok: ivHandoffOk, speakers: ivSpeakers, speakername: ivSpeakerName, with: ivWith, lockjaykey: lockJayKey, locksweep: () => lockSweep(), lockpending: () => lockPending(), lockgrant: lockGrant, lockverified: lockVerified, voices: ivVoices, approve: ivApprove, shipped: ivShipped, progress: ivProgress, plan: ivPlanOk, drop: ivDrop };
+/* Active listening. While a conversation is recorded (and once it is written up), what is being
+ * said is held against every conversation in the spaces this person can see: their own spaces and
+ * the ones others share with them, held parts left out. A small model keeps only moments that truly
+ * bear on it and says why in a line; each moment carries the second it starts at and a link that
+ * opens the space at that moment, to listen or read. */
+const LIVE_STOP = new Set("about after again also because been before being could didn does doing done down each even every from going have here into just know like look made make many more most much must need only other over really right said same should since some still such sure take than that their them then there these they thing things think this those though through time very want well were what when where which while will with would yeah your youre okay yes".split(" "));
+const liveWords = (t) => [...new Set(WORDS(t).filter((w) => w.length > 3 && !LIVE_STOP.has(w.replace(/'/g, ""))))];
+async function liveCandidates() {
+  const out = [];
+  const add = (host, slug, spaceName, c) => { if (!c || c.held || !c.id) return;
+    out.push({ host, slug, space: spaceName, conv: c.id, title: c.title || "Conversation", date: c.date || "", heavy: !!c.heavy, audio: !!c.audio,
+      text: [c.title, c.summary, ...(c.points || []), ...(c.quotes || [])].join(" ").toLowerCase(), c }); };
+  for (const d of (await listRef().collection("spaces").get()).docs) { const s = d.data();
+    for (const c of [...((s.data && s.data.convs) || []), ...((s.added && s.added.convs) || [])]) add(who().name, s.slug || d.id, s.name ? "you and " + s.name : d.id, c); }
+  for (const { host, snap } of await spacesForMe()) { const s = snap.data();
+    for (const c of [...((s.data && s.data.convs) || []), ...((s.added && s.added.convs) || [])]) add(host, s.slug || snap.id, host[0].toUpperCase() + host.slice(1) + " and you", c); }
+  return out;
+}
+async function liveMatch(body) {
+  const text = String(body.text || "").slice(-6000), skip = new Set((Array.isArray(body.skip) ? body.skip : []).map(String));
+  const q = liveWords(text);
+  if (q.length < 3) return [200, { moments: [] }];
+  const all = (await liveCandidates()).filter((x) => !skip.has(x.slug + "/" + x.conv) && !(body.iv && x.c.iv === body.iv));
+  const scored = all.map((x) => ({ x, n: q.filter((w) => x.text.includes(w)).length })).filter((s) => s.n >= 2).sort((a, b) => b.n - a.n).slice(0, 8);
+  if (!scored.length) return [200, { moments: [] }];
+  const list = scored.map((s, i) => `${i}. "${s.x.title}" (${s.x.space}, ${s.x.date}): ${String(s.x.c.summary || "").slice(0, 400)}`).join("\n");
+  const r = await chat({ messages: [
+    { role: "system", content: `You help someone notice when what they are saying now connects to an earlier conversation in their network. Given what is being said now and a numbered list of earlier conversations, keep ONLY ones that genuinely bear on it (same project, same question, a promise, a fact or a person that matters here), at most 3. Reply with JSON only: [{"i": number, "why": "one plain sentence, under 20 words, saying what connects", "about": "4 to 10 words from the earlier conversation to look for"}]. Return [] when nothing truly connects.` },
+    { role: "user", content: `Said now:\n${text.slice(-3000)}\n\nEarlier conversations:\n${list}` }] }, 500);
+  let picks = [];
+  try { const t = JSON.parse(r.text).choices[0].message.content; picks = JSON.parse(t.slice(t.indexOf("["), t.lastIndexOf("]") + 1)); } catch (e) { picks = []; }
+  const moments = [];
+  for (const pk of (Array.isArray(picks) ? picks : []).slice(0, 3)) {
+    const s = scored[Number(pk.i)]; if (!s) continue; const x = s.x;
+    let segs = Array.isArray(x.c.segments) ? x.c.segments : [];
+    if (!segs.length && x.heavy) segs = await PERSON.run({ name: x.host, list: x.host, trusted: true, admin: x.host === "jay" }, async () => ((await convRef(x.slug, x.conv).get()).data() || {}).segments || []);
+    const a = anchor(segs, String(pk.about || "") + " " + q.slice(0, 12).join(" "));
+    const people = String(x.space).replace(/ and you$/, "").replace(/^you and /, "");
+    moments.push({ slug: x.slug, conv: x.conv, title: x.title, date: x.date, space: x.space, person: people, host: x.host, at: a.at || 0, quote: a.quote || "",
+      why: String(pk.why || "").slice(0, 200), audio: x.audio, link: OB_SITE + "/space.html?s=" + encodeURIComponent(x.slug) + "&c=" + encodeURIComponent(x.conv) + "&t=" + (a.at || 0) });
+  }
+  return [200, { moments }];
+}
+// After a conversation is written up: its related moments kept on it, for the card to show.
+async function liveRelate(id) {
+  const ref = listRef().collection("interviews").doc(id), iv = (await ref.get()).data();
+  if (!iv) return;
+  const text = [iv.title, iv.summary, ...(iv.points || [])].join(". ") + "\n" + String(iv.transcript || "").slice(0, 4000);
+  const [, d] = await liveMatch({ text, iv: id });
+  await ref.set({ related: d.moments || [], relatedAt: Date.now() }, { merge: true });
+}
+
+/* Claude on the phone, both ways, without the key ever leaving One Button.
+ *
+ * The Claude app connects to One Button as a connector (MCP over HTTP) and signs in with OAuth:
+ * Claude registers, opens One Button's sign-in page, and that page shows a six-letter code. Jay types
+ * the code into One Button (Settings, Connect Claude), which is already signed in, so the approval
+ * comes from his own app and nothing secret is typed or pasted anywhere. Claude then holds its own
+ * short-lived token (an hour, renewed with a refresh token for up to 60 days), stored here only as a
+ * hash, removable from Settings at any time. A token acts as that person but never as an admin.
+ *
+ * Questions go out from One Button ("ask Claude on my phone ...") as asks marked for the phone; the
+ * laptop leaves them alone. Claude answers through the connector, and the answer lands where laptop
+ * answers land: the yellow bar and the lock screen, with any tasks it suggests waiting for a yes. */
+const FN_URL = "https://us-central1-canopy-website-ef7a8.cloudfunctions.net/oneButton";
+const OAUTH_REDIRECT = /^https:\/\/(claude\.ai|claude\.com)\/api\/(mcp|organizations\/[\w-]+\/mcp)\/auth_callback$/;
+const oauthCol = (c) => admin.firestore().collection("onebutton_" + c);
+const rnd = (n) => crypto.randomBytes(n).toString("base64url");
+const TOKEN_CACHE = new Map();
+async function tokenPerson(tok) {
+  const h = hashKey(tok), hit = TOKEN_CACHE.get(h);
+  if (hit && Date.now() - hit.at < 60e3) return hit.person;
+  const d = (await oauthCol("tokens").doc(h).get()).data();
+  const ok = d && d.kind === "access" && !d.revoked && d.exp > Date.now();
+  const person = ok ? { name: d.person, list: d.list || d.person, trusted: d.person === "jay", admin: false, via: "claude", client: d.client } : null;
+  TOKEN_CACHE.set(h, { person, at: Date.now() });
+  return person;
+}
+async function mintTokens(grant) {
+  const access = "oba_" + rnd(32), refresh = "obr_" + rnd(32), now = Date.now();
+  const base = { person: grant.person, list: grant.list || grant.person, client: grant.client, clientName: grant.clientName || "Claude", grant: grant.grant, created: now, revoked: false };
+  await oauthCol("tokens").doc(hashKey(access)).set({ ...base, kind: "access", exp: now + 3600e3 });
+  await oauthCol("tokens").doc(hashKey(refresh)).set({ ...base, kind: "refresh", exp: now + 60 * 864e5 });
+  return { access_token: access, token_type: "Bearer", expires_in: 3600, refresh_token: refresh, scope: "one-button" };
+}
+const CODE_ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const shortCode = () => Array.from(crypto.randomBytes(6)).map((b) => CODE_ALPHA[b % CODE_ALPHA.length]).join("");
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function authPage(code, pid, secret, clientName) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect ${esc(clientName)} to One Button</title>
+<style>body{font:17px/1.5 system-ui,sans-serif;max-width:440px;margin:40px auto;padding:0 18px;color:#141414;background:#fff}h1{font-size:22px}.code{font:700 34px/1 ui-monospace,monospace;letter-spacing:6px;border:2px solid #141414;padding:16px;text-align:center;margin:18px 0;background:#E6FF00}.note{color:#555;font-size:15px}</style></head>
+<body><h1>Connect ${esc(clientName)} to your One Button</h1><p>Open One Button, go to <b>Settings</b>, then <b>Connect Claude</b>, and type this code:</p><div class="code">${code}</div>
+<p class="note" id="st">Waiting for you to approve it in One Button. This page carries on by itself.</p>
+<p class="note">Only type the code if you started this connection yourself. It runs out in 10 minutes.</p>
+<script>const t=setInterval(async()=>{try{const r=await fetch('/oauth/status?p=${pid}&s=${secret}');const d=await r.json();if(d.go){clearInterval(t);document.getElementById('st').textContent='Approved. Taking you back to Claude...';location.href=d.go;}else if(d.gone){clearInterval(t);document.getElementById('st').textContent='This sign-in ran out. Start again from Claude.';}}catch(e){}},2000);</script></body></html>`;
+}
+async function oauthRoute(req, res) {
+  const path = req.path;
+  const q = req.query || {}, b = req.body || {};
+  if (path.endsWith("/.well-known/oauth-protected-resource") || path.endsWith("/.well-known/oauth-protected-resource/oneButton/mcp")) {
+    res.json({ resource: FN_URL + "/mcp", authorization_servers: [OB_SITE], bearer_methods_supported: ["header"], resource_name: "One Button" }); return true; }
+  if (path.endsWith("/.well-known/oauth-authorization-server")) {
+    res.json({ issuer: OB_SITE, authorization_endpoint: OB_SITE + "/oauth/authorize", token_endpoint: FN_URL + "/oauth/token", registration_endpoint: FN_URL + "/oauth/register",
+      response_types_supported: ["code"], grant_types_supported: ["authorization_code", "refresh_token"], code_challenge_methods_supported: ["S256"], token_endpoint_auth_methods_supported: ["none"], scopes_supported: ["one-button"] }); return true; }
+  if (path.endsWith("/oauth/register") && req.method === "POST") {
+    const uris = (Array.isArray(b.redirect_uris) ? b.redirect_uris : []).map(String);
+    if (!uris.length || !uris.every((u) => OAUTH_REDIRECT.test(u))) { res.status(400).json({ error: "invalid_redirect_uri", error_description: "Only Claude may connect" }); return true; }
+    const id = "obc_" + rnd(16), name = String(b.client_name || "Claude").slice(0, 60);
+    await oauthCol("clients").doc(id).set({ id, name, redirect_uris: uris, created: Date.now() });
+    res.status(201).json({ client_id: id, client_name: name, redirect_uris: uris, grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }); return true; }
+  if (path.endsWith("/oauth/authorize") && req.method === "GET") {
+    const c = (await oauthCol("clients").doc(String(q.client_id || "x")).get()).data();
+    const redirect = String(q.redirect_uri || "");
+    if (!c || !c.redirect_uris.includes(redirect) || q.response_type !== "code" || q.code_challenge_method !== "S256" || !/^[\w-]{43,128}$/.test(String(q.code_challenge || ""))) {
+      res.status(400).send("This sign-in link is not valid. Start again from Claude."); return true; }
+    const pid = rnd(18), secret = rnd(18), code = shortCode();
+    await oauthCol("pending").doc(pid).set({ pid, secret: hashKey(secret), code, client: c.id, clientName: c.name, redirect, state: String(q.state || "").slice(0, 500),
+      challenge: String(q.code_challenge), created: Date.now(), status: "waiting", tries: 0 });
+    res.set("Cache-Control", "no-store").type("html").send(authPage(code, pid, secret, c.name)); return true; }
+  if (path.endsWith("/oauth/status") && req.method === "GET") {
+    const d = (await oauthCol("pending").doc(String(q.p || "x")).get()).data();
+    if (!d || d.secret !== hashKey(String(q.s || "")) || Date.now() - d.created > 10 * 60e3 || d.status === "used") { res.json({ gone: true }); return true; }
+    if (d.status !== "approved") { res.json({ waiting: true }); return true; }
+    const authCode = rnd(24);
+    await oauthCol("pending").doc(d.pid).update({ status: "used", authCode: hashKey(authCode), codeAt: Date.now() });
+    const u = new URL(d.redirect); u.searchParams.set("code", d.pid + "." + authCode); if (d.state) u.searchParams.set("state", d.state);
+    res.json({ go: u.toString() }); return true; }
+  if (path.endsWith("/oauth/token") && req.method === "POST") {
+    const g = String(b.grant_type || "");
+    if (g === "authorization_code") {
+      const [pid, ac] = String(b.code || "").split(".");
+      const ref = oauthCol("pending").doc(String(pid || "x")), d = (await ref.get()).data();
+      const verifier = String(b.code_verifier || ""), want = crypto.createHash("sha256").update(verifier).digest("base64url");
+      if (!d || d.status !== "used" || !d.authCode || d.authCode !== hashKey(String(ac || "")) || Date.now() - d.codeAt > 5 * 60e3 || want !== d.challenge
+        || String(b.client_id || "") !== d.client || (b.redirect_uri && String(b.redirect_uri) !== d.redirect)) { res.status(400).json({ error: "invalid_grant" }); return true; }
+      await ref.update({ authCode: admin.firestore.FieldValue.delete(), status: "spent" });
+      res.set("Cache-Control", "no-store").json(await mintTokens({ person: d.person, list: d.list, client: d.client, clientName: d.clientName, grant: d.pid })); return true; }
+    if (g === "refresh_token") {
+      const ref = oauthCol("tokens").doc(hashKey(String(b.refresh_token || ""))), d = (await ref.get()).data();
+      if (!d || d.kind !== "refresh" || d.revoked || d.exp < Date.now() || (b.client_id && String(b.client_id) !== d.client)) { res.status(400).json({ error: "invalid_grant" }); return true; }
+      await ref.update({ revoked: true, rotated: Date.now() });
+      res.set("Cache-Control", "no-store").json(await mintTokens(d)); return true; }
+    res.status(400).json({ error: "unsupported_grant_type" }); return true; }
+  if (/\/mcp$/.test(path)) { await mcpHandle(req, res); return true; }
+  return false;
+}
+// From One Button itself (signed in with its key): approve by code, list and remove connections.
+async function oauthApprove(body) {
+  const code = String(body.code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (code.length !== 6) return [400, { error: "The code has six letters and numbers" }];
+  const q = await oauthCol("pending").where("code", "==", code).where("status", "==", "waiting").limit(1).get();
+  const d = q.empty ? null : q.docs[0].data();
+  if (!d || Date.now() - d.created > 10 * 60e3) return [404, { error: "No sign-in is waiting with that code. Start again from Claude." }];
+  await q.docs[0].ref.update({ status: "approved", person: who().name, list: who().list || who().name, approved: Date.now() });
+  return [200, { ok: true, client: d.clientName }];
+}
+async function oauthList() {
+  const me = who().name;
+  const docs = (await oauthCol("tokens").where("person", "==", me).where("kind", "==", "refresh").get()).docs.map((d) => d.data()).filter((t) => !t.revoked && t.exp > Date.now());
+  const byGrant = new Map(); for (const t of docs) if (!byGrant.has(t.grant) || byGrant.get(t.grant).created < t.created) byGrant.set(t.grant, t);
+  return [200, { connections: [...byGrant.values()].map((t) => ({ grant: t.grant, name: t.clientName, since: t.created })) }];
+}
+async function oauthRevoke(body) {
+  const me = who().name, grant = String(body.grant || "");
+  for (const d of (await oauthCol("tokens").where("grant", "==", grant).get()).docs) if (d.data().person === me) await d.ref.update({ revoked: true, revokedAt: Date.now() });
+  TOKEN_CACHE.clear();
+  return [200, { ok: true }];
+}
+// A question for the Claude app on the phone: kept as an ask the laptop leaves alone, with the
+// words to hand over, including moments from the network that bear on it.
+async function askPhone(body) {
+  const text = String(body.text || "").trim().slice(0, 2000);
+  if (!text) return [400, { error: "nothing to ask" }];
+  const ask = await newAsk(text, "", 0, {});
+  await listRef().collection("asks").doc(ask.id).update({ to: "phone", kind: "ask" });
+  let moments = [];
+  try { moments = (await liveMatch({ text }))[1].moments || []; } catch (e) {}
+  const ctx = moments.length ? "\n\nFrom my conversations that may bear on it:\n" + moments.map((m) => `- ${m.title} (${m.space}, ${m.date}): ${m.why} ${m.link}`).join("\n") : "";
+  const prompt = `${text}${ctx}\n\n(One Button question ${ask.id}. Use the One Button connector to look up what you need, then send your answer back with one_button_answer, question_id "${ask.id}", adding any tasks you suggest.)`;
+  return [200, { id: ask.id, prompt }];
+}
+
+/* The connector itself: MCP over HTTP, JSON replies, no sessions. Reads go through the same routes
+ * the app uses, carrying the connector's own token; writes are answers and suggested tasks, which
+ * wait for Jay's yes in One Button. */
+const MCP_TOOLS = [
+  { name: "one_button_questions", description: "Questions Jay sent from One Button to Claude on his phone that still wait for an answer.", inputSchema: { type: "object", properties: {} } },
+  { name: "one_button_answer", description: "Send the answer to a One Button question back to One Button, where it shows on Jay's phone. tasks: things to do you suggest; they wait for his yes.",
+    inputSchema: { type: "object", properties: { question_id: { type: "string" }, answer: { type: "string" }, tasks: { type: "array", items: { type: "object", properties: { text: { type: "string" }, due: { type: "string" } }, required: ["text"] } } }, required: ["question_id", "answer"] } },
+  { name: "one_button_suggest_task", description: "Suggest a task for Jay's One Button list. It waits for his yes before it joins the list.",
+    inputSchema: { type: "object", properties: { text: { type: "string" }, due: { type: "string" } }, required: ["text"] } },
+  { name: "one_button_related", description: "Moments from Jay's recorded conversations, in his spaces and spaces shared with him, that bear on some words, each with why, the second it starts and a link to hear or read it.",
+    inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
+  { name: "one_button_tasks", description: "Jay's tasks. open_only (default true) leaves out done ones; text filters by a word.", inputSchema: { type: "object", properties: { open_only: { type: "boolean" }, text: { type: "string" } } } },
+  { name: "one_button_projects", description: "The projects Jay stewards, with status.", inputSchema: { type: "object", properties: {} } },
+  { name: "one_button_conversations", description: "Recorded conversations: title, date, people, summary, key points, actions. No transcripts here.", inputSchema: { type: "object", properties: { limit: { type: "number" } } } },
+  { name: "one_button_transcript", description: "The full words of one recorded conversation, by id from one_button_conversations.", inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
+  { name: "one_button_spaces", description: "Shared spaces: who each is with, counts, what is new.", inputSchema: { type: "object", properties: {} } },
+  { name: "one_button_space", description: "One shared space by slug (for example jay-simon): conversations with summaries, tasks, projects.", inputSchema: { type: "object", properties: { slug: { type: "string" } }, required: ["slug"] } },
+  { name: "one_button_space_transcript", description: "The words and timings of one conversation in a shared space.", inputSchema: { type: "object", properties: { slug: { type: "string" }, conv: { type: "string" } }, required: ["slug", "conv"] } },
+];
+async function mcpTool(name, a, token) {
+  const call = async (route, body = {}) => { const r = await fetch(FN_URL + route, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + token }, body: JSON.stringify(body) });
+    const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "One Button said " + r.status); return d; };
+  const SLUG = /^[a-z0-9-]{3,40}$/;
+  switch (name) {
+    case "one_button_questions": return (await listRef().collection("asks").where("status", "==", "waiting").get()).docs.map((d) => d.data()).filter((x) => x.to === "phone").map((x) => ({ question_id: x.id, text: x.text, asked: new Date(x.created).toISOString() }));
+    case "one_button_answer": {
+      const id = String(a.question_id || ""); if (!ID_RE.test(id)) throw new Error("bad question_id");
+      const q = (await listRef().collection("asks").doc(id).get()).data(); if (!q) throw new Error("no such question");
+      if (q.kind === "app") throw new Error("that one is a change to the app; the laptop builds those");
+      const [st, out] = await ivAnswer({ askId: id, answer: String(a.answer || "") + "\n\n(Answered by Claude on the phone.)", tasks: (Array.isArray(a.tasks) ? a.tasks : []).map((t) => ({ text: String(t.text || ""), due: String(t.due || "") })) });
+      if (st !== 200) throw new Error(out.error || "could not save"); return { ok: true, note: "It shows on Jay's phone now; any tasks wait for his yes." }; }
+    case "one_button_suggest_task": {
+      const text = String(a.text || "").trim().slice(0, 300); if (!text) throw new Error("no text");
+      const now = Date.now(), tid = String(now);
+      await listRef().collection("tasks").doc(tid).set(cleanTask({ id: tid, text, cat: "do", done: false, ts: now, updated: now, subs: [], due: String(a.due || ""), place: "", hold: true, by: "claude" }));
+      return { ok: true, note: "Waiting for Jay's yes in One Button." }; }
+    case "one_button_related": return (await liveMatch({ text: String(a.text || "") }))[1];
+    case "one_button_tasks": { const all = await call("/sync", { changes: [] }); let ts = (all.tasks || []).filter((t) => !t.deleted);
+      if (a.open_only !== false) ts = ts.filter((t) => !t.done); if (a.text) { const w = String(a.text).toLowerCase(); ts = ts.filter((t) => String(t.text || "").toLowerCase().includes(w)); }
+      return ts.map((t) => ({ id: t.id, text: t.text, cat: t.cat, done: !!t.done, due: t.due || "", place: t.place || "", project: t.project || "", by: t.by || "", hold: !!t.hold })); }
+    case "one_button_projects": return ((await call("/project/list")).projects || []).map((x) => ({ id: x.id, name: x.name, status: x.status, about: x.about || "" }));
+    case "one_button_conversations": return ((await call("/interview/list")).interviews || []).slice(0, Math.max(1, Math.min(200, Number(a.limit) || 40)))
+      .map((i) => ({ id: i.id, title: i.title || i.name, created: i.created, people: i.people || [], summary: i.summary || "", points: i.points || [], actions: i.actions || [], related: i.related || [] }));
+    case "one_button_transcript": if (!ID_RE.test(String(a.id || ""))) throw new Error("bad id"); return await call("/interview/transcript", { id: a.id });
+    case "one_button_spaces": return await call("/space/list");
+    case "one_button_space": if (!SLUG.test(String(a.slug || ""))) throw new Error("bad slug"); return await call("/space/get", { slug: a.slug });
+    case "one_button_space_transcript": if (!SLUG.test(String(a.slug || "")) || !ID_RE.test(String(a.conv || ""))) throw new Error("bad request"); return await call("/space/transcript", { slug: a.slug, conv: a.conv });
+    default: throw new Error("unknown tool " + name);
+  }
+}
+async function mcpHandle(req, res) {
+  const tok = (String(req.headers.authorization || "").match(/^Bearer\s+(oba_[\w-]{20,80})$/) || [])[1];
+  const person = tok ? await tokenPerson(tok) : null;
+  if (!person) {
+    res.set("WWW-Authenticate", `Bearer resource_metadata="${OB_SITE}/.well-known/oauth-protected-resource"`);
+    res.status(401).json({ error: "invalid_token" }); return; }
+  if (req.method !== "POST") { res.status(405).json({ error: "POST only" }); return; }
+  const m = req.body || {}, id = m.id;
+  const reply = (result) => res.json({ jsonrpc: "2.0", id, result });
+  const fail = (code, message) => res.json({ jsonrpc: "2.0", id, error: { code, message } });
+  if (id === undefined || id === null) { res.status(202).send(""); return; } // a notification
+  if (m.method === "initialize") return reply({ protocolVersion: (m.params && m.params.protocolVersion) || "2025-06-18", capabilities: { tools: {} },
+    serverInfo: { name: "one-button", version: "1.0.0" }, instructions: "Jay's One Button: his tasks, recorded conversations, shared spaces and questions he sends from his phone. Answer his questions with one_button_answer." });
+  if (m.method === "ping") return reply({});
+  if (m.method === "tools/list") return reply({ tools: MCP_TOOLS });
+  if (m.method === "tools/call") {
+    const name = String((m.params && m.params.name) || ""), args = (m.params && m.params.arguments) || {};
+    try { const out = await PERSON.run(person, () => mcpTool(name, args, tok)); return reply({ content: [{ type: "text", text: JSON.stringify(out, null, 1).slice(0, 200000) }] }); }
+    catch (e) { return reply({ isError: true, content: [{ type: "text", text: String((e && e.message) || e) }] }); }
+  }
+  return fail(-32601, "unknown method");
+}
+
 const SP_ROUTES = { save: spSave, list: spList, get: spGet, invite: spInvite, code: spCode, person: spForPerson };
 
 exports.oneButton = onRequest(
-  { secrets: [OPENROUTER_KEY, GROQ_KEY, ONE_BUTTON_KEY, WEAVE_ADMIN_KEY, FAL_KEY], region: "us-central1", timeoutSeconds: 300, memory: "512MiB" },
+  { secrets: [OPENROUTER_KEY, GROQ_KEY, ONE_BUTTON_KEY, WEAVE_ADMIN_KEY, FAL_KEY, GMAIL_APP_PASSWORD, GCAL_CLIENT_SECRET, GARDEN_ADMIN_KEY], region: "us-central1", timeoutSeconds: 300, memory: "512MiB" },
   async (req, res) => {
     // Forks of the page live on other hosts and reach this one server; the shared page on Canopy
     // reads spaces from here too. The key or the Weave token is the lock, never the origin.
     if (req.headers.origin) {
       res.set("Access-Control-Allow-Origin", String(req.headers.origin));
       res.set("Vary", "Origin");
-      res.set("Access-Control-Allow-Headers", "content-type, x-ob-key");
-      res.set("Access-Control-Allow-Methods", "POST,OPTIONS");
+      res.set("Access-Control-Allow-Headers", "content-type, x-ob-key, authorization, mcp-protocol-version");
+      res.set("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+      res.set("Access-Control-Expose-Headers", "x-ob-locked, x-ob-type, x-ob-wrap");
       if (req.method === "OPTIONS") { res.status(204).send(""); return; }
     }
+    if (/\/(\.well-known\/oauth-[\w/-]+|oauth\/(register|authorize|status|token)|mcp)$/.test(req.path)) {
+      const ip = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.ip || "";
+      if (/\/oauth\/(register|authorize|token)$/.test(req.path) && !(await checkRateLimit(200, "oboauth_" + ip))) { res.status(429).json({ error: "too many tries today" }); return; }
+      try { if (await oauthRoute(req, res)) return; } catch (e) { if (!res.headersSent) res.status(500).json({ error: String((e && e.message) || e) }); return; }
+    }
+    if (req.method === "GET" && /\/gcal\/callback$/.test(req.path)) { try { await gcalCallback(req, res); } catch (e) { if (!res.headersSent) res.status(500).send("Something went wrong. Try the link again."); } return; }
     if (req.method === "GET" && /\/space\/stream$/.test(req.path)) { try { await spStream(req, res); } catch (e) { if (!res.headersSent) res.status(500).json({ error: String((e && e.message) || e) }); } return; }
     if (req.method !== "POST") { res.status(405).json({ error: "POST only" }); return; }
     const body = req.body || {};
+    // The public Learn page: anyone can try the button with no key. Short clips, fixed prompts, a quick
+    // model and a small daily cap per person and in all, so it can never become a free AI for anyone.
+    // Retiring a space (host only): it is copied to spaces_retired, then taken off the list, so it can
+    // be put back. Its conversations' words stay where they are.
+    if (req.path.endsWith("/space/retire")) {
+      try { if (!(await keyOk(req))) { res.status(403).json({ error: "host only" }); return; }
+        const slug = String(body.slug || ""); if (!SLUG_RE.test(slug)) { res.status(400).json({ error: "bad space" }); return; }
+        const snap = await spaceRef(slug).get(); if (!snap.exists) { res.status(404).json({ error: "no such space" }); return; }
+        await listRef().collection("spaces_retired").doc(slug).set({ ...snap.data(), retired: Date.now(), why: String(body.why || "").slice(0, 200) });
+        await spaceRef(slug).delete(); res.json({ ok: true, slug });
+      } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
+      return; }
+    // The evening vibe: /api/vibe plays a day, /api/vibe/list names the last week's.
+    const vb = req.path.match(/\/api\/vibe(\/list)?$/);
+    if (vb) { try { const [code, out] = vb[1] ? await vibeList(req) : await vibeEpisode(req, body); res.status(code).json(out); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); } return; }
+    if (req.path.endsWith("/learn")) {
+      if (!(await checkRateLimit(40, "oblearn_" + clientIp(req))) || !(await checkRateLimit(400, "oblearn_all"))) {
+        res.status(429).json({ error: "The demo is resting for today: Type instead still works." }); return; }
+      try { res.json(await learnTry(body)); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
+      return;
+    }
+    // The public booking page on Canopy: free times to read, and a request to send, with daily caps.
+    const bk = req.path.match(/\/book\/(slots|request|answer)$/);
+    if (bk) {
+      const ip = clientIp(req), slots = bk[1] === "slots", cap = { slots: [300, 5000], request: [6, 60], answer: [40, 400] }[bk[1]];
+      if (!(await checkRateLimit(cap[0], "obbook_" + bk[1] + "_" + ip)) || !(await checkRateLimit(cap[1], "obbook_" + bk[1] + "_all"))) {
+        res.status(429).json({ error: slots ? "Too many looks today, try tomorrow." : "Too many requests today. Please message Jay directly." }); return; }
+      try { const out = slots ? await bkSlots() : bk[1] === "answer" ? await bkAnswer(body) : await bkRequest(body); if (Array.isArray(out)) res.status(out[0]).json(out[1]); else res.json(out); }
+      catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
+      return;
+    }
+    // Team time: read with the team link, join, and each person edits their own timings with a private link.
+    const tmr = req.path.match(/\/team\/(view|join|me|claim|new|topic|invite)$/);
+    if (tmr) {
+      const ip = clientIp(req), cap = { view: [400, 8000], join: [8, 80], me: [200, 2000], claim: [8, 80], new: [6, 60], topic: [60, 600], invite: [10, 40] }[tmr[1]];
+      if (!(await checkRateLimit(cap[0], "obteam_" + tmr[1] + "_" + ip)) || !(await checkRateLimit(cap[1], "obteam_" + tmr[1] + "_all"))) { res.status(429).json({ error: "Too many tries today, try tomorrow." }); return; }
+      try { const out = tmr[1] === "view" ? await tmView(body) : tmr[1] === "join" ? await tmJoin(body) : tmr[1] === "claim" ? await tmClaim(body) : tmr[1] === "new" ? await tmNew(body) : tmr[1] === "topic" ? await tmTopic(body) : tmr[1] === "invite" ? await tmInvite(body) : await tmMe(body); res.status(out[0]).json(out[1]); }
+      catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
+      return;
+    }
     const sp = req.path.match(/\/space\/(\w+)$/);
     const send = (out) => { if (Array.isArray(out)) res.status(out[0]).json(out[1]); else res.json(out); };
     if (sp && sp[1] === "claim") {
@@ -2992,21 +4700,22 @@ exports.oneButton = onRequest(
       try { send(await searchAll(req, body, visitor)); } catch (e) { res.status((e && e.code) || 500).json({ error: String((e && e.message) || e) }); }
       return;
     }
-    if (sp && ["record", "add", "highlight", "consent", "publish", "transcript", "audio", "export", "search", "harvest", "projseed", "seeds", "seedok", "seedto", "seeddrop", "mark", "markset", "clip", "bite", "bitepub", "present", "ask", "podcast", "allconvs", "gather", "listen", "listened", "marianne", "askall", "asked", "place", "release", "synth", "synthset", "bridge", "mentions", "mentionset"].includes(sp[1])) {
+    if (sp && ["record", "add", "highlight", "consent", "publish", "transcript", "audio", "export", "search", "harvest", "projseed", "seeds", "seedok", "seedto", "seeddrop", "mark", "markset", "clip", "bite", "bitepub", "present", "ask", "podcast", "allconvs", "gather", "listen", "listened", "marianne", "askall", "asked", "place", "release", "synth", "synthset", "bridge", "mentions", "mentionset", "time", "timeme", "lockkey", "handoff"].includes(sp[1])) {
       // A member puts something in, or takes something out: their Weave sign-in (or the host's
       // key) is the lock.
       const visitor = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.ip || "";
       if (!(await checkRateLimit(sp[1] === "record" || sp[1] === "highlight" ? 60 : 400, "obsp_" + visitor))) { res.status(429).json({ error: "daily limit reached" }); return; }
       if (sp[1] === "bite") { try { await spBite(req, res, visitor); } catch (e) { res.status((e && e.code) || 500).json({ error: String((e && e.message) || e) }); } return; }
       if (sp[1] === "audio") { try { await spAudio(req, res, visitor); } catch (e) { res.status((e && e.code) || 500).json({ error: String((e && e.message) || e) }); } return; }
-      const fn = { record: () => spRecord(req, visitor), add: () => spAdd(req, body, visitor), highlight: () => spHighlight(req, body, visitor), consent: () => spConsent(req, body, visitor), publish: () => spPublish(req, body, visitor), transcript: () => spTranscript(req, body, visitor), export: () => spExport(req, body, visitor),
+      const fn = { handoff: () => spHandoff(req, body, visitor), record: () => spRecord(req, visitor), add: () => spAdd(req, body, visitor), highlight: () => spHighlight(req, body, visitor), consent: () => spConsent(req, body, visitor), publish: () => spPublish(req, body, visitor), transcript: () => spTranscript(req, body, visitor), export: () => spExport(req, body, visitor),
         search: () => searchAll(req, body, visitor), harvest: () => spHarvest(req, body, visitor), projseed: () => spProjectSeed(req, body, visitor), seeds: () => spSeeds(req, body, visitor),
         seedok: () => spSeedOk(req, body, visitor), seedto: () => spSeedTo(req, body, visitor), seeddrop: () => spSeedDrop(req, body, visitor),
         mark: () => spMark(req, body, visitor), markset: () => spMarkSet(req, body, visitor), clip: () => spClip(req, visitor), bitepub: () => spBitePublish(req, body, visitor),
         present: () => spPresent(req, body, visitor), ask: () => spAsk(req, body, visitor),
-        askall: () => spAskAll(req, body, visitor), podcast: () => spPodcast(req, body, visitor), allconvs: () => spAllConvs(req), gather: () => spGather(req, body), listen: () => spListen(req, body), listened: () => spListened(req, body), marianne: () => spMarianne(req, body, visitor), asked: () => spAskAllList(), place: () => spPlace(req, body, visitor), release: () => spRelease(req, body, visitor),
+        askall: () => spAskAll(req, body, visitor), podcast: () => spPodcast(req, body, visitor), lockkey: () => spLockKey(req, body, visitor), allconvs: () => spAllConvs(req), gather: () => spGather(req, body), listen: () => spListen(req, body), listened: () => spListened(req, body), marianne: () => spMarianne(req, body, visitor), asked: () => spAskAllList(), place: () => spPlace(req, body, visitor), release: () => spRelease(req, body, visitor),
         synth: () => spSynth(req, body, visitor), synthset: () => spSynthSet(req, body, visitor), bridge: () => spBridge(req, body, visitor),
-        mentions: () => spMentions(req, body, visitor), mentionset: () => spMentionSet(req, body, visitor) }[sp[1]];
+        mentions: () => spMentions(req, body, visitor), mentionset: () => spMentionSet(req, body, visitor),
+        time: () => spTime(req, body, visitor), timeme: () => spTimeMe(req, body, visitor) }[sp[1]];
       try { send(await fn()); }
       catch (e) { res.status((e && e.code) || 500).json({ error: String((e && e.message) || e) }); }
       return;
@@ -3045,6 +4754,36 @@ exports.oneButton = onRequest(
 
 // Everything a key holder can do, run as that person so listRef() points at their list.
 async function routed(req, res, body, sp, send, me) {
+    if (req.path.endsWith("/boards/sync")) { // Jay: run the team-board sync now and see what it did
+      if (!me.admin) { res.status(403).json({ error: "only Jay" }); return; }
+      try { send([200, await bdSync(true)]); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
+      return;
+    }
+    if (req.path.endsWith("/gcal/link")) {
+      if (!me.admin || me.via === "claude") { res.status(403).json({ error: "only Jay connects his calendar" }); return; }
+      try { send(await gcalLink()); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
+      return;
+    }
+    if (req.path.endsWith("/team/admin")) {
+      if (!me.admin || me.via === "claude") { res.status(403).json({ error: "only Jay sets up teams" }); return; }
+      try { send(await tmAdmin(body)); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
+      return;
+    }
+    const oa = req.path.match(/\/connect\/(approve|list|revoke)$/);
+    if (oa) {
+      if (me.via === "claude") { res.status(403).json({ error: "only from One Button itself" }); return; }
+      try { send(oa[1] === "approve" ? await oauthApprove(body) : oa[1] === "list" ? await oauthList() : await oauthRevoke(body)); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
+      return;
+    }
+    if (req.path.endsWith("/ask/phone")) {
+      if (me.via === "claude") { res.status(403).json({ error: "only from One Button itself" }); return; }
+      try { send(await askPhone(body)); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
+      return;
+    }
+    if (req.path.endsWith("/live/match")) {
+      try { send(await liveMatch(body)); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
+      return;
+    }
     const ck = req.path.match(/\/check\/(add|list)$/);
     if (ck) {
       try { send(ck[1] === "add" ? await checkAdd(body) : await checkList()); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
@@ -3062,10 +4801,13 @@ async function routed(req, res, body, sp, send, me) {
       try { send(await PERSON_ROUTES[pe[1]](body)); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
       return;
     }
-    const ph = req.path.match(/\/photo(?:\/(list|collected|get|pantry))?$/);
+    const ph = req.path.match(/\/photo(?:\/(list|collected|get|pantry|plant|plants|plantsay|planthear|acctset|acctask|ttapply))?$/);
     if (ph) {
       try {
         if (ph[1] === "list") { send(await photoList()); return; }
+        if (ph[1] === "ttapply") { if (!me.admin) { res.status(403).json({ error: "only Jay changes the calendar" }); return; } send(await ttApply(body)); return; }
+        if (ph[1] === "acctset") { if (!me.admin) { res.status(403).json({ error: "only Jay changes the accounts" }); return; } send(await acctSet(body)); return; }
+        if (ph[1] === "plants") { send(await plantList()); return; }
         if (ph[1] === "collected") { send(await photoCollected(body)); return; }
         if (ph[1] === "get") {
           const id = String(body.id || "");
@@ -3076,7 +4818,11 @@ async function routed(req, res, body, sp, send, me) {
         }
         if (!(await checkRateLimit(DAILY_LIMIT, "ob_" + clientIp(req)))) { res.status(429).json({ error: "daily limit reached", text: "Daily limit reached" }); return; }
         if (ph[1] === "pantry") { send(await photoPantry(req)); return; }
-        send(await photo(req));
+        if (ph[1] === "plant") { send(await plantPhoto(req)); return; }
+        if (ph[1] === "plantsay") { send(await plantSay(body)); return; }
+        if (ph[1] === "planthear") { send(await plantHearIt(body)); return; }
+        if (ph[1] === "acctask") { send(await acctAsk(body.text)); return; }
+        const got = await photo(req); if (req.lens && got[1]) Object.assign(got[1], req.lens); send(got);
       } catch (e) { res.status(502).json({ error: String((e && e.message) || e), text: "Could not read the photo" }); }
       return;
     }
@@ -3119,6 +4865,18 @@ async function routed(req, res, body, sp, send, me) {
       // Laptop puts a filed recording back on the server (raw audio body), host only.
       if (!me.admin) { res.status(403).json({ error: "host only" }); return; }
       try { send(await ivReaudio(req)); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
+      return;
+    }
+    if (iv && (iv[1] === "lockget" || iv[1] === "lockput")) {
+      // Laptop, host only: fetch a locked recording to check it opens, or put back a re-locked one.
+      if (!me.admin) { res.status(403).json({ error: "host only" }); return; }
+      try {
+        if (iv[1] === "lockput") { send(await lockPut(req)); return; }
+        const l = (await locksCol().doc(String(body.id || req.query.id || "")).get()).data();
+        if (!l) { res.status(404).json({ error: "no such lock" }); return; }
+        const [buf] = await admin.storage().bucket().file(l.path).download();
+        res.type("application/octet-stream").send(buf);
+      } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
       return;
     }
     if (iv && iv[1] === "audio") {

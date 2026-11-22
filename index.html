@@ -2429,7 +2429,6 @@ document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{
   closeSheets(); if(noteOpen) renderNotes();
   if(noteOpen&&TRI_BACK){TRI_BACK=false;openTriage();}
   if(ivBack) openSheet('#sheet-ivs');
-  setTimeout(quietReload,400);
 });
 
 const saver=$('#saver'); let saverCycle,idle;
@@ -2559,7 +2558,8 @@ function lockProjectBody(p,depth=0){const box=document.createElement('div');box.
     row.onclick=()=>{hideLock();openProject(k);};holdToOpen(row,k,hideLock);box.appendChild(row);
     if(po[k.id])box.appendChild(lockProjectBody(k,depth+1));}
   return box;}
-function showLock(){stopSaver();closeSheets();lock.classList.add('on');lockClock();loadEvents();
+// The lock screen sits above any open sheet, so whatever was being read is still there after it.
+function showLock(){stopSaver();lock.classList.add('on');lockClock();loadEvents();
   clearInterval(lkClockT);lkClockT=setInterval(lockClock,15000);revive();renderLock();whereNow();}
 function hideLock(){lock.classList.remove('on');clearInterval(lkClockT);}
 
@@ -3753,7 +3753,8 @@ function renderTri(said){const box=$('#tri-body');if(!box)return;const q=triQueu
     acts=`<button class="save" data-t="yes">Yes, give it to Claude</button><button class="tbtn" data-t="no">No</button><button class="tbtn" data-t="later">Later</button>`;}
   else if(x.k==='follow'){const f=x.f;
     body=`<div class="nmeta">Conversation . ${escapeHtml(f.title||'A conversation')}</div><div class="tri-text">Claude followed it up. Check who was really in it, then share.</div>`
-      +(f.items||[]).map(i=>`<p class="note">${i.kind==='draft'?'<b>Draft, not sent:</b> ':i.kind==='answer'?'Answer: ':'Task'+(i.who?' for '+escapeHtml(i.who):'')+': '}${escapeHtml(i.text)}</p>`).join('')
+      +(f.items||[]).map(i=>`<p class="note">${i.kind==='draft'?'<b>Draft, not sent:</b> ':i.kind==='answer'?'Answer: ':i.kind==='build'?'<b>Change to One Button:</b> ':i.kind==='question'?'<b>To find out:</b> ':'Task'+(i.who?' for '+escapeHtml(i.who):'')+': '}${escapeHtml(i.text.replace(/^Draft:\s*/i,''))}</p>`).join('')
+      +`<p class="note">Sharing or keeping sends the changes and questions to Claude on the laptop.</p>`
       +`<div class="nmeta">One Button heard</div>`+(f.people||[]).map((p,i)=>`<label class="iv-act"><input type="checkbox" data-fp="${i}" checked><span>${escapeHtml(p)}</span></label>`).join('');
     acts=`<button class="save" data-t="fshare">Share with the ticked</button><button class="tbtn" data-t="fkeep">Keep them just mine</button><button class="tbtn" data-t="later">Later</button>`;}
   else if(x.k==='book'){body=`<div class="nmeta">A booking request</div><div class="tri-text">${escapeHtml(x.n.text)}</div>`;

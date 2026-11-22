@@ -65,7 +65,7 @@
   .bar{display:flex;justify-content:space-between;align-items:baseline;padding:20px 0 8px;position:sticky;top:0;z-index:20;background:var(--paper,var(--cream,#FFFFFF))}
   .mark{font:700 18px "Inter Tight",sans-serif;letter-spacing:-.01em}
   .mark b{box-shadow:inset 0 -6px 0 var(--spark)}
-  .tag{font:500 13px "IBM Plex Mono",monospace;letter-spacing:.6px;text-transform:uppercase;color:var(--muted)}
+  .tag{font:500 14px "IBM Plex Mono",monospace;letter-spacing:.4px;text-transform:uppercase;color:var(--muted)}
   .preview{background:var(--spark);padding:10px 12px;font-size:16px;margin:8px 0 20px}
   h1{font:800 clamp(32px,9vw,44px)/1.1 "Inter Tight",sans-serif;letter-spacing:-.02em;margin:8px 0 6px}
   h2{font:700 24px "Inter Tight",sans-serif;margin:36px 0 8px;letter-spacing:-.01em}
@@ -99,7 +99,7 @@
   .task .tag{display:block;margin-top:2px}
   .who{margin:18px 0 0}
   .quote{font-size:17px;border-left:2px solid var(--line);padding:2px 0 2px 12px;margin:10px 0;font-style:italic}
-  .tr{white-space:pre-wrap;font-size:16px;line-height:1.65;max-height:320px;overflow:auto;background:var(--surface);padding:12px;margin-top:10px}
+  .tr{white-space:pre-wrap;font-size:17px;line-height:1.65;background:var(--surface);padding:12px;margin-top:10px}
   details summary{cursor:pointer;font-weight:600;padding:6px 0;list-style:none}
   details summary::before{content:"+ ";font-family:"IBM Plex Mono",monospace}
   details[open] summary::before{content:"- "}
@@ -375,7 +375,7 @@ SPD=D;D.convs.forEach(c=>{if(c.id in SPOKEN)return;
   if(!ACT)return;SPOKEN[c.id]=[];
   actCall('transcript',{slug:SLUG,conv:c.id}).then(r=>{SPOKEN[c.id]=spokenIn((r.segments||[]).length?r.segments:spLines(r.transcript));
     if(SPOKEN[c.id].length){clearTimeout(SPT);SPT=setTimeout(()=>{if(busy())LAST='~';else redraw(SPD);},300);}}).catch(()=>{});});
-if(TOPIC){if(!SSLIST){loadSSList().then(()=>{LAST='';render(FULL);});}D=topicView(D,topicOf(D,TOPIC));}
+if(TOPIC){if(!SSLIST){loadSSList().then(()=>{LAST='';redraw(FULL);});}D=topicView(D,topicOf(D,TOPIC));}
 $('#preview').textContent=D.banner||'';$('#preview').classList.toggle('hidden',!D.banner);
 const name=id=>id==='both'?'Both of you':id===D.viewer?'You':(D.people.find(p=>p.id===id)||{}).name||id;
 const conv=id=>D.convs.find(c=>c.id===id)||{title:'',date:''};
@@ -550,10 +550,13 @@ $('#tasks').innerHTML=groups.map(([who,label])=>{const ts=D.tasks.filter(t=>t.wh
   return `<div class="who"><span class="tag">${label}</span>${ts.map(t=>`<label class="task"><input type="checkbox" ${t.done?'checked':''} ${who==='jay'?'disabled':''}>
     <span>${t.done?'<s>':''}${esc(t.text)}${t.done?'</s>':''}<span class="tag">${t.due?esc(t.due):''}${fromTag(t.from)}${byTag(t)}${t.held?' . held, only you see this':''}</span>${provLine(t)}${handBtn(t)}${heldBtn(t)}</span></label>`).join('')}</div>`;}).join('');
 
-$('#convs').innerHTML=D.convs.map(c=>`<div class="box conv" id="conv-${esc(c.id)}">
+// The newest five, then Show all: a long list of conversations is hard to read.
+$('#convs').innerHTML=D.convs.slice(0,ALLOF.has('convs')?D.convs.length:5).map(c=>`<div class="box conv" id="conv-${esc(c.id)}">
   <span class="tag">${ACT?`<input type="checkbox" data-hl="${esc(c.id)}" style="width:18px;height:18px;vertical-align:middle;margin-right:8px" aria-label="Use in a highlight">`:''}${esc(c.date)}${c.mins?' . '+c.mins+' min':''}${byTag(c)}</span><h3>${esc(c.title)}</h3>${vibeOf(c.id).map(m=>`<div class="vibe"><button class="link" data-prov="${esc(c.id)}" data-at="${m.at}">${m.ahead?'Vision of the future':'Peak moment'}${m.at?' at '+spClock(m.at):''}</button> <span class="tag" style="text-transform:none;letter-spacing:0">${esc(m.by)}</span><div style="font-style:italic">"${esc(m.quote)}"</div></div>`).join('')}<div>${esc(c.summary)}</div>
   <div class="row">${c.audio&&ACT?`<button data-au="${esc(c.id)}">Play recording</button>`:''}${(c.transcript||c.heavy||ACT)?`<button data-tr="${esc(c.id)}">Read transcript</button>`:''}${ACT&&!c.held?`<button data-harvest="${esc(c.id)}">Harvest seeds</button>`:''}</div><div class="hidden" id="au-${esc(c.id)}" style="margin-top:10px"></div>${c.note?`<p class="tag" style="margin:8px 0 0">${esc(c.note)}</p>`:''}
-  <div class="tr hidden" id="tr-${esc(c.id)}">${esc(c.transcript||'')}</div></div>`).join('');
+  <div class="tr hidden" id="tr-${esc(c.id)}">${esc(c.transcript||'')}</div></div>`).join('')
+  +(D.convs.length>5&&!ALLOF.has('convs')?`<button class="link" id="convs-all" style="font-size:17px;margin:10px 0">Show all ${D.convs.length} conversations</button>`:'');
+{const b=$('#convs-all');if(b)b.onclick=()=>{ALLOF.add('convs');redraw(D);};}
 // The words of a conversation come down only when asked for; the recording too.
 const words=id=>{const t=$('#tr-'+id);if(!t)return Promise.resolve();if(t.textContent.trim()||!ACT)return Promise.resolve();t.textContent='Fetching the words…';
   return actCall('transcript',{slug:SLUG,conv:id}).then(r=>{SEGS[id]=r.segments||[];if(SEGS[id].length)drawLines(id);else{t.textContent=r.transcript||'(no transcript)';t.insertAdjacentHTML('afterend',`<div class="row"><button class="link" data-selmark="${esc(id)}">Mark the words I have selected</button></div>`);wireSel();}}).catch(e=>{t.textContent='Could not fetch the words: '+e.message;});};
@@ -620,7 +623,7 @@ $('#find-go').onclick=doFind;$('#find-q').onkeydown=e=>{if(e.key==='Enter')doFin
 window.__tpIds=D.topicIds||null;
 // Back: inside the app, close this sheet; in a subspace, back to the whole space; otherwise the browser's back.
 $('#back').onclick=()=>{if(OPEN){closeScreen();return;}const tp=new URLSearchParams(location.search).get('topic');
-  if(tp){location.href=location.pathname+'?s='+encodeURIComponent(SLUG);return;}
+  if(tp){location.replace(location.pathname+'?s='+encodeURIComponent(SLUG));return;}
   try{if(window.parent!==window&&window.parent.closeSheets){window.parent.closeSheets();return;}}catch(e){}
   if(history.length>1)history.back();else location.href='/';};
 // People mentioned: found on request (it reads every conversation), decided line by line.
@@ -844,7 +847,7 @@ $('#mail').innerHTML=`<div class="tag">${esc(D.update.date)} . from One Button, 
   ${(peaks=>peaks.length?`<b>The vibe</b><ul class="pts">${peaks.map(m=>`<li>${m.ahead?'Vision of the future':'Peak moment'}${m.at?' at '+spClock(m.at):''}, ${esc(m.by)}: "${esc(m.quote)}"</li>`).join('')}</ul>`:'')(D.convs.filter(c=>String(c.date).startsWith(D.update.date)).flatMap(c=>vibeOf(c.id)))}
   <p style="margin:12px 0 0"><u>Open the space</u> &nbsp; <span class="tag"><u>Stop these updates</u></span></p>`;
 // Redrawn with a screen open: it stays open, unless a recording is playing on it.
-{const a=$('#screen audio');if(OPEN&&!(a&&!a.paused))openScreen(OPEN,true);}
+{if(OPEN&&!$('#screen audio')&&!$('#screen .tr:not(.hidden)'))openScreen(OPEN,true);}
 }
 
 /* Which space, and who is looking.
@@ -898,7 +901,8 @@ let LAST='',POLL=null,REFRESH=null;
 let OPEN=null,ALLOF=new Set(),FRONTY=0;
 // Something new while someone is reading: it waits while a recording plays or they are typing
 // (the next check tries again), then is drawn in without moving them or folding what they opened.
-const busy=()=>[...document.querySelectorAll('audio')].some(a=>!a.paused)||!!(document.activeElement&&document.activeElement.matches('input,textarea,[contenteditable="true"]'));
+// Also busy while a transcript or recording is open: a redraw would fold it shut.
+const busy=()=>[...document.querySelectorAll('audio')].some(a=>!a.paused)||!!document.querySelector('#convs .tr:not(.hidden),#convs [id^="au-"]:not(.hidden)')||!!(document.activeElement&&document.activeElement.matches('input,textarea,[contenteditable="true"]'));
 const foldKey=d=>d.id||((d.querySelector(':scope>summary')||{}).textContent||'');
 function redraw(D){const y=window.scrollY,was=new Map([...document.querySelectorAll('details')].map(d=>[foldKey(d),d.open]));
   render(D);document.querySelectorAll('details').forEach(d=>{const k=foldKey(d);if(was.has(k))d.open=was.get(k);});window.scrollTo(0,y);}
@@ -1109,7 +1113,7 @@ function gatherOpen(topic,FULL){
       document.querySelector('#g-go').disabled=true;say.textContent='Putting it together…';
       fetch(API+'gather',{method:'POST',headers:{'Content-Type':'application/json','x-ob-key':key},body:JSON.stringify({slug:SLUG,topic,name,picks})}).then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'could not do it');return j;})
         .then(j=>{const asked=(j.asked||[]);say.textContent=`${j.joined} joined${asked.length?', '+asked.length+' asked for (waiting for '+[...new Set(asked.flatMap(a=>a.waiting))].join(' and ')+')':''}.`;
-          setTimeout(()=>{location.href=location.pathname+'?s='+encodeURIComponent(SLUG)+'&topic='+encodeURIComponent(j.topic);},1200);})
+          setTimeout(()=>{location.replace(location.pathname+'?s='+encodeURIComponent(SLUG)+'&topic='+encodeURIComponent(j.topic));},1200);})
         .catch(e=>{document.querySelector('#g-go').disabled=false;say.textContent=e.message;});};
   }).catch(()=>{box.innerHTML='<p class="tag">Could not load your conversations.</p>';});}
 </script>
@@ -1221,7 +1225,7 @@ function gatherOpen(topic,FULL){
   const inFrame=window.parent!==window,inApp=!!window.OBNative;
   document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[target="_blank"]');if(!a)return;
     let u;try{u=new URL(a.href,location.href);}catch(_){return;}
-    if(u.host===location.host&&(inFrame||inApp)){e.preventDefault();location.href=u.href;}},true);
+    if(u.host===location.host&&(inFrame||inApp)){e.preventDefault();location.replace(u.href);}},true);
   if(!inFrame&&inApp){const b=document.createElement('button');b.textContent='Close';b.setAttribute('aria-label','Close and go back to One Button');
     b.style.cssText='position:fixed;top:calc(10px + env(safe-area-inset-top));right:12px;z-index:999;font:600 15px Inter,sans-serif;background:#1A1A1A;color:#fff;border:0;padding:10px 16px;min-height:44px;cursor:pointer';
     b.onclick=()=>location.replace('/');document.body.appendChild(b);}

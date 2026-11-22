@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Try One Button: one button on your lock screen. Hold to speak, tap for a conversation, hold the phone up for the camera.">
+<link rel="icon" href="art/orb.svg">
+<title>Learn One Button</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&family=Source+Sans+3:ital,wght@0,400;0,600;1,400&display=swap">
+<style>
+/* Layout: the page is the One Button lock screen itself. Each move plays on it, then the button is yours to try. White in every theme. */
+:root {
+  --paper: #FFFFFF; --ink: #141414; --soft: #5a5560; --line: #dedbe2;
+  --pink: #FF2E88; --yellow: #FFE014; --green: #2EE06E;
+  --display: "Jost", "Futura", "Century Gothic", system-ui, sans-serif;
+  --body: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
+  color-scheme: light;
+}
+html, body { background: var(--paper); color: var(--ink); height: 100%; }
+body { margin: 0; font-family: var(--body); display: grid; place-items: center; overflow: hidden; }
+.halo { position: fixed; inset: -10%; background: url(art/wipe.webp) center / cover no-repeat; opacity: .35; mix-blend-mode: multiply; pointer-events: none; }
+.grain { position: fixed; inset: 0; background: url(art/paper.webp) repeat; background-size: 512px; mix-blend-mode: multiply; opacity: .45; pointer-events: none; }
+/* the lock screen: 390 by 844 design points, measured in cqw so it scales to any height */
+.view { position: relative; height: min(100dvh, calc(100vw * 844 / 390)); width: min(100vw, calc(100dvh * 390 / 844)); perspective: 220vh; }
+.lock { position: absolute; inset: 0; container-type: inline-size; background: var(--paper); transform-origin: 50% 80%; display: flex; flex-direction: column; padding: 8% 10% 6%; box-sizing: border-box; overflow: hidden; }
+@media (min-aspect-ratio: 1/1) { .lock { border-left: 1.4px solid var(--ink); border-right: 1.4px solid var(--ink); } }
+.clock { font: 800 15.5cqw/1 var(--display); letter-spacing: -.01em; }
+.date { font: 500 3.2cqw var(--body); letter-spacing: .14em; text-transform: uppercase; color: var(--soft); margin-top: 3cqw; }
+.tools { display: flex; gap: 4cqw; margin-top: 4.5cqw; }
+.tools span { width: 11.3cqw; aspect-ratio: 1; border: .35cqw solid #aaa; display: grid; place-items: center; }
+.tools svg { width: 6cqw; height: 6cqw; }
+.wins { margin-top: 7cqw; background: var(--yellow); min-height: 11.3cqw; display: flex; align-items: center; padding: 0 6.4cqw; font: 600 3.9cqw/1.25 var(--body); cursor: default; }
+.wins.notice { cursor: pointer; }
+.todohead { display: flex; justify-content: space-between; margin-top: 9cqw; padding-bottom: 2.6cqw; border-bottom: .3cqw solid var(--line); font: 500 3.3cqw var(--display); letter-spacing: .14em; color: var(--soft); }
+.groups { display: flex; flex-direction: column; }
+.grp { border-bottom: .3cqw solid var(--line); }
+.grp .gh { display: flex; align-items: center; gap: 3.6cqw; height: 14.4cqw; font: 700 6.4cqw var(--display); cursor: pointer; }
+.grp .dot { width: 3.6cqw; height: 3.6cqw; border-radius: 50%; border: .5cqw solid var(--ink); }
+.grp .n { margin-left: auto; font: 400 3.8cqw var(--body); color: var(--soft); }
+.grp .chev { width: 4.5cqw; margin-left: 3cqw; transition: transform .25s; }
+.grp.open .chev { transform: rotate(180deg); }
+.grp .items { display: none; padding: 0 0 2.4cqw 7.2cqw; }
+.grp.open .items { display: block; }
+.item { font: 400 4.1cqw/1.3 var(--body); padding: 1.6cqw 2cqw; border-radius: 2.4cqw; }
+.item small { display: block; color: var(--soft); font-size: 3.2cqw; }
+.item.new { box-shadow: 0 0 0 .7cqw var(--pink); background: #fff3f8; }
+/* the empty middle of the lock screen holds the words for each move */
+.mid { flex: 1; display: flex; flex-direction: column; justify-content: center; min-height: 0; }
+.cap { border: .4cqw solid var(--ink); border-radius: 5cqw 2cqw 5.5cqw 2.4cqw / 2.4cqw 5cqw 2cqw 4.6cqw; padding: 4.4cqw 5cqw; background: rgba(255,255,255,.94); }
+.cap .k { font: 600 2.9cqw var(--body); letter-spacing: .1em; text-transform: uppercase; color: var(--soft); }
+.cap h1 { font: 600 6.4cqw/1.12 var(--display); margin: 1.2cqw 0 1.4cqw; }
+.cap p { margin: 0; font: 400 3.9cqw/1.4 var(--body); }
+.cap .turn { margin-top: 2.6cqw; font: 600 4cqw/1.3 var(--body); color: var(--pink); }
+.cap .acts { display: flex; flex-wrap: wrap; gap: 2.4cqw; margin-top: 3cqw; }
+.b { font: 600 3.7cqw var(--body); color: var(--ink); background: #fff; border: .4cqw solid var(--ink); padding: 1.8cqw 4cqw; cursor: pointer; text-decoration: none; display: inline-block;
+  border-radius: 3.6cqw 1.6cqw 4cqw 1.8cqw / 1.8cqw 3.8cqw 1.6cqw 3.4cqw; }
+.b.pink { background: var(--pink); color: #fff; } .b.green { background: var(--green); }
+.b:disabled { opacity: .55; cursor: progress; }
+.b:focus-visible, .orb:focus-visible, input:focus-visible { outline: .7cqw solid var(--ink); outline-offset: .7cqw; }
+.type { display: none; gap: 2cqw; margin-top: 2.6cqw; }
+.type.on { display: flex; }
+.type input { flex: 1; min-width: 0; font: 400 3.8cqw var(--body); padding: 1.8cqw 3cqw; border: .4cqw solid var(--ink); border-radius: 3cqw 1.4cqw 3.4cqw 1.6cqw / 1.6cqw 3.2cqw 1.4cqw 3cqw; }
+.heard { min-height: 6cqw; text-align: center; font: italic 400 4.1cqw/1.35 var(--body); color: var(--ink); margin: 2cqw 0 1cqw; }
+.hint { text-align: center; font: 400 3.4cqw/1.45 var(--body); letter-spacing: .04em; color: var(--soft); padding: 0 3cqw; }
+.orbwrap { display: grid; place-items: center; margin-top: 4cqw; position: relative; }
+.orb { width: 22cqw; aspect-ratio: 1; border: 0; padding: 0; background: url(art/orb.svg) center / 100% no-repeat; position: relative; cursor: pointer; border-radius: 50%;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.orb svg { position: absolute; inset: 0; margin: auto; width: 9cqw; height: 9cqw; color: var(--ink); }
+.orb.live { animation: breathe 1.1s ease-in-out infinite; }
+.orb.invite::after { content: ""; position: absolute; inset: -3cqw; border: .8cqw solid var(--pink); border-radius: 50%; animation: call 1.6s ease-out infinite; }
+@keyframes breathe { 50% { transform: scale(1.06); } }
+@keyframes call { from { transform: scale(.85); opacity: 1; } to { transform: scale(1.35); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .orb.live, .orb.invite::after { animation: none; } }
+.glow { position: absolute; width: 60cqw; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, rgba(255,46,136,.45), rgba(255,46,136,.12) 55%, rgba(255,46,136,0) 70%); opacity: 0; pointer-events: none; }
+.timer { position: absolute; top: -9cqw; background: var(--ink); color: #fff; font: 600 3.4cqw var(--body); padding: 1cqw 3cqw; border-radius: 4cqw; opacity: 0; }
+.sheet { position: absolute; left: 4cqw; right: 4cqw; bottom: 4cqw; background: #fff; border: .45cqw solid var(--ink); border-radius: 6cqw 2.4cqw 6.6cqw 2.8cqw / 2.8cqw 6cqw 2.4cqw 5.4cqw; padding: 5cqw;
+  font: 400 4cqw/1.4 var(--body); transform: translateY(120%); transition: transform .4s; z-index: 5; max-height: 70%; overflow: auto; }
+.sheet.on { transform: none; }
+.sheet h2 { font: 600 5.4cqw var(--display); margin: 0 0 1.6cqw; }
+.sheet ul, .sheet ol { margin: 1.4cqw 0; padding-left: 5cqw; }
+.sheet .pills { display: flex; flex-wrap: wrap; gap: 2cqw; margin-top: 2.6cqw; }
+.sheet .pills .b b { font-family: var(--display); font-weight: 600; }
+.sheet .muted { color: var(--soft); font-size: 3.4cqw; }
+.flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 6; }
+.finger { position: absolute; width: 22cqw; aspect-ratio: 1; margin: -11cqw 0 0 -11cqw; background: url(art/finger.webp) center / contain no-repeat; opacity: 0; mix-blend-mode: multiply; pointer-events: none; z-index: 7; }
+.dots { position: absolute; top: 3cqw; right: 6cqw; display: flex; gap: 1.4cqw; }
+.dots i { width: 2.2cqw; height: 2.2cqw; border-radius: 50%; border: .35cqw solid var(--ink); }
+.dots i.on { background: var(--pink); border-color: var(--pink); } .dots i.done { background: var(--ink); }
+body.capture .cap .acts, body.capture .type { display: none !important; }
+body.capture .sheet { transition: none; }
+</style>
+
+<div class="halo"></div>
+<div class="view" id="view">
+  <div class="lock" id="lock">
+    <div class="dots" id="dots"></div>
+    <div class="clock" id="clock">9:41 AM</div>
+    <div class="date" id="date"></div>
+    <div class="tools" aria-hidden="true">
+      <span><svg viewBox="0 0 24 24" fill="none" stroke="#141414" stroke-width="2"><rect x="4" y="4" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1"/></svg></span>
+      <span><svg viewBox="0 0 24 24" fill="none" stroke="#141414" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg></span>
+    </div>
+    <div class="wins" id="wins">Today's wins</div>
+    <div class="todohead"><span>TO DO</span><span id="open">4 OPEN</span></div>
+    <div class="groups" id="groups"></div>
+    <div class="mid"><div class="cap" id="cap" aria-live="polite"></div></div>
+    <div class="heard" id="heard"></div>
+    <div class="hint">hold to speak and let go, tap to start and stop, hold the phone upright for the camera</div>
+    <div class="orbwrap"><div class="glow" id="glow"></div><div class="timer" id="timer"></div>
+      <button class="orb" id="orb" type="button" aria-label="Hold to speak"></button></div>
+    <input type="file" id="photo" accept="image/*" capture="environment" hidden>
+    <div class="sheet" id="sheet"></div>
+    <div class="flash" id="flash"></div>
+    <div class="finger" id="finger"></div>
+  </div>
+</div>
+<div class="grain"></div>
+
+<script>
+(async () => {
+const capture = /[?&]capture/.test(location.search);
+if (capture) document.body.classList.add('capture');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $ = s => document.querySelector(s);
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const seg = (t, a, b) => clamp((t - a) / (b - a));
+const ease = p => p * p * (3 - 2 * p);
+const lerp = (a, b, p) => a + (b - a) * p;
+const esc = s => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const MIC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+const CAM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg>';
+const CHEV = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="#141414" stroke-width="2.2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>';
+
+/* ---------- the lock screen's list, as in the app ---------- */
+const GROUPS = [['Fix', '#F07A4A'], ['Check', '#22A06B'], ['Buy', '#FFB21F'], ['Do', '#3CC4DA']];
+const BASE = { Fix: [['Fix the irrigation pump', 'garden']], Check: [['Check the seed jars for damp', '']], Buy: [], Do: [['Water the fig trees', '07:00 . garden'], ['Ask the cafe about a shelf by the door', '']] };
+let list = JSON.parse(JSON.stringify(BASE)), openGroup = '', fresh = '', listKey = '';
+const groupsEl = $('#groups');
+function drawList() {
+  const key = JSON.stringify([list, openGroup, fresh]); if (key === listKey) return; listKey = key;
+  let n = 0;
+  groupsEl.innerHTML = GROUPS.filter(([g]) => list[g].length).map(([g, c]) => { n += list[g].length;
+    return `<div class="grp${openGroup === g ? ' open' : ''}" data-g="${g}"><div class="gh"><span class="dot" style="background:${c}"></span>${g}<span class="n">${list[g].length}</span>${CHEV}</div>
+      <div class="items">${list[g].map(([t, m]) => `<div class="item${t === fresh ? ' new' : ''}">${esc(t)}${m ? `<small>${esc(m)}</small>` : ''}</div>`).join('')}</div></div>`; }).join('');
+  $('#open').textContent = `${n} OPEN`;
+  groupsEl.querySelectorAll('.gh').forEach(h => h.onclick = () => { const g = h.parentNode.dataset.g; openGroup = openGroup === g ? '' : g; drawList(); });
+}
+function addItem(g, t, m = '') { if (!list[g]) g = 'Do'; list[g] = [[t, m], ...list[g]]; openGroup = g; fresh = t; drawList(); }
+
+/* ---------- the moves: words for the middle of the screen, and a demo of the app doing it ---------- */
+const MOVES = [
+  { k: 'Hold, speak, let go', p: 'Say what you need. It lands in your list, sorted into Do, Buy, Fix or Check.', turn: 'Your turn: hold the button, say something you need, let go.', mode: 'hold', dur: 8.4 },
+  { k: 'Tap for a conversation', p: 'Tap, talk for as long as you like, tap again. It is written up: a summary, the points, and the tasks.', turn: 'Your turn: tap, talk about something you are planning, tap again.', mode: 'tap', dur: 9 },
+  { k: 'Hold it up for the camera', p: 'Lying flat, the button listens. Hold the phone up and it is the camera. Receipts go into your accounts; sketches become steps.', turn: 'Your turn: tap the button for a photo of a receipt, a sketch or a plant.', mode: 'camera', dur: 8 },
+  { k: 'Ask Claude', p: 'Start with “Claude,” and ask anything. The answer arrives in the yellow bar.', turn: 'Your turn: hold the button and ask a question.', mode: 'ask', dur: 8.4 },
+  { k: 'Share into a space', p: 'Share a conversation with the people who were in it. Joining is their yes.', turn: 'Your turn: pick who to share with.', mode: 'share', dur: 7.4 },
+  { k: 'Change the app by voice', p: 'Say “Claude, change the app so…”. A plan, then a preview to try. Nothing changes until you approve.', turn: 'Your turn: hold the button and say a change you would like.', mode: 'change', dur: 10 },
+  { k: 'And much more', p: 'The same button does a lot more. A few of them:', turn: '', mode: 'more', dur: 11 },
+  { k: 'Get One Button', p: 'One button on your lock screen: hold to speak, tap for a conversation, hold it up for the camera.', turn: '', mode: 'get', dur: 6 },
+];
+const MORE = [['Alarms by voice', '“Tomorrow at nine” rings, loud, with Delay and Done.'], ['Places', 'Tasks for where you are come first; places are learned, never typed.'],
+  ['Have at home', 'Say what you already have, so the list knows what not to buy.'], ['Just spent…', 'Straight into your accounts: shop, what, how much, split with whom.'],
+  ['The Mirror', 'For each receipt, where the money goes, and a local alternative.'], ['Call by voice', '“Call Maya” offers Phone, WhatsApp or Signal, and records the call.'],
+  ['Interview mode', 'Audio only, never transcribed unless you say so.'], ['Projects', 'Conversations propose them; you steward the ones you keep.'],
+  ['Triage', 'New tasks, grouped by where they came from, placed in one tap.'], ['Listen back', 'Each shared space opens as a podcast of its best moments.'],
+  ['Play me key ideas', 'Ideas gathered from all your conversations, played one by one.'], ['What’s new', 'Every change asks: Works, or Not quite?']];
+const moreHtml = n => `<h2>And much more</h2><div class="pills">${MORE.slice(0, n).map(([a, b]) => `<span class="b" title="${esc(b)}" style="text-align:left"><b>${esc(a)}</b><br><span style="font-weight:400;font-size:3.2cqw">${esc(b)}</span></span>`).join('')}</div>`;
+const STARTS = []; { let a = 0; for (const m of MOVES) { STARTS.push(a); a += m.dur; } }
+const TOTAL = STARTS[STARTS.length - 1] + MOVES[MOVES.length - 1].dur;
+const dotsEl = $('#dots'); MOVES.forEach(() => dotsEl.appendChild(document.createElement('i')));
+const cap = $('#cap'), wins = $('#wins'), heard = $('#heard'), orb = $('#orb'), glow = $('#glow'), timer = $('#timer'), sheet = $('#sheet'), flash = $('#flash'), finger = $('#finger'), lock = $('#lock');
+let shownMove = -1, sheetHtml = '', winsText = "Today's wins", orbIcon = '';
+const posIn = (el, fx, fy) => { const r = el.getBoundingClientRect(), l = lock.getBoundingClientRect(); return [(r.left + r.width * fx - l.left) / l.width * 100, (r.top + r.height * fy - l.top) / l.height * 100]; };
+function setSheet(html) { if (html !== sheetHtml) { sheetHtml = html; if (html) sheet.innerHTML = html; } sheet.classList.toggle('on', !!html); }
+function setWins(text) { if (text !== winsText) { winsText = text; wins.textContent = text; } wins.classList.toggle('notice', text !== "Today's wins"); }
+function setIcon(ic) { if (ic !== orbIcon) { orbIcon = ic; orb.innerHTML = ic; } }
+function showCap(i, turn) {
+  const m = MOVES[i];
+  cap.innerHTML = `<div class="k">${i + 1} of ${MOVES.length}</div><h1>${esc(m.k)}</h1><p>${esc(m.p)}</p>${turn && m.turn ? `<div class="turn">${esc(m.turn)}</div>` : ''}
+    ${m.mode === 'get' ? `<div class="acts"><a class="b pink" href="https://github.com/jayfcousins-cell/one-button" target="_blank" rel="noopener">Make your own version</a><button class="b" type="button" data-act="ask">Ask for an invitation</button><button class="b" type="button" data-act="again">From the start</button></div><div class="turn" id="getnote">Ask for your invitation to download it, or make your own version.</div>`
+      : `<div class="acts">${turn ? `<button class="b" type="button" data-act="type">Type instead</button>` : ''}<button class="b" type="button" data-act="show">Show me</button><button class="b pink" type="button" data-act="next">Next</button></div>
+         <div class="type" id="typebox"><input type="text" id="typed" placeholder="What you would say" aria-label="What you would say"><button class="b" type="button" data-act="send">Send</button></div>`}`;
+  [...dotsEl.children].forEach((d, k) => { d.className = k === i ? 'on' : k < i ? 'done' : ''; });
+}
+// one moment of a move's demo (pure function of t, so the film can be rendered frame by frame)
+function demo(i, t) {
+  const m = MOVES[i];
+  let fo = 0, fx = 50, fy = 90, gl = 0, live = false, tilt = 0, fl = 0, ti = '';
+  const [ox, oy] = posIn(orb, .5, .5);
+  const press = (a, b) => { if (t >= a - .5 && t < b + .5) { fx = ox; fy = oy; fo = Math.min(seg(t, a - .5, a), 1 - seg(t, b, b + .5)); } if (t >= a && t < b) { gl = .55 + .35 * Math.sin(t * 6); live = true; } };
+  const tap = a => { if (t >= a - .5 && t < a + .7) { fx = ox; fy = oy; fo = Math.min(seg(t, a - .5, a - .1), 1 - seg(t, a + .3, a + .7)); } };
+  const type = (s, a, b) => s.slice(0, Math.round(s.length * seg(t, a, b)));
+  let h = '', sh = '', w = "Today's wins", ic = MIC;
+  list = JSON.parse(JSON.stringify(BASE)); openGroup = ''; fresh = '';
+  if (m.mode === 'hold') { press(1, 4); h = t < 4.4 ? type('“Buy seed envelopes for Saturday”', 1.3, 3.6) : '';
+    if (t >= 4.4 && t < 5.2) h = 'sorting…'; if (t >= 5.2) { list.Buy = [['Seed envelopes', 'Saturday']]; openGroup = 'Buy'; fresh = 'Seed envelopes'; } }
+  if (m.mode === 'tap') { tap(.9); tap(5.2); if (t >= .9 && t < 5.2) { live = true; gl = .4 + .3 * Math.sin(t * 5); const s = Math.round(lerp(1, 161, seg(t, .9, 5.1))); ti = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+    if (t >= 5.6 && t < 7.6) sh = '<h2>Written up: Walk around the garden</h2>We walked the food forest edge and talked about swapping seeds instead of buying them.<ul><li>Set up a seed shelf at the cafe</li><li>Ask Maya for her jars</li></ul><div class="muted">2 tasks added, each linked to the moment it was said</div>';
+    if (t >= 7.6) { list.Do = [['Set up a seed shelf at the cafe', 'from Walk around the garden'], ['Ask Maya for her jars', 'from Walk around the garden'], ...list.Do]; openGroup = 'Do'; fresh = 'Set up a seed shelf at the cafe'; } }
+  if (m.mode === 'camera') { tilt = t < 1.2 ? lerp(0, 58, ease(seg(t, .2, 1.2))) : lerp(58, 0, ease(seg(t, 1.6, 2.8)));
+    if (t >= 2.3) ic = CAM; tap(3.6); fl = Math.sin(seg(t, 3.8, 4.3) * Math.PI) * .95; if (t >= 4.6) w = 'Receipt filed: Market stall · €18.40 · Food'; }
+  if (m.mode === 'ask') { press(1, 4); h = t < 4.4 ? type('“Claude, when should I plant figs?”', 1.3, 3.4) : '';
+    if (t >= 4.6) w = 'Claude answered: plant figs in late winter'; const [wx, wy] = posIn(wins, .6, .5); if (t >= 5.3 && t < 6.5) { fx = wx; fy = wy; fo = Math.min(seg(t, 5.3, 5.7), 1 - seg(t, 6.1, 6.5)); }
+    if (t >= 6.2) sh = '<h2>Claude answered</h2>Plant figs in late winter or early spring, before the buds open, so the roots settle while it is cool.<div class="pills"><span class="b">Got it</span><span class="b">Share</span></div>'; }
+  if (m.mode === 'share') { if (t >= .6) sh = `<h2>Share into a space</h2>Walk around the garden<div class="pills"><span class="b${t >= 2 ? ' pink' : ''}">Maya</span><span class="b">Sam</span><span class="b">Someone else</span></div><div class="pills"><span class="b">Share with ticked</span></div>`;
+    if (t >= 1.6 && t < 2.4) { fx = 24; fy = 80; fo = Math.min(seg(t, 1.6, 1.9), 1 - seg(t, 2.1, 2.4)); }
+    if (t >= 3.1 && t < 3.9) { fx = 34; fy = 88; fo = Math.min(seg(t, 3.1, 3.4), 1 - seg(t, 3.6, 3.9)); }
+    if (t >= 3.8) sh = '<h2>Link sent to Maya</h2>When she joins, the conversation and its tasks are there for both of you.<div class="muted">Joining is her yes.</div>'; }
+  if (m.mode === 'change') { press(.9, 3.8); h = t < 4.2 ? type('“Claude, change the app so tomorrow’s tasks show first”', 1.2, 3.4) : '';
+    if (t >= 4.4) sh = '<h2>The plan</h2><ol><li>Sort the list by day, tomorrow first</li><li>Keep your own order inside each day</li></ol><div class="pills"><span class="b pink">Approve plan</span><span class="b">Change it</span></div>';
+    if (t >= 6.4) sh = '<h2>Preview ready</h2>Try it before anything changes.<div class="pills"><span class="b pink">Try it</span><span class="b green">Approve</span><span class="b">Not this</span></div>';
+    if (t >= 8.4) { sh = ''; w = 'What’s new: tomorrow’s tasks come first'; } }
+  if (m.mode === 'more') sh = moreHtml(Math.min(MORE.length, Math.floor(seg(t, .3, 8.5) * MORE.length) + 1));
+  if (m.mode === 'get') { gl = .35 + .25 * Math.sin(t * 3); }
+  heard.textContent = h; setSheet(sh); setWins(w); setIcon(ic); drawList();
+  orb.classList.toggle('live', live); glow.style.opacity = gl.toFixed(3); timer.style.opacity = ti ? 1 : 0; timer.textContent = ti ? 'Recording ' + ti : '';
+  lock.style.transform = tilt ? `rotateX(${tilt.toFixed(1)}deg)` : ''; flash.style.opacity = fl.toFixed(3);
+  finger.style.opacity = fo.toFixed(3); finger.style.left = fx + '%'; finger.style.top = fy + '%';
+}
+function drawFilm(x) {
+  let i = 0; while (i < MOVES.length - 1 && x >= STARTS[i + 1]) i++;
+  const lt = x - STARTS[i], inviting = !!MOVES[i].turn && lt > MOVES[i].dur - 2.2;
+  const key = i + (inviting ? 't' : '');
+  if (shownMove !== key) { shownMove = key; showCap(i, inviting); }
+  demo(i, lt);
+}
+
+/* ---------- the clock and date, as on the phone ---------- */
+const now0 = new Date();
+$('#date').textContent = now0.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }).toUpperCase();
+function tick() { if (!capture) $('#clock').textContent = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); }
+tick(); setInterval(tick, 15000);
+
+drawList(); setIcon(MIC);
+try { await document.fonts.ready; } catch (e) {}
+window.seek = x => { drawFilm(x); return true; };
+window.T_END = TOTAL;
+window.ready = true;
+if (capture) { drawFilm(0); return; }
+
+/* ---------- step by step: each move plays, then the button is yours ---------- */
+let move = 0, t = 0, playing = !reduce, mode = /^#watch/.test(location.hash) ? 'watch' : 'learn', yours = false, last = performance.now();
+function begin(i) { move = clamp(i, 0, MOVES.length - 1); t = 0; playing = true; yours = false; shownMove = -1; orb.classList.remove('invite'); wins.onclick = null; }
+function yourTurn() {
+  yours = true; playing = false; showCap(move, true);
+  list = JSON.parse(JSON.stringify(BASE)); openGroup = ''; fresh = ''; drawList(); setSheet(''); setWins("Today's wins"); heard.textContent = '';
+  lock.style.transform = ''; finger.style.opacity = 0; glow.style.opacity = 0; timer.style.opacity = 0; flash.style.opacity = 0; orb.classList.remove('live');
+  setIcon(MOVES[move].mode === 'camera' ? CAM : MIC); orb.classList.toggle('invite', !['get', 'share', 'more'].includes(MOVES[move].mode));
+  if (MOVES[move].mode === 'share') shareSheet();
+  if (MOVES[move].mode === 'more') setSheet(moreHtml(MORE.length));
+}
+cap.addEventListener('click', e => { const a = e.target.closest('[data-act]'); if (!a) return; const act = a.dataset.act;
+  if (act === 'next') begin(move + 1); else if (act === 'show') begin(move); else if (act === 'again') begin(0);
+  else if (act === 'type') { $('#typebox').classList.toggle('on'); $('#typed').focus(); }
+  else if (act === 'send') { const w = $('#typed').value.trim(); if (w) { a.disabled = true; a.textContent = 'Working…'; handle(w).finally(() => { a.disabled = false; a.textContent = 'Send'; }); } }
+  else if (act === 'ask') { $('#getnote').textContent = 'Ask Jay for your own invitation link. On Android it installs the app with the button on your lock screen; on iPhone, open it in Safari and choose Add to Home Screen.'; } });
+cap.addEventListener('keydown', e => { if (e.target.id === 'typed' && e.key === 'Enter') cap.querySelector('[data-act="send"]').click(); });
+function frame(ts) {
+  const dt = Math.min(.1, (ts - last) / 1000); last = ts;
+  if (mode === 'watch') { t = Math.min(TOTAL, t + dt); drawFilm(t); }
+  else if (!yours) {
+    if (shownMove !== move) { shownMove = move; showCap(move, false); }
+    if (playing) { t += dt; if (t >= MOVES[move].dur) { t = MOVES[move].dur; yourTurn(); } }
+    if (!yours) demo(move, t);
+  }
+  requestAnimationFrame(frame);
+}
+if (reduce) yourTurn();
+requestAnimationFrame(frame);
+
+/* ---------- your turn: the real button, with your voice and the AI ---------- */
+let rec = false, words = '', LAST = '', PRE, mr = null, chunks = [], mime = '', aiImages = false;
+const dict = !!(navigator.mediaDevices && window.MediaRecorder);
+// One Button's own server: your voice is written out and sorted in one trip, with no key.
+const LEARN = /one-button-jay\.web\.app$/.test(location.hostname) ? '/api/learn' : 'https://one-button-jay.web.app/api/learn';
+async function learn(payload) {
+  const r = await fetch(LEARN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: MOVES[move].mode, ...payload }) });
+  const d = await r.json().catch(() => ({})); if (!r.ok || d.error) throw new Error(d.error || 'failed'); return d; }
+const askAI = async () => { if (PRE !== undefined) { const r = PRE; PRE = undefined; if (r == null || r === '') throw new Error('empty'); return r; }
+  const d = await learn({ text: LAST }); if (d.out == null || d.out === '') throw new Error('empty'); return d.out; };
+// The page says back what happened, in the phone's own voice.
+const speak = s => { try { if (!window.speechSynthesis || !s) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(s); u.rate = 1.05; speechSynthesis.speak(u); } catch (e) {} };
+const say = s => { heard.textContent = s; if (!/…$/.test(s)) speak(s); };
+function startRec() {
+  if (!dict) { say('No microphone here: use Type instead.'); const tb = $('#typebox'); if (tb) tb.classList.add('on'); return; }
+  words = ''; rec = true; orb.classList.add('live'); orb.classList.remove('invite'); glow.style.opacity = .7; say('listening…');
+  try { speechSynthesis.cancel(); } catch (e) {}
+  navigator.mediaDevices.getUserMedia({ audio: { noiseSuppression: true, echoCancellation: true } }).then(st => {
+    if (!rec) { st.getTracks().forEach(t => t.stop()); return; }
+    chunks = []; mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find(m => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || '';
+    mr = mime ? new MediaRecorder(st, { mimeType: mime }) : new MediaRecorder(st); mr.ondataavailable = e => { if (e.data.size) chunks.push(e.data); }; mr.start();
+  }).catch(e => { rec = false; orb.classList.remove('live'); glow.style.opacity = 0;
+    say(e && e.name === 'NotAllowedError' ? 'The microphone is off for this page: use Type instead.' : 'The microphone did not start: use Type instead.'); });
+}
+async function stopRec() { if (!rec) return; rec = false; orb.classList.remove('live'); glow.style.opacity = 0;
+  const m = mr; mr = null; if (!m) { say('I did not catch that. Try again, or Type instead.'); return; }
+  say('working…');
+  const blob = await new Promise(ok => { m.onstop = () => { m.stream.getTracks().forEach(t => t.stop()); ok(new Blob(chunks, { type: m.mimeType || mime || 'audio/webm' })); }; m.stop(); });
+  if (blob.size < 1500) { say('I did not catch that. Try again, or Type instead.'); return; }
+  const audio = await new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.readAsDataURL(blob); });
+  let d; try { d = await learn({ audio, mimeType: blob.type }); } catch (e) { say(e.message && e.message !== 'failed' ? e.message : 'Could not reach One Button: use Type instead.'); return; }
+  const w = String(d.text || '').trim(); if (!w) { say('I did not catch that. Try again, or Type instead.'); return; }
+  heard.textContent = w; PRE = d.out; await handle(w); }
+const CAT = w => /\b(buy|get|pick up|order)\b/i.test(w) ? 'Buy' : /\b(fix|repair|mend|broken)\b/i.test(w) ? 'Fix' : /\b(check|look at|see if|find out)\b/i.test(w) ? 'Check' : 'Do';
+const closeBtn = label => `<div class="pills"><button class="b" type="button" onclick="this.closest('.sheet').classList.remove('on')">${label}</button></div>`;
+async function handle(w) {
+  LAST = w; const m = MOVES[move].mode;
+  if (m === 'hold') { say('sorting…'); let r; try { r = await askAI(`Sort this spoken note the way a voice to-do app would. Reply as JSON only: {"task": the task in a few plain words, "category": "Do" or "Buy" or "Fix" or "Check", "when": a time or day if said, else "", "where": a place if said, else ""}. Note: """${w}"""`, true); } catch (e) { r = { task: w, category: CAT(w) }; }
+    const g = ['Do', 'Buy', 'Fix', 'Check'].includes(r.category) ? r.category : 'Do'; addItem(g, r.task || w, [r.when, r.where].filter(Boolean).join(' . ')); say(`Added to ${g}.`); }
+  if (m === 'tap') { say('writing it up…'); let r; try { r = await askAI(`Write up this spoken conversation the way a note-taking app would. Reply as JSON only: {"title": 3 to 6 words, "summary": one or two plain sentences, "tasks": up to 3 short tasks someone said they would do}. Words: """${w}"""`, true); } catch (e) { r = { title: 'Your conversation', summary: w, tasks: [] }; }
+    setSheet(`<h2>Written up: ${esc(r.title)}</h2>${esc(r.summary)}${(r.tasks || []).length ? `<ul>${r.tasks.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${closeBtn('Close')}`);
+    (r.tasks || []).slice().reverse().forEach(x => addItem('Do', x, 'from ' + r.title)); say('Written up; the tasks are in your list.'); }
+  if (m === 'ask') { const q = w.replace(/^\s*(hey |ok |okay )?(claude|cloud|clawed)\b[,.:]?\s*/i, ''); say('asking…'); let a;
+    try { a = await askAI(`Answer in at most three short plain sentences, no lists: ${q}`, false); } catch (e) { a = 'The answer did not come back this time. Try again.'; }
+    setWins('Claude answered: ' + q.slice(0, 48) + (q.length > 48 ? '…' : '')); wins.onclick = () => setSheet(`<h2>Claude answered</h2>${esc(a)}${closeBtn('Got it')}`);
+    heard.textContent = 'Tap the yellow bar to read the answer.'; speak(a); }
+  if (m === 'change') { say('writing a plan…'); let r; try { r = await askAI(`Someone asked their phone app, by voice: """${w}""". Write the short plan a careful builder would show before changing anything. Reply as JSON only: {"plan": up to 3 short plain steps}`, true); } catch (e) { r = { plan: ['Make the change you asked for', 'Show you a preview first'] }; }
+    setSheet(`<h2>The plan</h2><ol>${(r.plan || []).map(x => `<li>${esc(x)}</li>`).join('')}</ol><div class="pills"><button class="b pink" type="button" id="okplan">Approve plan</button></div>`);
+    $('#okplan').onclick = async e => { const b = e.currentTarget; b.disabled = true; b.textContent = 'Building a preview…'; await new Promise(r => setTimeout(r, 1300));
+      setSheet('<h2>Preview ready</h2>In the app, this is a real preview of your change.<div class="pills"><span class="b pink">Try it</span><span class="b green">Approve</span><span class="b">Not this</span></div><div class="muted">Here it is a rehearsal.</div>'); };
+    say('A plan first, then a preview: nothing changes until you approve.'); }
+}
+// the button: hold to speak, or tap to start and stop, or tap for the camera, depending on the move
+const holdMode = () => ['hold', 'ask', 'change'].includes(MOVES[move].mode);
+orb.addEventListener('pointerdown', e => { if (yours && holdMode()) { e.preventDefault(); startRec(); } });
+['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => orb.addEventListener(ev, () => { if (yours && holdMode()) stopRec(); }));
+orb.addEventListener('click', () => { if (!yours) { t = MOVES[move].dur; return; } const m = MOVES[move].mode;
+  if (m === 'tap') { rec ? stopRec() : startRec(); }
+  if (m === 'camera') $('#photo').click(); });
+$('#photo').onchange = async () => { const f = $('#photo').files[0]; if (!f) return; say('filing it…'); flash.style.opacity = .9; setTimeout(() => { flash.style.opacity = 0; }, 250); let r;
+  try { const d = await learn({ image: await shrink(f) }); r = d.out; if (!r || !r.kind) throw 0; }
+  catch (e) { r = { kind: 'photo', filed: 'kept with your notes' }; }
+  setWins(`${r.kind[0].toUpperCase() + r.kind.slice(1)} filed: ${r.filed}`); say('Filed: ' + r.filed + '.'); $('#photo').value = ''; };
+// A photo made small enough to send quickly: 1024 pixels on the long side.
+function shrink(f) { return new Promise((ok, no) => { const im = new Image(); im.onload = () => { const k = Math.min(1, 1024 / Math.max(im.width, im.height)), c = document.createElement('canvas');
+  c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(im.src); ok(c.toDataURL('image/jpeg', .8).split(',')[1]); };
+  im.onerror = no; im.src = URL.createObjectURL(f); }); }
+function shareSheet() {
+  setSheet(`<h2>Share into a space</h2>Walk around the garden<div class="pills" id="who"><button class="b" type="button" aria-pressed="false">Maya</button><button class="b" type="button" aria-pressed="false">Sam</button><button class="b" type="button" aria-pressed="false">Ali</button></div><div class="pills"><button class="b pink" type="button" id="shgo">Share with ticked</button></div><div class="muted" id="shnote">A rehearsal: in the app this sends real invitations.</div>`);
+  sheet.querySelectorAll('#who .b').forEach(b => b.onclick = () => { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', String(on)); b.classList.toggle('pink', on); });
+  $('#shgo').onclick = async e => { const who = [...sheet.querySelectorAll('#who .b.pink')].map(b => b.textContent); if (!who.length) { $('#shnote').textContent = 'Tick at least one person.'; return; }
+    const b = e.currentTarget; b.disabled = true; b.textContent = 'Sharing…'; await new Promise(r => setTimeout(r, 700));
+    setSheet(`<h2>Links ready for ${esc(who.join(', '))}</h2>When each of them joins, the conversation and its tasks are there for all of you. Until then, nothing of theirs is shown.<div class="muted">Joining is their yes.</div>`); };
+}
+})();
+</script>
