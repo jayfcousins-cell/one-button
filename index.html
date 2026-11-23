@@ -4095,9 +4095,11 @@ function triList(box,q,said){
   if(!q.length){box.innerHTML=`<p class="tri-text" aria-live="polite">${said?escapeHtml(said)+'. ':''}All sorted.</p><button class="save" id="tri-close">Close</button>`;
     $('#tri-close').onclick=()=>{closeSheets();renderNotes();};return;}
   box.innerHTML=`<div class="nmeta" aria-live="polite" style="margin-bottom:6px">${said?escapeHtml(said)+' . ':''}${q.length} to sort</div>`
-    +q.map((x,i)=>`<div class="note-item"><div class="ntext" role="button" tabindex="0" data-tro="${i}" style="cursor:pointer">${escapeHtml(triTitle(x))}<div class="nmeta">${escapeHtml(triMeta(x))}</div></div>${x.k==='task'?`<button class="tbtn" data-trd="${i}" style="min-height:44px">Done</button>`:''}</div>`).join('');
+    +q.map((x,i)=>`<div class="note-item"><div class="ntext" role="button" tabindex="0" data-tro="${i}" style="cursor:pointer">${escapeHtml(triTitle(x))}<div class="nmeta">${escapeHtml(triMeta(x))}</div></div>${x.k==='task'?`<button class="tbtn" data-trm="${i}" style="min-height:44px">To tasks</button><button class="tbtn" data-trd="${i}" style="min-height:44px">Done</button>`:''}</div>`).join('');
   box.querySelectorAll('[data-tro]').forEach(el=>el.onclick=()=>{const x=q[+el.dataset.tro];if(x.k==='task'){TRI_BACK=true;openNote(x.n.id);}else{TRI_ONE=x.id;renderTri();}});
-  box.querySelectorAll('[data-trd]').forEach(b=>b.onclick=()=>{const n=q[+b.dataset.trd].n;tick(n);noteWhere(n.id,'done',fixNow());n.triaged=true;save();renderNotes();renderTri('Done');});}
+  box.querySelectorAll('[data-trd]').forEach(b=>b.onclick=()=>{const n=q[+b.dataset.trd].n;tick(n);noteWhere(n.id,'done',fixNow());n.triaged=true;save();renderNotes();renderTri('Done');});
+  // To tasks: out of Triage and onto the main list, to be ticked off there like anything else.
+  box.querySelectorAll('[data-trm]').forEach(b=>b.onclick=()=>{const n=q[+b.dataset.trm].n;Object.assign(n,{triaged:true,hold:false,updated:Date.now()});save();renderNotes();renderTri('On your list');});}
 function renderTri(said){const box=$('#tri-body');if(!box)return;const q=triQueue(),x=TRI_ONE&&q.find(y=>y.id===TRI_ONE);
   if(!x){TRI_ONE='';triList(box,q,said);return;}
   if(!x){box.innerHTML=`<p class="tri-text" aria-live="polite">${said?escapeHtml(said)+'. ':''}All sorted.</p><button class="save" id="tri-close">Close</button>`;
