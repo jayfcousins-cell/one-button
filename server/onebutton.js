@@ -645,22 +645,29 @@ function relMins(s){s=String(s||'').toLowerCase().replace(/-/g,' ');
 const dahabISO = (t) => new Date(t).toLocaleString("sv-SE", { timeZone: "Africa/Cairo" }).replace(" ", "T").slice(0, 16);
 // "Find a good time to meet with Andrew": read both calendars and offer times, never just a task.
 const MEET_RE = /\b(time|slot|when)\b.{0,40}\b(meet|meeting|call|talk|speak|catch[ -]?up)\b|\b(meet|meeting|call|catch[ -]?up)\b.{0,40}\b(time|slot)\b|\b(schedule|arrange|book|set up)\b.{0,15}\b(meeting|call|catch[ -]?up)\b/i;
-const meetWho = (t) => { const m = String(t).match(/\bwith\s+([A-Za-z][\w'-]+)/i) || String(t).match(/\b(?:meet|call)\s+(?!with\b)([A-Za-z][\w'-]+)/i); return m && !/^(a|an|the|him|her|them|someone|me|us|my|our)$/i.test(m[1]) ? m[1] : ""; };
+const meetWho = (t) => { const m = String(t).match(/\b(?:with|for)\s+(?:the\s+)?([A-Za-z][\w'-]+)\s+team\b/i) || String(t).match(/\bwith\s+([A-Za-z][\w'-]+)/i) || String(t).match(/\b(?:meet|call)\s+(?!with\b)([A-Za-z][\w'-]+)/i); return m && !/^(a|an|the|him|her|them|someone|me|us|my|our)$/i.test(m[1]) ? m[1] : ""; };
 async function meetFind(name) {
   const n = String(name).toLowerCase(), hit = (p) => String(p.name || "").toLowerCase().split(/\s+/)[0] === n || String(p.name || "").toLowerCase() === n;
-  const found = [...(await timeCol().get()).docs.map((d) => ({ ...d.data(), id: d.id })), ...(await tpCol().get()).docs.map((d) => d.data())].filter(hit);
-  return found.find((p) => !p.pending && ((p.cal && p.cal.kind) || p.snap)) || found.find((p) => !p.pending) || found[0] || null;
+  // A team by name ("the Weave team"): everyone on it who has a calendar. Team calendars (canopy /book/team) come first,
+  // so the team's own rules apply: Jay's other meetings can move for a team he puts first.
+  const teams = (await tmCol().get()).docs.map((d) => d.data()), tp = (await tpCol().get()).docs.map((d) => d.data());
+  const team = teams.find((x) => x.id === n || String(x.name || "").toLowerCase().replace(/ team$/, "") === n);
+  if (team) return { team, who: team.name, people: tp.filter((p) => (team.members || []).includes(p.id) && !p.jay && !p.pending) };
+  const found = [...tp, ...(await timeCol().get()).docs.map((d) => ({ ...d.data(), id: d.id }))].filter((p) => hit(p) && !p.jay);
+  const p = found.find((x) => !x.pending && ((x.cal && x.cal.kind) || x.snap)) || found.find((x) => !x.pending) || found[0] || null;
+  return { team: p && p.team ? teams.find((x) => x.id === p.team) || null : null, who: (p && p.name) || name, people: p && !p.pending ? [p] : [], missing: !p || p.pending };
 }
 async function meetReply(said, name) {
-  const p = await meetFind(name), now = Date.now(), who = (p && p.name) || name;
+  const f = await meetFind(name), now = Date.now(), who = f.who, p = f.people.length === 1 ? f.people[0] : null;
   const fmt = (t, tz) => new Date(t).toLocaleString("en-GB", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const hm = (t, tz) => new Date(t).toLocaleString("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit" });
   let opts = [], why = "";
-  if (!p || p.pending) why = `${who} has not added a calendar to One Button yet, so I can only see your side.`;
-  const { rows } = await tmRows([{ id: "jay", name: "Jay", tz: TT_TZ, jay: true }, ...(p && !p.pending ? [{ ...p, name: who }] : [])], { name: who, first: "" });
+  if (f.missing) why = `${who} has not added a calendar to One Button yet, so I can only see your side.`;
+  const { rows } = await tmRows([{ id: "jay", name: "Jay", tz: TT_TZ, jay: true }, ...f.people], f.team || { name: who, first: "" });
   const lv = (r, t) => { const x = r.runs.find((u) => t >= u.s && t < u.e); return x ? x.l : "x"; };
-  const ok = (t) => rows.every((r) => ["f", "p"].includes(lv(r, t)));
-  for (const need of [4, 2]) { // an hour, else half an hour
+  let lv_ok = ["f", "p"]; const ok = (t) => rows.every((r) => lv_ok.includes(lv(r, t)));
+  for (const [need, okL] of [[4, ["f", "p"]], [2, ["f", "p"]], [4, ["f", "p", "u"]]]) { // an hour, else half an hour, else an hour where someone can move things
+    lv_ok = okL; if (okL.includes("u")) why = (why ? why + " " : "") + "Nothing fully free, so these need someone to move something.";
     const used = new Set();
     for (let t = Math.ceil((now + 36e5) / BK_STEP) * BK_STEP; t < now + 14 * 864e5 && opts.length < 3; t += BK_STEP) {
       const day = dahabISO(t).slice(0, 10); if (used.has(day)) continue;
@@ -669,8 +676,8 @@ async function meetReply(said, name) {
     }
     if (opts.length) break;
   }
-  const tz = p && !p.pending && p.tz && p.tz !== TT_TZ ? p.tz : "";
-  const lines = opts.map(([a, b]) => `${fmt(a, TT_TZ)} to ${hm(b, TT_TZ)} your time${tz ? ` (${hm(a, tz)} for ${who})` : ""}`);
+  const them = f.people.filter((x) => x.tz && x.tz !== TT_TZ && x.tz !== "UTC");
+  const lines = opts.map(([a, b]) => `${fmt(a, TT_TZ)} to ${hm(b, TT_TZ)} your time${them.length ? ` (${them.map((x) => `${hm(a, x.tz)} ${String(x.name).split(" ")[0]}`).join(", ")})` : ""}`);
   const id = String(now), note = (lines.length ? `Times you are both free:\n${lines.join("\n")}` : "No shared free hour in the next two weeks.") + (why ? "\n" + why : "");
   await listRef().collection("tasks").doc(id).set(cleanTask({ id, text: `Meet ${who}: pick a time`, cat: "do", done: false, ts: now, updated: now, subs: [], due: "", place: "", note, hold: true, from: "button" }));
   const text = lines.length ? `${why ? why + " " : ""}Free for ${who}: ${lines.join("; ")}` : `No shared free hour with ${who} in the next two weeks.${why ? " " + why : ""}`;
