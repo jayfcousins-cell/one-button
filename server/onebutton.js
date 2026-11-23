@@ -624,7 +624,7 @@ async function ivProcess(req) {
 
 // One press from a phone Shortcut: raw audio in, one line back. Short words become tasks (or
 // an Ask Claude, or a change to the app); a long recording is written up as a conversation.
-const CLIP_SYS = `The user speaks to a to-do app from their phone's lock screen. Pull out every task they mention. Return ONLY a raw JSON array, no markdown: [{"text":"short clean task","category":"fix"|"check"|"buy"|"do","due":"ISO 8601 date-time if they gave a time or day, else empty","place":"a place they named (home, the market), else empty","every":"days between repeats if they say it repeats (every day 1, every week 7, every month 30) or it is plainly a routine chore, else 0"}]. One item per separate task. Keep their meaning and any time, place or person they name. If there is no task, return [].`;
+const CLIP_SYS = `The user speaks to a to-do app from their phone's lock screen. Pull out every task they mention. Return ONLY a raw JSON array, no markdown: [{"text":"short clean task","category":"fix"|"check"|"buy"|"do","due":"ISO 8601 date-time if they gave a time or day, else empty","place":"a place they named (home, the market), else empty","every":"days between repeats if they say it repeats (every day 1, every week 7, every month 30) or it is plainly a routine chore, else 0","kind":"task"|"app"|"meet","who":"for meet, the person's first name"}]. kind "app" is a change, feature or fix they want in this app itself (its triage, task list, projects, alarms, podcasts, spaces, screens, buttons), like "add the ability to move items from triage to tasks" or "it should show..."; keep their full words in text. kind "meet" is asking to find or set a time to meet, call or talk with someone. Anything else is kind "task". One item per separate task. Keep their meaning and any time, place or person they name. If there is no task, return [].`;
 const CLAUDE_RE = /^(?:hey |ok |okay )?(?:claude|cloud|clawed)\b[,.:]?\s*/i;
 // "Set an alarm for half an hour", "remind me in 20 minutes", "in an hour and a half": the time is
 // worked out here, never by the model (it slips on clock sums, 12:25 for 12:52). Only when the words
@@ -643,6 +643,39 @@ function relMins(s){s=String(s||'').toLowerCase().replace(/-/g,' ');
   return 0;}
 // Dahab wall-clock time, as the phone reads a due time with no zone.
 const dahabISO = (t) => new Date(t).toLocaleString("sv-SE", { timeZone: "Africa/Cairo" }).replace(" ", "T").slice(0, 16);
+// "Find a good time to meet with Andrew": read both calendars and offer times, never just a task.
+const MEET_RE = /\b(time|slot|when)\b.{0,40}\b(meet|meeting|call|talk|speak|catch[ -]?up)\b|\b(meet|meeting|call|catch[ -]?up)\b.{0,40}\b(time|slot)\b|\b(schedule|arrange|book|set up)\b.{0,15}\b(meeting|call|catch[ -]?up)\b/i;
+const meetWho = (t) => { const m = String(t).match(/\bwith\s+([A-Za-z][\w'-]+)/i) || String(t).match(/\b(?:meet|call)\s+(?!with\b)([A-Za-z][\w'-]+)/i); return m && !/^(a|an|the|him|her|them|someone|me|us|my|our)$/i.test(m[1]) ? m[1] : ""; };
+async function meetFind(name) {
+  const n = String(name).toLowerCase(), hit = (p) => String(p.name || "").toLowerCase().split(/\s+/)[0] === n || String(p.name || "").toLowerCase() === n;
+  const found = [...(await timeCol().get()).docs.map((d) => ({ ...d.data(), id: d.id })), ...(await tpCol().get()).docs.map((d) => d.data())].filter(hit);
+  return found.find((p) => !p.pending && ((p.cal && p.cal.kind) || p.snap)) || found.find((p) => !p.pending) || found[0] || null;
+}
+async function meetReply(said, name) {
+  const p = await meetFind(name), now = Date.now(), who = (p && p.name) || name;
+  const fmt = (t, tz) => new Date(t).toLocaleString("en-GB", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const hm = (t, tz) => new Date(t).toLocaleString("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit" });
+  let opts = [], why = "";
+  if (!p || p.pending) why = `${who} has not added a calendar to One Button yet, so I can only see your side.`;
+  const { rows } = await tmRows([{ id: "jay", name: "Jay", tz: TT_TZ, jay: true }, ...(p && !p.pending ? [{ ...p, name: who }] : [])], { name: who, first: "" });
+  const lv = (r, t) => { const x = r.runs.find((u) => t >= u.s && t < u.e); return x ? x.l : "x"; };
+  const ok = (t) => rows.every((r) => ["f", "p"].includes(lv(r, t)));
+  for (const need of [4, 2]) { // an hour, else half an hour
+    const used = new Set();
+    for (let t = Math.ceil((now + 36e5) / BK_STEP) * BK_STEP; t < now + 14 * 864e5 && opts.length < 3; t += BK_STEP) {
+      const day = dahabISO(t).slice(0, 10); if (used.has(day)) continue;
+      let k = 0; while (k < need && ok(t + k * BK_STEP)) k++;
+      if (k === need) { opts.push([t, t + need * BK_STEP]); used.add(day); }
+    }
+    if (opts.length) break;
+  }
+  const tz = p && !p.pending && p.tz && p.tz !== TT_TZ ? p.tz : "";
+  const lines = opts.map(([a, b]) => `${fmt(a, TT_TZ)} to ${hm(b, TT_TZ)} your time${tz ? ` (${hm(a, tz)} for ${who})` : ""}`);
+  const id = String(now), note = (lines.length ? `Times you are both free:\n${lines.join("\n")}` : "No shared free hour in the next two weeks.") + (why ? "\n" + why : "");
+  await listRef().collection("tasks").doc(id).set(cleanTask({ id, text: `Meet ${who}: pick a time`, cat: "do", done: false, ts: now, updated: now, subs: [], due: "", place: "", note, hold: true, from: "button" }));
+  const text = lines.length ? `${why ? why + " " : ""}Free for ${who}: ${lines.join("; ")}` : `No shared free hour with ${who} in the next two weeks.${why ? " " + why : ""}`;
+  return [200, { heard: said, meet: who, times: opts, text: text.slice(0, 400) }];
+}
 async function clip(req) {
   const buf = req.rawBody;
   if (!buf || !buf.length) return [400, { error: "no audio", text: "Heard nothing" }];
@@ -660,6 +693,7 @@ async function clip(req) {
   const t = (tr.json.text || "").trim();
   if (!t || words(t) < 1) return [200, { heard: "", text: "Heard nothing" }];
   if (SPEND_RE.test(t)) { const [code, out] = await spend(t, { source: "button" }); return [code, { heard: t, ...out }]; }
+  if (MEET_RE.test(t) && meetWho(t)) return meetReply(t, meetWho(t));
   if (CLAUDE_RE.test(t) || APP_RE.test(t)) {
     const a = await newAsk(t.replace(CLAUDE_RE, ""), "", 0, {});
     return [200, { heard: t, ask: a.id, text: (a.kind === "app" ? "Change asked: " : "Asked Claude: ") + a.text.slice(0, 120) }];
@@ -671,6 +705,12 @@ async function clip(req) {
     arr = m ? JSON.parse(m[0]) : null;
   } catch {}
   if (!Array.isArray(arr) || !arr.length) arr = [{ text: t, category: "do" }]; // brain unreachable: keep the words as one task
+  // A change to the app goes to the laptop as a build, a meeting to the calendars; only the rest are tasks.
+  const apps = arr.filter((x) => x && x.kind === "app"), meet = arr.find((x) => x && x.kind === "meet" && x.who);
+  if (meet && arr.length === 1) return meetReply(t, String(meet.who));
+  for (const [i, x] of apps.entries()) await newAsk(arr.length === 1 ? t : String(x.text), "", i, { app: true });
+  arr = arr.filter((x) => x && x.kind !== "app");
+  if (!arr.length) return [200, { heard: t, text: "Change asked: " + t.slice(0, 120) }];
   const now = Date.now(), batch = admin.firestore().batch(), made = [], rm = arr.length === 1 ? relMins(t) : 0;
   arr.filter((x) => x && x.text).slice(0, 20).forEach((x, i) => {
     if (rm) x.due = dahabISO(now + rm * 6e4);
