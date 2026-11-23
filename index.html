@@ -569,6 +569,12 @@
       <button id="rh-add">Add</button></div>
     <p class="note">These come back by themselves and sit first on the lock screen and in Today. Tap one to set its place, time or reminders.</p>
     <div style="height:26px"></div>
+    <label class="set-h">My goals</label>
+    <div id="goals-list"></div>
+    <div class="addrow"><input id="gl-text" class="full" placeholder="Something to improve, e.g. a sharper jawline" />
+      <button id="gl-add">Add</button></div>
+    <p class="note">Find the path searches the web for the exercises and habits that best serve a goal, with videos and how-tos. Add any of them to your rhythm. Each morning Today starts with your goals.</p>
+    <div style="height:26px"></div>
     <label class="set-h">Contacts &amp; channels</label>
     <div id="contacts-list"></div>
     <button class="tbtn" id="c-import" style="width:100%;margin-top:8px">Import from phone</button>
@@ -1882,7 +1888,7 @@ function renderToday(){const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDa
   const box=$('#td-body'),days=Array.from({length:31},(_,i)=>{const x=new Date();x.setHours(12,0,0,0);x.setDate(x.getDate()+i);
     const n=todayItems(dayKey(x)).length;return `<button class="chip${i===TD_DAY?' on':''}" data-tdd="${i}" style="flex:none">${i===0?'Today':i===1?'Tomorrow':x.toLocaleDateString(undefined,{weekday:'short',day:'numeric'})}${n?' . '+n:''}</button>`;}).join('');
   const rh=TD_DAY?[]:routines().filter(n=>!n.done&&rhNow(n));
-  box.innerHTML=`<div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;margin-bottom:10px">${days}</div>`+(rh.length?'<div class="iv-h">My rhythm today</div>'+rh.map(n=>'<div class="note-item"><div class="ntext">'+escapeHtml(n.text)+(n.place?'<div class="nmeta">'+escapeHtml(n.place)+'</div>':'')+'</div><button class="ndone" data-rhd="'+n.id+'" title="done">&#10003;</button></div>').join('')+'<div class="iv-h">The day</div>':'')+(items.length?'':'<p class="note">Nothing in the calendar or on the list with a time this day.</p>')+items.map((it,i)=>{
+  box.innerHTML=`<div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;margin-bottom:10px">${days}</div>`+reflectHtml()+(rh.length?'<div class="iv-h">My rhythm today</div>'+rh.map(n=>'<div class="note-item"><div class="ntext">'+escapeHtml(n.text)+(n.place?'<div class="nmeta">'+escapeHtml(n.place)+'</div>':'')+'</div><button class="ndone" data-rhd="'+n.id+'" title="done">&#10003;</button></div>').join('')+'<div class="iv-h">The day</div>':'')+(items.length?'':'<p class="note">Nothing in the calendar or on the list with a time this day.</p>')+items.map((it,i)=>{
     const r=relatedTo(it.title,it.n&&it.n.id),more=r.tasks.length+r.projects.length+r.convs.length;
     return `<div class="td-item"><div class="td-time">${it.allDay?'All day':hm(it.t)}</div><div class="td-main">
       <div class="td-name">${escapeHtml(it.title)}${it.kind==='task'?' <span class="iv-tag">task</span>':''}</div>
@@ -1894,6 +1900,7 @@ function renderToday(){const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDa
   const R=k=>{const [i,j]=k.split(':').map(Number);return [relatedTo(items[i].title,items[i].n&&items[i].n.id),j];};
   box.querySelectorAll('[data-rhd]').forEach(b=>b.onclick=()=>{const n=notes.find(x=>String(x.id)===b.dataset.rhd);if(n){tick(n);save();renderNotes();renderToday();}});
   box.querySelectorAll('[data-tdd]').forEach(b=>b.onclick=()=>{TD_DAY=+b.dataset.tdd;renderToday();});
+  const rf=$('#td-reflect');if(rf)rf.onchange=e=>{const r=LS.get('ob-reflect',{});r[dayKey(Date.now())]=e.target.value.trim();LS.set('ob-reflect',r);};
   const on=box.querySelector('[data-tdd].on');if(on)on.scrollIntoView({inline:'center',block:'nearest'});
   box.querySelectorAll('[data-tdp]').forEach(b=>b.onclick=()=>{const [r,j]=R(b.dataset.tdp);openProject(r.projects[j]);});
   box.querySelectorAll('[data-tdt]').forEach(b=>b.onclick=()=>{const [r,j]=R(b.dataset.tdt);openNote(r.tasks[j].id);});
@@ -2042,7 +2049,7 @@ function renderRhythm(){const box=$('#rhythm-list');if(!box)return;
   $('#rhythm-ideas').innerHTML=RHYTHM_IDEAS.filter(t=>!have.has(taskKey(t))).map(t=>`<button class="chip" data-rh-add="${escapeHtml(t)}">+ ${escapeHtml(t)}</button>`).join('');
   box.querySelectorAll('[data-rh]').forEach(x=>x.onclick=()=>{closeSheets();openNote(routines()[+x.dataset.rh].id);});
   box.querySelectorAll('[data-rh-del]').forEach(b=>b.onclick=()=>{const n=routines()[+b.dataset.rhDel];n.deleted=true;save();renderRhythm();renderNotes();});
-  $('#rhythm-ideas').querySelectorAll('[data-rh-add]').forEach(b=>b.onclick=()=>addRoutine(b.dataset.rhAdd,1));}
+  $('#rhythm-ideas').querySelectorAll('[data-rh-add]').forEach(b=>b.onclick=()=>addRoutine(b.dataset.rhAdd,1));renderGoals();}
 function addRoutine(text,every){text=String(text||'').trim();if(!text)return;const now=Date.now(),k=taskKey(text);
   // Already on the list: it moves into the rhythm rather than making a second copy.
   let n=k&&notes.find(x=>!x.deleted&&taskKey(x.text)===k);
@@ -2050,6 +2057,38 @@ function addRoutine(text,every){text=String(text||'').trim();if(!text)return;con
   else notes.unshift(n={id:now,text,cat:'do',done:false,ts:now,subs:[],due:'',place:'',routine:true,every,everyBy:'you'});
   save();renderNotes();renderRhythm();return n;}
 const everyWord=e=>e===1?'daily':e===7?'weekly':e===30?'monthly':'every '+e+' days';
+/* Goals (23 Nov 2026): what Jay wants to improve about himself, e.g. "a sharper jawline and less
+ * puffy eyes", kept on this phone. Find the path asks the server for a web search of the exercises
+ * and habits that best serve it, each with a video or how-to; any step goes into My rhythm with a
+ * tap. Each morning Today opens with a short reflection: the goals, their steps, a line for the day. */
+let GOALS=LS.get('ob-goals',[]);
+const saveGoals=()=>LS.set('ob-goals',GOALS);
+const goalLink=s=>!/^https:\/\//.test(s.link||'')?'':s.linkOk===false?' (its link did not open)':` <a href="${escapeHtml(s.link)}" target="_blank" rel="noopener">${s.kind==='video'?'watch':s.kind==='pictures'?'see it':'how to'}</a>`;
+// The rhythm items that came from a goal's path.
+const goalRoutines=g=>{const ks=new Set(((g.path&&g.path.steps)||[]).map(s=>taskKey(s.do)));return routines().filter(n=>ks.has(taskKey(n.text)));};
+function renderGoals(){const box=$('#goals-list');if(!box)return;const have=new Set(routines().map(n=>taskKey(n.text)));
+  box.innerHTML=GOALS.map((g,i)=>{const p=g.path,row='<div style="flex:1 1 100%;margin:6px 0">';
+    return `<div class="note-item" style="flex-wrap:wrap"><div class="ntext" style="flex:1 1 100%">${escapeHtml(g.text)}</div>`
+      +(p?`<div class="nmeta" style="flex:1 1 100%">${escapeHtml(p.honest||'')}</div>`
+        +(p.steps||[]).map((s,j)=>`${row}${escapeHtml(s.do||'')}${s.mins?' . '+escapeHtml(String(s.mins))+' min':''}<div class="nmeta">${escapeHtml(s.how||'')} ${escapeHtml(s.why||'')}${goalLink(s)}</div>${have.has(taskKey(s.do))?'<span class="nmeta">In your rhythm</span>':`<button class="chip" data-gl-add="${i}:${j}">+ Add to my rhythm</button>`}</div>`).join('')
+        +((p.habits||[]).length?`${row}<span class="nmeta">Habits: ${p.habits.map(escapeHtml).join('. ')}</span></div>`:'')
+        +(p.doctor?`${row}<span class="nmeta">See a doctor: ${escapeHtml(p.doctor)}</span></div>`:'')
+        +`${row}<span class="nmeta">${escapeHtml(p.note||'')} Found by an AI web search${p.at?', '+age(p.at):''}: check before relying on it.</span></div>`:'')
+      +`<button class="tbtn" data-gl-go="${i}">${p?'Search again':'Find the path'}</button><button class="tbtn" data-gl-del="${i}" aria-label="Remove ${escapeHtml(g.text)}">&times;</button></div>`;}).join('')||'<p class="note">No goals yet.</p>';
+  box.querySelectorAll('[data-gl-go]').forEach(b=>b.onclick=()=>findGoalPath(GOALS[+b.dataset.glGo],b));
+  box.querySelectorAll('[data-gl-add]').forEach(b=>b.onclick=()=>{const [i,j]=b.dataset.glAdd.split(':').map(Number);addRoutine(GOALS[i].path.steps[j].do,1);showToast('Added to your rhythm');});
+  box.querySelectorAll('[data-gl-del]').forEach(b=>b.onclick=()=>{GOALS.splice(+b.dataset.glDel,1);saveGoals();renderGoals();});}
+function addGoal(text){text=String(text||'').trim();if(!text)return;GOALS.push({id:'gl'+Date.now().toString(36),text});saveGoals();renderGoals();}
+async function findGoalPath(g,b){b.textContent='Searching, this can take half a minute…';b.disabled=true;
+  try{const r=await fetch(API+'/api/goal/path',{method:'POST',headers:obHeaders(),body:JSON.stringify({goal:g.text,refresh:!!g.path})});
+    const d=await r.json();if(!r.ok)throw new Error(d.error||r.status);g.path=d;saveGoals();}
+  catch(e){showToast('Could not search: '+e.message);}
+  renderGoals();}
+// The morning reflection at the top of Today: each goal with its steps, and a line for the day.
+function reflectHtml(){if(TD_DAY||!GOALS.length)return '';const r=LS.get('ob-reflect',{});
+  return '<div class="iv-h">Morning reflection</div>'+GOALS.map(g=>{const ns=goalRoutines(g);
+    return `<div class="note-item"><div class="ntext">${escapeHtml(g.text)}<div class="nmeta">${ns.length?'Today: '+ns.map(n=>escapeHtml(n.text)+(n.done?' (done)':'')).join(', '):'No steps in your rhythm yet. Find the path in Settings, My goals.'}</div></div></div>`;}).join('')
+    +`<input class="nd-when" id="td-reflect" value="${escapeHtml(r[dayKey(Date.now())]||'')}" placeholder="What would you like to do or improve today?" aria-label="Morning reflection" style="width:100%;margin:6px 0 10px">`;}
 /* "Add yoga to my rhythm", said to either button, goes into My rhythm: daily unless they say
  * how often ("every week"). Returns {text,every}, or null if it is not for the rhythm. */
 function rhythmFrom(t){if(!/\b(add|put)\b.*\brhythms?\b/i.test(t))return null;
@@ -4288,6 +4327,7 @@ function boot(){
     savePlaces();HERE=null;whereNow();showToast('Saved '+name);openSheet('#sheet-settings');renderPlaces();};
   $('#pl-add').onclick=async()=>{await addPlace($('#pl-name').value,$('#pl-kind').value,false);$('#pl-name').value='';};
   $('#rh-add').onclick=()=>{addRoutine($('#rh-text').value,+$('#rh-every').value);$('#rh-text').value='';};
+  $('#gl-add').onclick=()=>{addGoal($('#gl-text').value);$('#gl-text').value='';};
   $('#ap-job').innerHTML=JOBS.map(([k,l])=>'<option value="'+k+'">'+l+'</option>').join('');
   $('#ap-add').onclick=()=>{if(!addApp($('#ap-name').value,$('#ap-job').value,$('#ap-url').value))return;$('#ap-name').value='';$('#ap-url').value='';};
   loadEvents();renderSpaces();spRefresh();seedSpacesRefresh();revive();syncAlarms();renderProjMain();projRefresh();checkUpdate();maybeBrief();

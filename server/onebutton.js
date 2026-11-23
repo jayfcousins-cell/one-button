@@ -287,6 +287,41 @@ async function shopSource(body) {
   return [200, { ...found, at: Date.now() }];
 }
 
+/* Goals (23 Nov 2026): something Jay wants to improve about himself ("a sharper jawline, less
+ * puffy eyes"), with the best daily path to it found by a web search: exercises and habits, each
+ * with a video or how-to. Kept for 30 days per goal. Honest about what the evidence supports. */
+const GOAL_SYS = `You find the best daily path to a personal goal someone set for their morning routine, such as a sharper jawline or less puffy eyes.
+Use web search. Prefer what good evidence or experienced professionals support, and say plainly when something popular has little evidence. Nothing risky: no supplements, drugs, fasting or devices, and say when a doctor is worth seeing.
+For each step give one link you actually found: a YouTube video, a how-to page or a page with clear pictures. Never invent a link.
+At most 5 steps, each doable at home in 15 minutes or less, and at most 3 habits. Keep every text field under 30 words. Return ONLY raw JSON, no markdown: {"honest":"one or two plain sentences on what can and cannot change","steps":[{"do":"short name of the exercise or step","mins":5,"how":"how to do it","why":"what it helps","link":"","kind":"video|how-to|pictures"}],"habits":["daily habits that help this goal"],"doctor":"when to see a doctor, or empty","note":"one plain sentence on how sure this is"}`;
+async function goalPath(body) {
+  const goal = String(body.goal || "").trim().slice(0, 160);
+  if (!goal) return [400, { error: "no goal" }];
+  const key = goal.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 60);
+  const ref = listRef().collection("goals").doc(key), have = await ref.get();
+  if (have.exists && !body.refresh && Date.now() - have.data().at < 30 * 864e5) return [200, { ...have.data().found, at: have.data().at, cached: true }];
+  const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + OPENROUTER_KEY.value() },
+    body: JSON.stringify({ model: CHAT_MODEL + ":online", max_tokens: 4000, messages: [
+      { role: "system", content: GOAL_SYS },
+      { role: "user", content: "Goal: " + goal }] }),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) return [502, { error: "search failed (" + r.status + ")" }];
+  const txt = String((d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) || "");
+  let found;
+  try { found = JSON.parse(txt.slice(txt.indexOf("{"), txt.lastIndexOf("}") + 1)); } catch { return [502, { error: "could not read the answer" }]; }
+  found.steps = (Array.isArray(found.steps) ? found.steps : []).slice(0, 5);
+  // Same as sources: try every link before showing it.
+  await Promise.all(found.steps.filter((s) => s && s.link).map(async (s) => {
+    try { const t = await fetch(s.link, { redirect: "follow", signal: AbortSignal.timeout(8000), headers: { "user-agent": "Mozilla/5.0" } }); s.linkOk = t.ok; }
+    catch { s.linkOk = false; }
+  }));
+  await ref.set({ goal, at: Date.now(), found });
+  return [200, { ...found, at: Date.now() }];
+}
+
 // Tasks live as lists, one per person; the key says whose. Open routes (a shared space read
 // with a Weave token) fall back to Jay's.
 const ID_RE_T = /^[\w-]{1,80}$/;
@@ -5244,6 +5279,11 @@ async function routed(req, res, body, sp, send, me) {
     }
     if (req.path.endsWith("/shop/source")) {
       try { send(await shopSource(body)); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
+      return;
+    }
+    if (req.path.endsWith("/goal/path")) {
+      if (!(await checkRateLimit(DAILY_LIMIT, "ob_" + clientIp(req)))) { res.status(429).json({ error: "daily limit reached" }); return; }
+      try { send(await goalPath(body)); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
       return;
     }
     if (req.path.endsWith("/sync")) {

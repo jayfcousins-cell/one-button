@@ -23,6 +23,7 @@
       { "source": "/api/bite/**", "function": "oneButton", "region": "us-central1" },
       { "source": "/api/theme/**", "function": "oneButton", "region": "us-central1" },
       { "source": "/api/shop/**", "function": "oneButton", "region": "us-central1" },
+      { "source": "/api/goal/**", "function": "oneButton", "region": "us-central1" },
       { "source": "/api/project/**", "function": "oneButton", "region": "us-central1" },
       { "source": "/api/person/**", "function": "oneButton", "region": "us-central1" },
       { "source": "/api/app/**", "function": "oneButton", "region": "us-central1" },
