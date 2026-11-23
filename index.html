@@ -921,7 +921,9 @@ const appsHint=()=>apps.length?`\nThe user's apps: ${apps.map(a=>a.name+' ('+a.j
 const FOR_CLAUDE=/^\s*(hey |ok |okay )?(claude|agent)\b[,:. ]*|^\s*(for|ask|tell) (claude|an agent|the agent)\b(\s+to\b)?[,:. ]*/i;
 // "Make this change to the One Button app ..." starts the build loop on One Button: a plan comes
 // back to approve, then a preview to try. No need to open the project first.
-const APP_CHANGE=t=>/\b((?:one|1)[ -]?button|the app|this app)\b/i.test(t)&&/\b(change|make|add|remove|take out|move|fix|put|show|hide|bigger|smaller|should|want|improve|build)\b/i.test(t);
+// "Update proposal: ...", "app update ...", "feature request ...": always a change to the app, even when the app is not named.
+const APP_LEAD=/^\s*(?:(?:okay|ok|so|um|hey|right)[, ]+)?(?:an? |the )?(?:(?:app |one button |1 button )?update (?:proposal|request|idea)|app (?:update|change|proposal)|feature (?:request|proposal|idea)|(?:proposal|update) for (?:the app|(?:one|1)[ -]?button))\b/i;
+const APP_CHANGE=t=>APP_LEAD.test(t)||/\b((?:one|1)[ -]?button|the app|this app)\b/i.test(t)&&/\b(change|make|add|remove|take out|move|fix|put|show|hide|bigger|smaller|should|want|improve|build)\b/i.test(t);
 async function askClaudeDirect(text,extra={}){
   const r=await fetch(API+'/api/interview/ask',{method:'POST',headers:obHeaders(),body:JSON.stringify({text,...extra})});
   if(!r.ok)throw new Error('ask '+r.status);const a=await r.json();ASKS=[a,...ASKS];LS.set('ob-asks',ASKS);renderClaude();return a;}
@@ -931,7 +933,16 @@ const FILLER='(?:(?:okay|ok|so|um|hey|right|and|yes|yeah|please|can you|could yo
 const SPEND_RE=new RegExp('^'+FILLER+"(?:(?:i |i've |i have )?just (?:spent|paid)|record (?:a )?(?:receipt|spend|expense|payment)|add .{1,80}? to (?:the )?(?:receipts|accounts|expenses|spending)|spent|paid for|receipt for)\\b",'i');
 // "View my accounts", "show my receipts", "show my photos": the Photos and accounts sheet.
 const VIEW_RE=new RegExp('^'+FILLER+/(?:view|show|open|see)(?: me)?(?: my| the)? (?:accounts|receipts|spending|expenses|photos)\b/.source,'i');
-function viewSaid(t){if(FLOW_RE.test(t)){hideLock();closeSheets();openSheet('#sheet-flow');renderFlow();return true;}
+// "Find a good time to chat with Andrew", "when can we meet Andrew": our next time, from the shared space
+// with that person (their calendar and Jay's). No space with them yet: the team times.
+const MEET_RE=new RegExp('^'+FILLER+/(?:(?:find|look for|suggest|pick|get)(?: me| us)? (?:a |the |our )?(?:good |best |next |free )*times?(?: slot)?(?: (?:to|for))?(?: a| our)? ?(?:chat|talk|call|meet|meeting|catch up|catch-up)?|when can (?:i|we) (?:chat|talk|call|meet|catch up)) (?:with|and) (.+?)[.?!\s]*$/.source,'i');
+function meetSaid(t){const m=t.match(MEET_RE);if(!m)return false;
+  const who=m[1].split(/\s+(?:based|on|using|from|this|next|tomorrow|today|please|for|in|at)\b/i)[0].replace(/[^\w' -]/g,'').trim(),k=who.toLowerCase().split(' ')[0];
+  const sp=k&&[...SPACES,...WITH_ME].find(s=>s&&s.slug&&[s.person,s.name].some(v=>String(v||'').toLowerCase().startsWith(k)));
+  hideLock();closeSheets();
+  if(sp){openSheet('#sheet-space');$('#sp-title').textContent='Our next time with '+(sp.name||who);spFrame('/time.html?s='+encodeURIComponent(sp.slug));return true;}
+  showToast('No shared space with '+who+' yet. Say "share One Button with '+who+'"; once they add their calendar, ask again. Team times for now');openSheet('#sheet-team');renderTeam();return true;}
+function viewSaid(t){if(meetSaid(t))return true;if(FLOW_RE.test(t)){hideLock();closeSheets();openSheet('#sheet-flow');renderFlow();return true;}
   if(TEAM_RE.test(t)){hideLock();closeSheets();openSheet('#sheet-team');renderTeam();return true;}
   if(!VIEW_RE.test(t))return false;hideLock();closeSheets();openSheet('#sheet-photos');renderPhotos();return true;}
 // "Show my flow funding", "open the land commons": the flow funding tracker.
