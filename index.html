@@ -161,6 +161,7 @@
   .cat-row{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}
   .chip{border:1px solid var(--line);background:#fff;border-radius:0;padding:7px 13px;font-size:12.5px;font-weight:500;cursor:pointer;color:var(--ink)}
   .chip.on{color:var(--cream);background:var(--forest-2);border-color:var(--forest-2)}
+.link{background:none;border:0;padding:0;color:var(--forest-2);text-decoration:underline;cursor:pointer;font:inherit}
   .sh-chip{min-height:44px;padding:10px 16px;font-size:15px}.sh-chip:disabled{opacity:.55;cursor:default}
   .sh-go{position:sticky;bottom:0;background:var(--cream);padding:14px 0 6px;margin-top:18px;display:flex;gap:10px;align-items:center;border-top:1px solid var(--line)}
   .sh-go .save{flex:1;min-height:48px}.sh-go .save:disabled{opacity:.5}
@@ -2932,7 +2933,8 @@ function renderInterviews(){
     row.innerHTML=`<div class="ntext">${escapeHtml(s.title||ivWhen(f.ts))}<div class="nmeta">${s.title?ivWhen(f.ts)+' . ':''}${(f.size/1048576).toFixed(1)} MB${ivLabel(f)?' . '+ivLabel(f):''}</div></div><button class="tbtn" data-play>Play</button><button class="tbtn">Share</button><button class="ndone" aria-label="Delete">&times;</button>`;
     row.querySelector('.ntext').onclick=()=>openIv(f.name,true);
     row.querySelector('[data-play]').onclick=e=>playIv(f.name,e.target);
-    row.querySelector('.tbtn:not([data-play])').onclick=()=>NATIVE.shareInterview(f.name);
+    // Share puts it into a space; sending the raw file (Telegram and the like) is inside the share sheet.
+    row.querySelector('.tbtn:not([data-play])').onclick=()=>{const id=ivId(f.name);if((IVS[id]||{}).status==='done')shareOpen(id,f.name);else{showToast('Still being written up. You can send the file now; it goes into a space once it is ready');NATIVE.shareInterview(f.name);}};
     row.querySelector('.ndone').onclick=()=>{
       if(row.dataset.sure){NATIVE.deleteInterview(f.name);renderInterviews();}
       else{row.dataset.sure='1';showToast('Tap the cross again to delete');}
@@ -3169,11 +3171,12 @@ function renderSpaces(){
   if(!document.documentElement.classList.contains('backend'))for(const sp of WITH_ME){const row=document.createElement('div');row.className='iv-row';row.style.alignItems='center';
     row.innerHTML=`<span style="flex:1">${escapeHtml(sp.name)} and you<span class="iv-tag">${sp.convs} conversation${sp.convs===1?'':'s'} . ${sp.tasks} tasks</span></span><button class="tbtn">Open</button>`;
     row.querySelector('button').onclick=()=>spOpen(sp);strip.appendChild(row);}
-  if(!document.documentElement.classList.contains('backend'))for(const sp of SPACES){const row=document.createElement('div');row.className='iv-row';row.style.alignItems='center';
+  if(!document.documentElement.classList.contains('backend'))for(const sp of SPACES.filter(x=>x.convs||x.tasks||x.fresh)){const row=document.createElement('div');row.className='iv-row';row.style.alignItems='center';
     row.innerHTML=`<span style="flex:1">Jay and ${escapeHtml(sp.name)}<span class="iv-tag">${sp.joined?'joined':'not joined yet'}</span></span><button class="tbtn">Open</button><button class="tbtn">Send link</button>${sp.joined?'<button class="tbtn">Sign-in code</button>':''}`;
     const [o,sn,cd]=row.querySelectorAll('button'); o.onclick=()=>spOpen(sp); sn.onclick=e=>spSend(sp,e.target); if(cd)cd.onclick=e=>spCode(sp,e.target);
     strip.appendChild(row);}
-  const box=$('#sp-list'); $('#sp-wrap').style.display=SPACES.length?'':'none'; box.innerHTML='';
+  // Spaces live on the main board now; the Conversations sheet is only conversations.
+  const box=$('#sp-list'); $('#sp-wrap').style.display='none'; box.innerHTML='';
   for(const sp of [...SPACES].sort((a,b)=>(!!b.fresh-!!a.fresh)||((b.updated||0)-(a.updated||0)))){const row=document.createElement('div');row.className='note-item';
     row.innerHTML=`<div class="ntext">Jay and ${escapeHtml(sp.name)}<div class="nmeta">${sp.convs} conversation${sp.convs===1?'':'s'} . ${sp.tasks} tasks . ${sp.joined?'joined':'not joined yet'}</div></div><button class="tbtn">Send link</button>`;
     row.querySelector('.ntext').onclick=()=>spOpen(sp);
@@ -3211,7 +3214,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)vibeRefres
 var SH={id:'',pick:[],q:'',from:''},SH_ADD={};
 const shLc=x=>String(x).toLowerCase(),shAnd=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1];
 const shareTaskOf=n=>!!(n&&n.from&&n.from!=='button'&&/^Share "/.test(n.text||''));
-function shareOpen(id){const s=IVS[id]||{},sure=s.peopleBy==='jay'||s.peopleBy==='voice',inIt=p=>{const sp=spOf(p);return !!(sp&&(sp.ivs||[]).includes(id));};
+function shareOpen(id,file){file=file||(ivFiles().find(f=>ivId(f.name)===id)||{}).name;const s=IVS[id]||{},sure=s.peopleBy==='jay'||s.peopleBy==='voice',inIt=p=>{const sp=spOf(p);return !!(sp&&(sp.ivs||[]).includes(id));};
   SH={id,pick:peopleOf([...(sure?s.people||[]:[]),...(SH_ADD[id]||[])]).filter(p=>!inIt(p)),q:'',from:ivOpen||''};
   openSheet('#sheet-share');
   $('#share-body').innerHTML=`<p class="iv-meta" style="font-size:15px;color:var(--ink)">${escapeHtml(s.title||'Conversation')}</p>
@@ -3219,7 +3222,9 @@ function shareOpen(id){const s=IVS[id]||{},sure=s.peopleBy==='jay'||s.peopleBy==
     <div class="iv-h">Find a space</div>
     <input class="full" id="sh-q" placeholder="Search, or type a new name" aria-label="Search your spaces, or type a new name" autocomplete="off" style="min-height:44px;font-size:16px">
     <div class="cat-row" id="sh-list" style="margin-top:10px"></div>
-    <div class="sh-go" id="sh-foot"><button class="save" id="sh-go"></button><button class="tbtn" id="sh-private">Keep private</button></div>`;
+    <div class="sh-go" id="sh-foot"><button class="save" id="sh-go"></button><button class="tbtn" id="sh-private">Keep private</button></div>
+    ${file&&NATIVE&&NATIVE.shareInterview?'<p class="note">Or <button class="link" id="sh-file">send the recording file to another app</button> (Telegram, email).</p>':''}`;
+  {const sf=$('#sh-file');if(sf)sf.onclick=()=>NATIVE.shareInterview(file);}
   $('#sh-q').oninput=e=>{SH.q=e.target.value;shDraw();};
   $('#sh-q').onkeydown=e=>{if(e.key!=='Enter')return;const n=$('#sh-list [data-shp],#sh-list [data-shnew]');if(n)n.click();};
   $('#sh-go').onclick=shareGo;
