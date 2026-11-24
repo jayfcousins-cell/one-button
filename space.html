@@ -184,6 +184,8 @@ window.__MOMENT=(q=>q.get('c')?{c:q.get('c'),t:+q.get('t')||0}:null)(new URLSear
 
   <details class="sec"><summary>Conversations</summary>
   <p class="lede">The recordings, what each was about, and the full words.</p>
+  <div class="row hidden" id="addconv-row"><button id="addconv">Add a conversation</button></div>
+  <div class="hidden" id="addconv-box"></div>
   <div class="row hidden" id="find"><input id="find-q" style="flex:1;min-width:180px;font:16px Inter,sans-serif;padding:10px;border:1px solid var(--ink)" placeholder="Search what was said" aria-label="Search what was said"><button id="find-go">Search</button></div>
   <div id="find-out"></div>
   <div id="convs"></div>
@@ -936,7 +938,8 @@ function redraw(D){const y=window.scrollY,was=new Map([...document.querySelector
 function show(D,again){lockReady().catch(()=>{});$('#gate').classList.add('hidden');$('#body').classList.remove('hidden');
   const s=JSON.stringify(D);if(s!==LAST&&!(LAST&&busy())){LAST=s;redraw(D);}
   if(again){REFRESH=again;if(!POLL)POLL=setInterval(()=>{if(!document.hidden)again().then(d=>show(d)).catch(()=>{});},10000);}
-  $('#put').classList.toggle('hidden',!ACT);}
+  $('#put').classList.toggle('hidden',!ACT);
+  window.SPD=D;$('#addconv-row').classList.toggle('hidden',!(ACT&&ACT.key&&!D.asMember));}
 
 /* Putting things in. ACT says how this browser proves who it is: a Weave token for a member,
    the app key for the host. Nothing goes up without one; the preview has neither. */
@@ -1110,6 +1113,30 @@ else if(appKey()){gate('Opening','Loading your view of this space.');post('get',
 else weave();
 </script>
 <script>
+/* Add a conversation (host only): your recent written-up conversations that are not in this space
+ * yet, newest first and searchable. One tap puts it here, the same as sharing it from the app. */
+document.querySelector('#addconv').onclick=()=>{
+  const box=document.querySelector('#addconv-box'),key=(typeof ACT!=='undefined'&&ACT&&ACT.key)||'',H={'Content-Type':'application/json','x-ob-key':key},base=API.replace(/space\/$/,'');
+  const esc=t=>String(t==null?'':t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  if(!box.classList.contains('hidden')){box.classList.add('hidden');box.innerHTML='';return;}
+  box.classList.remove('hidden');box.innerHTML='<p class="tag">Loading your conversations…</p>';
+  const D=window.SPD||{},who=(D.people||[]).find(p=>p.id!=='jay'),name=who?who.name:String(SLUG||'').replace(/^jay-/,'');
+  Promise.all([fetch(base+'interview/list',{method:'POST',headers:H,body:'{}'}).then(r=>r.json()),fetch(API+'list',{method:'POST',headers:H,body:'{}'}).then(r=>r.json()).catch(()=>({}))]).then(([L,S])=>{
+    const here=new Set((((S.spaces||[]).find(x=>x.slug===SLUG)||{}).ivs)||[]);
+    const all=(L.interviews||[]).filter(v=>v.status==='done'&&!here.has(v.id)).sort((a,b)=>(b.created||0)-(a.created||0));
+    box.innerHTML=`<input id="ac-find" placeholder="Search your conversations" aria-label="Search your conversations" autocomplete="off" style="width:100%;font:16px Inter,sans-serif;padding:10px;border:1px solid var(--ink);margin:8px 0">
+      <div id="ac-list"></div><div class="row"><button class="link" id="ac-x">Close</button><span class="tag" id="ac-say"></span></div>`;
+    const draw=()=>{const q=(document.querySelector('#ac-find').value||'').toLowerCase();
+      document.querySelector('#ac-list').innerHTML=all.filter(v=>!q||((v.title||'')+' '+(v.summary||'')+' '+(v.people||[]).join(' ')).toLowerCase().includes(q)).slice(0,30).map(v=>
+        `<div style="display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--line,#ddd);padding:10px 0"><span style="flex:1"><b>${esc(v.title||'Conversation')}</b> <span class="tag" style="text-transform:none;letter-spacing:0">${esc(new Date(v.created||0).toLocaleDateString('en-GB',{day:'numeric',month:'short'}))}${(v.people||[]).length?' . with '+esc(v.people.join(', ')):''}</span><br><span style="font-size:14px;color:var(--muted)">${esc(String(v.summary||'').slice(0,160))}</span></span><button data-acid="${esc(v.id)}" style="min-height:44px">Add</button></div>`).join('')
+        ||`<p class="tag">${all.length?'No conversation matches that.':'Every conversation you have is already here.'}</p>`;
+      document.querySelectorAll('[data-acid]').forEach(b=>b.onclick=()=>{b.disabled=true;b.textContent='Adding…';
+        fetch(API+'person',{method:'POST',headers:H,body:JSON.stringify({name,interview:b.dataset.acid,share:true})}).then(async r=>{if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||'could not add it');
+          b.textContent='Added';all.splice(all.findIndex(v=>v.id===b.dataset.acid),1);if(typeof REFRESH==='function')REFRESH().then(d=>show(d)).catch(()=>{});})
+        .catch(e=>{b.disabled=false;b.textContent='Add';document.querySelector('#ac-say').textContent=e.message;});});};
+    draw();document.querySelector('#ac-find').oninput=draw;
+    document.querySelector('#ac-x').onclick=()=>{box.classList.add('hidden');box.innerHTML='';};
+  }).catch(()=>{box.innerHTML='<p class="tag">Could not load your conversations.</p>';});};
 /* The conversation picker for a subspace: every conversation in your spaces, searchable, grouped
  * by space. This space's own join straight away; others are asked of the people in them. */
 function gatherOpen(topic,FULL){

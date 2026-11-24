@@ -161,6 +161,9 @@
   .cat-row{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}
   .chip{border:1px solid var(--line);background:#fff;border-radius:0;padding:7px 13px;font-size:12.5px;font-weight:500;cursor:pointer;color:var(--ink)}
   .chip.on{color:var(--cream);background:var(--forest-2);border-color:var(--forest-2)}
+  .sh-chip{min-height:44px;padding:10px 16px;font-size:15px}.sh-chip:disabled{opacity:.55;cursor:default}
+  .sh-go{position:sticky;bottom:0;background:var(--cream);padding:14px 0 6px;margin-top:18px;display:flex;gap:10px;align-items:center;border-top:1px solid var(--line)}
+  .sh-go .save{flex:1;min-height:48px}.sh-go .save:disabled{opacity:.5}
   .note-item{display:flex;gap:12px;align-items:flex-start;padding:13px 0;border-bottom:1px solid var(--line);cursor:pointer}
   /* Dots sit a little in from the edge so their outline is never clipped by a scrolling list. */
   .ndot{width:9px;height:9px;border-radius:50%;margin-top:6px;margin-left:3px;flex:none}
@@ -461,6 +464,10 @@
 <div class="sheet" id="sheet-photos">
   <div class="sheet-bar"><h2>Photos</h2><button class="sheet-x" data-close>&times;</button></div>
   <div class="sheet-body" id="photos-body"></div>
+</div>
+<div class="sheet" id="sheet-share">
+  <div class="sheet-bar"><h2>Share into a space</h2><button class="sheet-x" data-close>&times;</button></div>
+  <div class="sheet-body" id="share-body"></div>
 </div>
 <div class="sheet" id="sheet-flow">
   <div class="sheet-bar"><h2>Flow funding</h2><button class="sheet-x" data-close>&times;</button></div>
@@ -1682,16 +1689,23 @@ function renderProjBoard(){const box=$('#proj-main');if(!box)return;
   const ppl=new Map();for(const sp of SPACES.filter(spPerson))ppl.set(String(sp.name).toLowerCase(),{name:sp.name,n:sp.convs||0,at:sp.updated||0,sp});
   for(const [id,s] of Object.entries(ivsNow())){if(!s||s.status!=='done'||String(id).startsWith('import-'))continue;for(const x of peopleOf(s.people)){const k=String(x).toLowerCase(),o=ppl.get(k)||{name:x,n:0,at:0};o.n+=o.sp?0:1;o.at=Math.max(o.at,s.created||0);ppl.set(k,o);}}
   const people=[...ppl.values()].sort((a,b)=>b.at-a.at).slice(0,16);
+  // Spaces: something new first, then the most recently active; empty ones fold away at the end.
   const spaces=[...WITH_ME.map(sp=>({sp,label:sp.name+' and you',meta:`${sp.convs} conversation${sp.convs===1?'':'s'}`})),
-    ...SPACES.map(sp=>({sp,label:'Jay and '+sp.name,meta:`${sp.convs} conversation${sp.convs===1?'':'s'} . ${sp.joined?'joined':'not joined yet'}${sp.fresh?' . '+sp.fresh+' new from them':''}`}))];
+    ...SPACES.map(sp=>({sp,label:'Jay and '+sp.name,meta:`${sp.convs} conversation${sp.convs===1?'':'s'} . ${sp.joined?'joined':'not joined yet'}${sp.fresh?' . '+sp.fresh+' new':''}`}))]
+    .sort((a,b)=>(!!b.sp.fresh-!!a.sp.fresh)||((b.sp.updated||0)-(a.sp.updated||0)));
+  const spEmpty=x=>!x.sp.convs&&!x.sp.tasks&&!x.sp.fresh&&!tops.some(p=>inSpace.get(p.id).some(s=>s.slug===x.sp.slug));
   box.innerHTML=
     `<div class="pb-top"><span class="sec-lbl">Seed spaces</span></div>`
     +(SEEDSPACES.length?SEEDSPACES.map((s,i)=>`<button class="pb-row" data-pss="${i}"><span>${escapeHtml(s.name)}</span><small>open commons . ${s.members} member${s.members===1?'':'s'}</small></button>`).join('')
       :'<p class="note">None yet.</p>')
     +`<div class="pb-top" style="margin-top:26px"><span class="sec-lbl">Conversation spaces</span><button class="tbtn" id="pb-all">Projects: add or sort</button></div>`
-    +(spaces.length?spaces.map((x,i)=>{const mine=tops.filter(p=>inSpace.get(p.id).some(s=>s.slug===x.sp.slug));
-        return `<button class="pb-row" data-tsp="${i}" aria-expanded="${!!so[x.sp.slug]}"><span>${escapeHtml(x.label)}</span><small>${escapeHtml(x.meta)}${mine.length?' . '+mine.length+' project'+(mine.length===1?'':'s'):''}</small></button>`
-          +(so[x.sp.slug]?`<div class="pb-body"><button class="tbtn" data-osp="${i}" style="margin:6px 0">Open the space</button>${mine.map(p=>row(p,1)).join('')||'<p class="note">No projects in this space yet.</p>'}</div>`:'');}).join('')
+    +(spaces.length>8?`<input class="full" id="pb-spfind" placeholder="Find a space" aria-label="Find a space" autocomplete="off" style="min-height:44px;margin-bottom:6px">`:'')
+    +(spaces.length?(()=>{const one=(x,i)=>{const mine=tops.filter(p=>inSpace.get(p.id).some(s=>s.slug===x.sp.slug));
+        return `<div class="pb-sp" data-spname="${escapeHtml(String(x.sp.name).toLowerCase())}"><div style="display:flex;align-items:stretch"><button class="pb-row" data-osp="${i}" style="flex:1"><span>${x.sp.fresh?'<b>':''}${escapeHtml(x.label)}${x.sp.fresh?'</b>':''}</span><small>${escapeHtml(x.meta)}${mine.length?' . '+mine.length+' project'+(mine.length===1?'':'s'):''}</small></button>`
+          +(mine.length?`<button class="tbtn" data-tsp="${i}" aria-expanded="${!!so[x.sp.slug]}" aria-label="${so[x.sp.slug]?'Hide':'Show'} projects with ${escapeHtml(x.sp.name)}" style="min-width:44px">${so[x.sp.slug]?'&#9650;':'&#9660;'}</button>`:'')+`</div>`
+          +(so[x.sp.slug]&&mine.length?`<div class="pb-body">${mine.map(p=>row(p,1)).join('')}</div>`:'')+`</div>`;};
+      const full=spaces.map((x,i)=>[x,i]).filter(([x])=>!spEmpty(x)),empty=spaces.map((x,i)=>[x,i]).filter(([x])=>spEmpty(x));
+      return full.map(([x,i])=>one(x,i)).join('')+(empty.length?`<details class="pb-empty"><summary class="pb-cat" style="cursor:pointer">Empty spaces (${empty.length})</summary>${empty.map(([x,i])=>one(x,i)).join('')}</details>`:'');})()
       :'<p class="note">No spaces yet. Finish a conversation and tap Share into a space.</p>')
     +(unplaced.length?`<div class="pb-top" style="margin-top:26px"><span class="sec-lbl">Projects not in a space</span></div>`
       +cats.map(c=>`<div class="pb-cat">${escapeHtml(c||'No category yet')}</div>`+unplaced.filter(p=>(p.kind||'')===c).sort((a,b)=>(b.main-a.main)||prank(a)-prank(b)||a.name.localeCompare(b.name)).map(p=>row(p,0)).join('')).join(''):'')
@@ -1701,6 +1715,7 @@ function renderProjBoard(){const box=$('#proj-main');if(!box)return;
   box.querySelectorAll('[data-pss]').forEach(x=>x.onclick=()=>{const s=SEEDSPACES[+x.dataset.pss];openSheet('#sheet-space');$('#sp-title').textContent=s.name;spFrame('/s/?s='+encodeURIComponent(s.slug));});
   box.querySelectorAll('[data-tsp]').forEach(x=>x.onclick=()=>{const sp=spaces[+x.dataset.tsp].sp;so[sp.slug]=!so[sp.slug];LS.set('ob-mainsp',so);renderProjBoard();});
   box.querySelectorAll('[data-osp]').forEach(x=>x.onclick=()=>spOpen(spaces[+x.dataset.osp].sp));
+  {const f=$('#pb-spfind');if(f){f.oninput=()=>{window.PB_SPQ=f.value;const q=f.value.trim().toLowerCase();box.querySelectorAll('.pb-sp').forEach(r=>r.style.display=!q||r.dataset.spname.includes(q)?'':'none');const e=box.querySelector('.pb-empty');if(e&&q)e.open=true;};if(window.PB_SPQ){f.value=window.PB_SPQ;f.oninput();}}}
   box.querySelectorAll('[data-ppl]').forEach(x=>x.onclick=()=>{const p=people[+x.dataset.ppl];if(p.sp)spOpen(p.sp);else showToast('No space with '+p.name+' yet. Share a conversation with them to make one.');});
   box.querySelectorAll('[data-pb]').forEach(x=>x.onclick=()=>{const q=PROJ.projects.find(r=>r.id===x.dataset.pb);if(q)openProject(q);});
   box.querySelectorAll('[data-pb]').forEach(x=>holdToOpen(x,PROJ.projects.find(q=>q.id===x.dataset.pb)));
@@ -2152,6 +2167,7 @@ $('#cat-filter').addEventListener('click',e=>{const b=e.target.closest('.chip');
 let activeId=null, ndRec=null, ndLive=false;
 function openNote(id){
   activeId=id; const n=notes.find(x=>x.id===id); if(!n)return;
+  if(shareTaskOf(n)&&!n.done){shareOpen(n.from);return;}
   $('#nd-title').textContent=n.text;
   $('#nd-cat').textContent=CAT[n.cat].label; $('#nd-cat').style.color=CAT[n.cat].c;
   $('#nd-when').value=n.due||'';
@@ -2934,6 +2950,7 @@ async function ivRefresh(){
     for(const iv of d.interviews||[]){const mine=IVS[iv.id]||{};
       if(mine.status==='working'&&iv.status!=='done'&&iv.status!=='error')continue;
       IVS[iv.id]={...mine,...iv,people:peopleOf(iv.people||mine.people)};}
+    try{shareTasks();}catch(e){}
     // A conversation just written up that connects with earlier ones: said once, on the front page
     // and the lock screen, and one tap opens its card with the moments.
     {const told=LS.get('ob-rel-told',[]),fresh=(d.interviews||[]).filter(v=>v.status==='done'&&(v.related||[]).length&&!told.includes(v.id)&&Date.now()-(v.processed||v.created||0)<12*3600e3);
@@ -3003,20 +3020,9 @@ function renderIv(){
             <div class="cat-row" style="margin:6px 0 0">${['Jay',...offer.filter(p=>p.toLowerCase()!=='jay')].map(p=>`<button class="chip${named.toLowerCase()===p.toLowerCase()?' on':''}" data-spk="${sp.k}" data-spn="${escapeHtml(p)}">${escapeHtml(p)}</button>`).join('')}
               <input class="nd-when" data-spknew="${sp.k}" placeholder="Someone else" aria-label="Who is speaker ${sp.n}" style="flex:1;min-width:110px"></div></div>`;}).join('');}
   }
-  // Share with: tick the spaces (people) this conversation goes into. People heard in it come
-  // first, ticked; every other space follows; anyone new can be named. Sharing puts the
-  // conversation in each space; a link is only sent to someone who has not joined yet.
-  if(s.status==='done'){
-    const heard=peopleOf(who),names=[...heard,...SPACES.filter(spPerson).map(sp=>sp.name).filter(n=>!heard.some(p=>String(p).toLowerCase()===String(n).toLowerCase()))];
-    h+=`<div class="iv-h" id="iv-sharebox">Share into a space</div>`;
-    names.forEach(p=>{const sp=spOf(p),inIt=!!(sp&&(sp.ivs||[]).includes(id)),isHeard=heard.includes(p);
-      h+=`<label class="iv-row" style="align-items:center;cursor:pointer"><input type="checkbox" data-spwith="${escapeHtml(p)}" ${isHeard&&!inIt?'checked':''} ${inIt?'disabled':''} style="width:22px;height:22px;margin-right:10px">
-        <span style="flex:1">${escapeHtml(p)}<span class="iv-tag">${inIt?'shared'+(sp.joined?' . joined':' . not joined yet'):sp?(sp.joined?'joined':'not joined yet'):'new space'}${isHeard?' . in this conversation':''}</span></span>
-        ${sp?`<button class="tbtn" data-spopen="${escapeHtml(p)}">Open</button>`:''}${sp&&!sp.joined?`<button class="tbtn" data-spsend="${escapeHtml(p)}">Send link</button>`:''}</label>`;});
-    h+=`<div class="addrow"><input id="iv-spnew" class="full" placeholder="Someone else, by first name"></div>
-      <div class="iv-row"><button class="save" id="iv-shareto">Share with ticked</button></div>
-      <p class="note">Each person has one private space with your conversations, notes and transcripts. Sharing puts this conversation there. Someone who has not joined yet needs the link once.</p>`;
-  }
+  // Where it is shared: one line, each space one tap to open. Sharing itself is the share sheet.
+  if(s.status==='done'){const inSp=SPACES.filter(sp=>(sp.ivs||[]).includes(id));
+    h+=inSp.length?`<p class="note">In your space with ${inSp.map(sp=>`<button class="link" data-spopen="${escapeHtml(sp.name)}">${escapeHtml(sp.name)}</button>`).join(', ')}</p>`:'<p class="note">Not shared into a space yet.</p>';}
   if(s.status==='done'&&(s.related||[]).length){
     h+=`<div class="iv-h">Connects with earlier conversations</div><p class="note">Moments from your spaces, and spaces shared with you, that bear on this one.</p>`+s.related.map((m,i)=>momentHtml(m,i,'rel')).join('');}
   if(s.status==='working') h+=`<p class="note">Turning it into a note. This takes about a minute; you can close this and come back.</p>`;
@@ -3061,27 +3067,14 @@ function renderIv(){
   b.querySelectorAll('[data-spopen]').forEach(x=>x.onclick=e=>{e.preventDefault();spOpen(spOf(x.dataset.spopen));});
   b.querySelectorAll('[data-spsend]').forEach(x=>x.onclick=e=>{e.preventDefault();spSendPerson(x.dataset.spsend,id,x);});
   b.querySelectorAll('[data-rel]').forEach(x=>x.onclick=()=>openMoment(s.related[+x.dataset.rel]));
-  // Connect: this conversation bears on something said with that person, so it is offered to the
-  // space with them (ticked in Share into a space); nothing goes until Share with ticked.
-  const connect=named=>{if(!isPerson(named))return;const person=whoIs(named),box=[...b.querySelectorAll('[data-spwith]')].find(c=>c.dataset.spwith.toLowerCase()===String(person).toLowerCase());
-    if(box&&!box.disabled)box.checked=true;else if(!box){const n=$('#iv-spnew');if(n)n.value=person;}
-    const x=$('#iv-sharebox');if(x)x.scrollIntoView({behavior:'smooth',block:'start'});
-    showToast(box&&box.disabled?'Already in your space with '+person:'Ticked '+person+'. Share with ticked puts it in your space with them');};
-  b.querySelectorAll('[data-relcon]').forEach(x=>x.onclick=()=>connect(s.related[+x.dataset.relcon].person));
-  if(s.status==='done'&&LIVE&&LIVE.stopped&&(LIVE.connect||[]).length){const c=LIVE.connect;LIVE.connect=[];c.forEach(connect);}
-  const ts2=$('#iv-toshare'); if(ts2) ts2.onclick=()=>{const x=$('#iv-sharebox');if(x)x.scrollIntoView({behavior:'smooth',block:'start'});};
-  const st2=$('#iv-shareto'); if(st2) st2.onclick=async()=>{
-    const ticked=[...b.querySelectorAll('[data-spwith]:checked')].map(c=>c.dataset.spwith);
-    const extra=($('#iv-spnew').value||'').trim(); if(extra)ticked.push(extra);
-    const names=peopleOf(ticked);
-    if(extra&&!isPerson(extra)){showToast('Maja and Mojo are your AI companions, so they do not get a space');if(!names.length)return;}
-    if(!names.length){showToast('Tick a space or name someone first');return;}
-    st2.disabled=true;st2.textContent='Sharing...';let n=0,unjoined=[];
-    for(const name of names){try{const r=await fetch(API+'/api/space/person',{method:'POST',headers:obHeaders(),body:JSON.stringify({name,interview:id,share:true})});
-      const d=await r.json(); if(!r.ok)throw 0; n++; if(!d.joined)unjoined.push(name);}catch{showToast('Could not share with '+name);}}
-    $('#iv-spnew').value=''; await spRefresh(); renderIv();
-    showToast(n?`Shared with ${n} space${n===1?'':'s'}`+(unjoined.length?`. ${unjoined.join(', ')} still need${unjoined.length===1?'s':''} the link`:''):'Nothing shared');
-  };
+  // Connect: this conversation bears on something said with that person, so they are added to who
+  // the share sheet offers it to; nothing goes until Share there.
+  const connect=(named,open)=>{if(!isPerson(named))return;const person=whoIs(named),sp=spOf(person);
+    if(sp&&(sp.ivs||[]).includes(id)){showToast('Already in your space with '+person);return;}
+    SH_ADD[id]=[...new Set([...(SH_ADD[id]||[]),person])];if(open)shareOpen(id);else showToast(person+' added to who this goes to. Tap Share into a space');};
+  b.querySelectorAll('[data-relcon]').forEach(x=>x.onclick=()=>connect(s.related[+x.dataset.relcon].person,true));
+  if(s.status==='done'&&LIVE&&LIVE.stopped&&(LIVE.connect||[]).length){const c=LIVE.connect;LIVE.connect=[];c.forEach(x=>connect(x));}
+  const ts2=$('#iv-toshare'); if(ts2) ts2.onclick=()=>shareOpen(id);
   const nameSpeaker=async(k,name)=>{try{const r=await fetch(API+'/api/interview/speakername',{method:'POST',headers:obHeaders(),body:JSON.stringify({id,k,name})});const d=await r.json();if(!r.ok)throw 0;
       s.speakerNames=d.speakerNames;s.people=d.people;s.peopleBy='jay';IVS[id]=s;LS.set('ob-ivs',IVS);showToast('Speaker named: '+name);renderIv();}catch{showToast('Could not save that, try again');}};
   b.querySelectorAll('[data-spk]').forEach(x=>x.onclick=()=>nameSpeaker(x.dataset.spk,x.dataset.spn));
@@ -3181,7 +3174,7 @@ function renderSpaces(){
     const [o,sn,cd]=row.querySelectorAll('button'); o.onclick=()=>spOpen(sp); sn.onclick=e=>spSend(sp,e.target); if(cd)cd.onclick=e=>spCode(sp,e.target);
     strip.appendChild(row);}
   const box=$('#sp-list'); $('#sp-wrap').style.display=SPACES.length?'':'none'; box.innerHTML='';
-  for(const sp of SPACES){const row=document.createElement('div');row.className='note-item';
+  for(const sp of [...SPACES].sort((a,b)=>(!!b.fresh-!!a.fresh)||((b.updated||0)-(a.updated||0)))){const row=document.createElement('div');row.className='note-item';
     row.innerHTML=`<div class="ntext">Jay and ${escapeHtml(sp.name)}<div class="nmeta">${sp.convs} conversation${sp.convs===1?'':'s'} . ${sp.tasks} tasks . ${sp.joined?'joined':'not joined yet'}</div></div><button class="tbtn">Send link</button>`;
     row.querySelector('.ntext').onclick=()=>spOpen(sp);
     row.querySelector('.tbtn').onclick=e=>spSend(sp,e.target);
@@ -3212,6 +3205,61 @@ function vibeRow(){const v=VIBES[0];if(!v)return null;const box=document.createE
   box.querySelector('button').onclick=()=>vibeOpen(v);return box;}
 setTimeout(vibeRefresh,2000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)vibeRefresh();});
+// Share a conversation into spaces. The people heard in it lead, picked; a search finds any other
+// space or starts one with someone new. One button shares with everyone picked. The share task
+// that each finished conversation gets opens this, and sharing (or Keep private) ticks it off.
+var SH={id:'',pick:[],q:'',from:''},SH_ADD={};
+const shLc=x=>String(x).toLowerCase(),shAnd=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1];
+const shareTaskOf=n=>!!(n&&n.from&&n.from!=='button'&&/^Share "/.test(n.text||''));
+function shareOpen(id){const s=IVS[id]||{},sure=s.peopleBy==='jay'||s.peopleBy==='voice',inIt=p=>{const sp=spOf(p);return !!(sp&&(sp.ivs||[]).includes(id));};
+  SH={id,pick:peopleOf([...(sure?s.people||[]:[]),...(SH_ADD[id]||[])]).filter(p=>!inIt(p)),q:'',from:ivOpen||''};
+  openSheet('#sheet-share');
+  $('#share-body').innerHTML=`<p class="iv-meta" style="font-size:15px;color:var(--ink)">${escapeHtml(s.title||'Conversation')}</p>
+    <div id="sh-top"></div>
+    <div class="iv-h">Find a space</div>
+    <input class="full" id="sh-q" placeholder="Search, or type a new name" aria-label="Search your spaces, or type a new name" autocomplete="off" style="min-height:44px;font-size:16px">
+    <div class="cat-row" id="sh-list" style="margin-top:10px"></div>
+    <div class="sh-go" id="sh-foot"><button class="save" id="sh-go"></button><button class="tbtn" id="sh-private">Keep private</button></div>`;
+  $('#sh-q').oninput=e=>{SH.q=e.target.value;shDraw();};
+  $('#sh-q').onkeydown=e=>{if(e.key!=='Enter')return;const n=$('#sh-list [data-shp],#sh-list [data-shnew]');if(n)n.click();};
+  $('#sh-go').onclick=shareGo;
+  $('#sh-private').onclick=()=>{shareTaskDone(id);closeSheets();if(SH.from)openIv(SH.from,ivFromList);showToast('Kept private');};
+  shDraw();}
+function shDraw(){const id=SH.id,s=IVS[id]||{},inIt=p=>{const sp=spOf(p);return !!(sp&&(sp.ivs||[]).includes(id));},picked=p=>SH.pick.some(x=>shLc(x)===shLc(p));
+  const heard=peopleOf(s.people),top=[...heard,...SH.pick.filter(p=>!heard.some(h=>shLc(h)===shLc(p)))];
+  const chip=p=>{const done=inIt(p),on=done||picked(p);return `<button class="chip sh-chip${on?' on':''}" data-shp="${escapeHtml(p)}" aria-pressed="${on}" ${done?'disabled':''}>${escapeHtml(p)}${done?' . shared':''}</button>`;};
+  $('#sh-top').innerHTML=top.length?`<div class="iv-h">In this conversation</div><div class="cat-row">${top.map(chip).join('')}</div>`:'';
+  const q=SH.q.trim(),ql=shLc(q),all=SPACES.filter(spPerson).sort((a,b)=>(b.updated||0)-(a.updated||0));
+  const list=(q?all.filter(sp=>shLc(sp.name).includes(ql)):all.filter(sp=>sp.convs||sp.tasks)).map(sp=>sp.name).filter(n=>!top.some(t=>shLc(t)===shLc(n))).slice(0,q?24:8);
+  const fresh=q&&isPerson(q)&&!SPACES.some(sp=>shLc(sp.name)===ql)&&!top.some(t=>shLc(t)===ql);
+  $('#sh-list').innerHTML=list.map(chip).join('')+(fresh?`<button class="chip sh-chip" data-shnew="${escapeHtml(q)}">+ Start a space with ${escapeHtml(q)}</button>`:'')
+    +(q&&!list.length&&!fresh?'<p class="note" style="margin:0">No space by that name. Type their first name to start one.</p>':'')
+    +(!q&&!list.length?'<p class="note" style="margin:0">Type a name to find a space or start one.</p>':'');
+  document.querySelectorAll('#sheet-share [data-shp]').forEach(x=>x.onclick=()=>{const p=x.dataset.shp;SH.pick=picked(p)?SH.pick.filter(y=>shLc(y)!==shLc(p)):[...SH.pick,p];shDraw();});
+  document.querySelectorAll('#sheet-share [data-shnew]').forEach(x=>x.onclick=()=>{SH.pick=[...SH.pick,x.dataset.shnew];SH.q='';$('#sh-q').value='';shDraw();});
+  const go=$('#sh-go');go.disabled=!SH.pick.length;go.textContent=SH.pick.length?'Share with '+shAnd(SH.pick):'Pick who it goes to';}
+async function shareGo(){const id=SH.id,names=peopleOf(SH.pick),go=$('#sh-go');if(!names.length)return;
+  go.disabled=true;go.textContent='Sharing...';const ok=[],unjoined=[],failed=[];
+  for(const name of names){try{const r=await fetch(API+'/api/space/person',{method:'POST',headers:obHeaders(),body:JSON.stringify({name,interview:id,share:true})});
+    const d=await r.json();if(!r.ok)throw 0;ok.push(name);if(!d.joined)unjoined.push(name);}catch{failed.push(name);}}
+  SH.pick=failed;delete SH_ADD[id];await spRefresh();
+  if(ok.length)shareTaskDone(id);
+  $('#sh-foot').innerHTML=`<div style="flex:1"><p class="note" style="margin:0 0 8px;color:var(--ink)">${ok.length?'Shared with '+escapeHtml(shAnd(ok))+'.':''}${failed.length?' Could not reach '+escapeHtml(shAnd(failed))+', try again.':''}</p>
+    ${unjoined.map(n=>`<div class="iv-row" style="align-items:center"><span style="flex:1">${escapeHtml(n)} has not joined yet</span><button class="tbtn" data-shsend="${escapeHtml(n)}">Send ${escapeHtml(n)} the link</button></div>`).join('')}
+    <div class="iv-row"><button class="save" id="sh-done" style="flex:1;min-height:44px">${failed.length?'Try again':'Done'}</button></div></div>`;
+  document.querySelectorAll('[data-shsend]').forEach(x=>x.onclick=()=>spSendPerson(x.dataset.shsend,id,x));
+  $('#sh-done').onclick=()=>{if(failed.length){shareOpen(id);SH.pick=failed;shDraw();return;}closeSheets();if(SH.from)openIv(SH.from,ivFromList);};
+  shDraw();}
+function shareTaskDone(id){let n=0;notes.forEach(t=>{if(shareTaskOf(t)&&t.from===id&&!t.done){t.done=true;t.doneAt=t.updated=Date.now();n++;}});if(n){save();renderNotes();}}
+// One share task per conversation, made once (on any device) when it is written up and in no space.
+// Conversations from before this existed are left alone.
+function shareTasks(){let asked=LS.get('ob-share-asked',null);const now=Date.now(),ivs=Object.entries(IVS);
+  if(asked===null){asked=ivs.filter(([,s])=>now-((s&&(s.processed||s.created))||0)>864e5).map(([k])=>k);}
+  let add=0;for(const [id,s] of ivs){if(asked.includes(id)||!s||s.status!=='done'||String(id).startsWith('import-'))continue;asked.push(id);
+    if(SPACES.some(sp=>(sp.ivs||[]).includes(id))||notes.some(t=>shareTaskOf(t)&&t.from===id))continue;
+    const who=peopleOf(s.people);
+    notes.unshift({id:now+add,text:`Share "${s.title||'your conversation'}"`+(who.length?' with '+shAnd(who):''),cat:'do',done:false,ts:now+add,updated:now,subs:[],due:'',place:'',from:id,triaged:true});add++;}
+  LS.set('ob-share-asked',asked.slice(-400));if(add){save();renderNotes();}}
 function spOpen(sp){SP_FROM=$('#sheet-ivs').classList.contains('open')?'#sheet-ivs':'';openSheet('#sheet-space');$('#sp-title').textContent=sp.host?sp.name+' and you':'Jay and '+sp.name;spFrame('/space.html?s='+encodeURIComponent(sp.slug));}
 async function spSend(sp,btn){
   if(btn)btn.disabled=true;
