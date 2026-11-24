@@ -466,10 +466,6 @@
   <div class="sheet-bar"><h2>Photos</h2><button class="sheet-x" data-close>&times;</button></div>
   <div class="sheet-body" id="photos-body"></div>
 </div>
-<div class="sheet" id="sheet-share">
-  <div class="sheet-bar"><h2>Share into a space</h2><button class="sheet-x" data-close>&times;</button></div>
-  <div class="sheet-body" id="share-body"></div>
-</div>
 <div class="sheet" id="sheet-flow">
   <div class="sheet-bar"><h2>Flow funding</h2><button class="sheet-x" data-close>&times;</button></div>
   <div class="sheet-body" id="flow-body"></div>
@@ -2993,7 +2989,7 @@ function renderIv(){
   const id=ivId(name), s=IVS[id]||{}, sure=s.peopleBy==='jay'||s.peopleBy==='voice', who=sure?(s.people||[]):[], f=ivFiles().find(x=>x.name===name)||{ts:Date.now(),size:0}, b=$('#iv-body');
   $('#iv-title').textContent=s.title||'Interview';
   let h=`<p class="iv-meta">${ivWhen(f.ts)} . ${(f.size/1048576).toFixed(1)} MB${who.length?' . with '+escapeHtml(who.join(', ')):''}</p>
-    <div class="iv-row">${s.status==='done'?'<button class="save" id="iv-toshare">Share into a space</button>':''}${NATIVE&&NATIVE.shareInterview?'<button class="tbtn" id="iv-share">Send the recording file</button>':''}</div>`;
+    ${s.status==='done'?'<div id="iv-shareblk"></div>':''}`;
   if(s.status==='done'&&!s.spoken&&!IV_SPOKE[id]){IV_SPOKE[id]=1;
     fetch(API+'/api/interview/transcript',{method:'POST',headers:obHeaders(),body:JSON.stringify({id})}).then(r=>r.ok?r.json():null)
       .then(d=>{if(!d)return;IVS[id]={...IVS[id],spoken:spokenIn(d.transcript)};LS.set('ob-ivs',IVS);if(ivOpen===name)renderIv();}).catch(()=>{});}
@@ -3001,14 +2997,8 @@ function renderIv(){
   // Who it was with: the note step only names people it hears in the conversation, so this is
   // where Jay confirms or corrects it. Recent partners come first; a change refiles it on the laptop.
   if(s.status==='done'){
-    const mine=who.map(p=>p.toLowerCase()), guessed=sure?[]:(s.people||[]).map(p=>p.toLowerCase()), seen=new Set(), recent=[];
-    Object.values(IVS).sort((a,b)=>(b.created||0)-(a.created||0)).forEach(v=>(v.people||[]).forEach(p=>{const k=p.toLowerCase();if(!seen.has(k)){seen.add(k);recent.push(p);}}));
-    const offer=[...peopleOf(s.people),...peopleOf(recent).filter(p=>!mine.includes(p.toLowerCase()))].slice(0,6);
-    h+=`<div class="iv-h">${who.length?'With':guessed.length?'Who was this with? Names heard in the words:':'Who was this with?'}</div><div class="iv-row" style="flex-wrap:wrap;gap:6px">
-      ${offer.map((p,i)=>`<button class="chip${mine.includes(p.toLowerCase())?' on':''}" data-with="${i}">${escapeHtml(p)}${guessed.includes(p.toLowerCase())?'?':''}</button>`).join('')}
-      <button class="chip${sure&&!mine.length?' on':''}" data-with="me">Just me</button>
-      <input class="nd-when" id="iv-with-new" placeholder="Someone else" aria-label="Someone else" style="flex:1;min-width:120px"></div>
-      ${(s.about||[]).length?`<p class="note">Talked about: ${escapeHtml(s.about.join(', '))}</p>`:''}`;
+    const offer=peopleOf(s.people);
+    h+=(s.about||[]).length?`<p class="note">Talked about: ${escapeHtml(s.about.join(', '))}</p>`:'';
     ivWithOffer=offer;
     // Who spoke: the laptop's voice model splits the recording by voice. Naming a speaker sets who
     // the conversation was with and teaches the app that voice for next time.
@@ -3022,9 +3012,6 @@ function renderIv(){
             <div class="cat-row" style="margin:6px 0 0">${['Jay',...offer.filter(p=>p.toLowerCase()!=='jay')].map(p=>`<button class="chip${named.toLowerCase()===p.toLowerCase()?' on':''}" data-spk="${sp.k}" data-spn="${escapeHtml(p)}">${escapeHtml(p)}</button>`).join('')}
               <input class="nd-when" data-spknew="${sp.k}" placeholder="Someone else" aria-label="Who is speaker ${sp.n}" style="flex:1;min-width:110px"></div></div>`;}).join('');}
   }
-  // Where it is shared: one line, each space one tap to open. Sharing itself is the share sheet.
-  if(s.status==='done'){const inSp=SPACES.filter(sp=>(sp.ivs||[]).includes(id));
-    h+=inSp.length?`<p class="note">In your space with ${inSp.map(sp=>`<button class="link" data-spopen="${escapeHtml(sp.name)}">${escapeHtml(sp.name)}</button>`).join(', ')}</p>`:'<p class="note">Not shared into a space yet.</p>';}
   if(s.status==='done'&&(s.related||[]).length){
     h+=`<div class="iv-h">Connects with earlier conversations</div><p class="note">Moments from your spaces, and spaces shared with you, that bear on this one.</p>`+s.related.map((m,i)=>momentHtml(m,i,'rel')).join('');}
   if(s.status==='working') h+=`<p class="note">Turning it into a note. This takes about a minute; you can close this and come back.</p>`;
@@ -3032,8 +3019,7 @@ function renderIv(){
   else if(s.status!=='done') h+=`<p class="note">Waiting for a connection to turn it into a note.</p>`;
   else{
     h+=`<div class="iv-h">Summary</div><p class="iv-sum">${escapeHtml(s.summary||'(no summary)')}</p>
-      <div class="iv-row"><button class="tbtn" id="iv-sharesum">Share summary</button></div>
-      <div class="iv-h">Transcript</div>${s.transcript?`<div class="iv-tr">${escapeHtml(s.transcript)}</div><div class="iv-row"><button class="tbtn" id="iv-sharetr">Share transcript</button><button class="tbtn" id="iv-tr">Hide</button></div>`
+      <div class="iv-h">Transcript</div>${s.transcript?`<div class="iv-tr">${escapeHtml(s.transcript)}</div><div class="iv-row"><button class="tbtn" id="iv-tr">Hide</button></div>`
         :`<div class="iv-row"><button class="tbtn" id="iv-tr">Show transcript</button></div>`}`;
     if((s.actions||[]).length){
       h+=`<div class="iv-h">Actions</div>`;
@@ -3056,6 +3042,7 @@ function renderIv(){
       if(a.status==='done') h+=`<div class="iv-ans">${escapeHtml(a.answer)}</div><div class="iv-row"><button class="tbtn" data-shareans="${escapeHtml(a.id)}">Share answer</button></div>${a.tasks?`<p class="note">${a.tasks} task${a.tasks>1?'s':''} waiting in your list for you to place.</p>`:''}`;
       h+='</div>';
     }
+    h+=`<p class="note">Send it outside One Button: <button class="link" id="iv-sharesum">the summary</button>${NATIVE&&NATIVE.shareInterview?' . <button class="link" id="iv-share">the recording file</button>':''}</p>`;
     h+=`<p class="note">${s.collected?'In your vault: '+escapeHtml(s.folder||'Interviews'):'Goes to your vault, Interviews folder, next time your laptop is on.'}</p>`;
   }
   // Redrawn while open: the same conversation keeps its place, what is typed, ticks and the cursor.
@@ -3076,7 +3063,7 @@ function renderIv(){
     SH_ADD[id]=[...new Set([...(SH_ADD[id]||[]),person])];if(open)shareOpen(id);else showToast(person+' added to who this goes to. Tap Share into a space');};
   b.querySelectorAll('[data-relcon]').forEach(x=>x.onclick=()=>connect(s.related[+x.dataset.relcon].person,true));
   if(s.status==='done'&&LIVE&&LIVE.stopped&&(LIVE.connect||[]).length){const c=LIVE.connect;LIVE.connect=[];c.forEach(x=>connect(x));}
-  const ts2=$('#iv-toshare'); if(ts2) ts2.onclick=()=>shareOpen(id);
+  if(s.status==='done')shMount(id);
   const nameSpeaker=async(k,name)=>{try{const r=await fetch(API+'/api/interview/speakername',{method:'POST',headers:obHeaders(),body:JSON.stringify({id,k,name})});const d=await r.json();if(!r.ok)throw 0;
       s.speakerNames=d.speakerNames;s.people=d.people;s.peopleBy='jay';IVS[id]=s;LS.set('ob-ivs',IVS);showToast('Speaker named: '+name);renderIv();}catch{showToast('Could not save that, try again');}};
   b.querySelectorAll('[data-spk]').forEach(x=>x.onclick=()=>nameSpeaker(x.dataset.spk,x.dataset.spn));
@@ -3214,47 +3201,49 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)vibeRefres
 var SH={id:'',pick:[],q:'',from:''},SH_ADD={};
 const shLc=x=>String(x).toLowerCase(),shAnd=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1];
 const shareTaskOf=n=>!!(n&&n.from&&n.from!=='button'&&/^Share "/.test(n.text||''));
-function shareOpen(id,file){file=file||(ivFiles().find(f=>ivId(f.name)===id)||{}).name;const s=IVS[id]||{},sure=s.peopleBy==='jay'||s.peopleBy==='voice',inIt=p=>{const sp=spOf(p);return !!(sp&&(sp.ivs||[]).includes(id));};
-  SH={id,pick:peopleOf([...(sure?s.people||[]:[]),...(SH_ADD[id]||[])]).filter(p=>!inIt(p)),q:'',from:ivOpen||''};
-  openSheet('#sheet-share');
-  $('#share-body').innerHTML=`<p class="iv-meta" style="font-size:15px;color:var(--ink)">${escapeHtml(s.title||'Conversation')}</p>
-    <div id="sh-top"></div>
-    <div class="iv-h">Find a space</div>
-    <input class="full" id="sh-q" placeholder="Search, or type a new name" aria-label="Search your spaces, or type a new name" autocomplete="off" style="min-height:44px;font-size:16px">
-    <div class="cat-row" id="sh-list" style="margin-top:10px"></div>
-    <div class="sh-go" id="sh-foot"><button class="save" id="sh-go"></button><button class="tbtn" id="sh-private">Keep private</button></div>
-    ${file&&NATIVE&&NATIVE.shareInterview?'<p class="note">Or <button class="link" id="sh-file">send the recording file to another app</button> (Telegram, email).</p>':''}`;
-  {const sf=$('#sh-file');if(sf)sf.onclick=()=>NATIVE.shareInterview(file);}
-  $('#sh-q').oninput=e=>{SH.q=e.target.value;shDraw();};
-  $('#sh-q').onkeydown=e=>{if(e.key!=='Enter')return;const n=$('#sh-list [data-shp],#sh-list [data-shnew]');if(n)n.click();};
-  $('#sh-go').onclick=shareGo;
-  $('#sh-private').onclick=()=>{shareTaskDone(id);closeSheets();if(SH.from)openIv(SH.from,ivFromList);showToast('Kept private');};
+// Sharing lives at the top of the conversation itself: who it is for, one button. The people heard
+// in it are picked already; spaces it is in show as names to open; + Someone finds or adds anyone.
+function shareOpen(id,file){file=file||(ivFiles().find(f=>ivId(f.name)===id)||{}).name||id;closeSheets(true);openIv(file,false);}
+function shMount(id){const s=IVS[id]||{},inIt=p=>{const sp=spOf(p);return !!(sp&&(sp.ivs||[]).includes(id));};
+  if(SH.id!==id)SH={id,pick:peopleOf([...(s.people||[]),...(SH_ADD[id]||[])]).filter(p=>!inIt(p)),q:'',open:false,said:''};
+  else SH.pick=peopleOf([...SH.pick,...(SH_ADD[id]||[])]).filter(p=>!inIt(p));
   shDraw();}
-function shDraw(){const id=SH.id,s=IVS[id]||{},inIt=p=>{const sp=spOf(p);return !!(sp&&(sp.ivs||[]).includes(id));},picked=p=>SH.pick.some(x=>shLc(x)===shLc(p));
-  const heard=peopleOf(s.people),top=[...heard,...SH.pick.filter(p=>!heard.some(h=>shLc(h)===shLc(p)))];
-  const chip=p=>{const done=inIt(p),on=done||picked(p);return `<button class="chip sh-chip${on?' on':''}" data-shp="${escapeHtml(p)}" aria-pressed="${on}" ${done?'disabled':''}>${escapeHtml(p)}${done?' . shared':''}</button>`;};
-  $('#sh-top').innerHTML=top.length?`<div class="iv-h">In this conversation</div><div class="cat-row">${top.map(chip).join('')}</div>`:'';
-  const q=SH.q.trim(),ql=shLc(q),all=SPACES.filter(spPerson).sort((a,b)=>(b.updated||0)-(a.updated||0));
-  const list=(q?all.filter(sp=>shLc(sp.name).includes(ql)):all.filter(sp=>sp.convs||sp.tasks)).map(sp=>sp.name).filter(n=>!top.some(t=>shLc(t)===shLc(n))).slice(0,q?24:8);
-  const fresh=q&&isPerson(q)&&!SPACES.some(sp=>shLc(sp.name)===ql)&&!top.some(t=>shLc(t)===ql);
-  $('#sh-list').innerHTML=list.map(chip).join('')+(fresh?`<button class="chip sh-chip" data-shnew="${escapeHtml(q)}">+ Start a space with ${escapeHtml(q)}</button>`:'')
-    +(q&&!list.length&&!fresh?'<p class="note" style="margin:0">No space by that name. Type their first name to start one.</p>':'')
-    +(!q&&!list.length?'<p class="note" style="margin:0">Type a name to find a space or start one.</p>':'');
-  document.querySelectorAll('#sheet-share [data-shp]').forEach(x=>x.onclick=()=>{const p=x.dataset.shp;SH.pick=picked(p)?SH.pick.filter(y=>shLc(y)!==shLc(p)):[...SH.pick,p];shDraw();});
-  document.querySelectorAll('#sheet-share [data-shnew]').forEach(x=>x.onclick=()=>{SH.pick=[...SH.pick,x.dataset.shnew];SH.q='';$('#sh-q').value='';shDraw();});
-  const go=$('#sh-go');go.disabled=!SH.pick.length;go.textContent=SH.pick.length?'Share with '+shAnd(SH.pick):'Pick who it goes to';}
-async function shareGo(){const id=SH.id,names=peopleOf(SH.pick),go=$('#sh-go');if(!names.length)return;
+function shDraw(){const box=$('#iv-shareblk');if(!box)return;const id=SH.id,s=IVS[id]||{},
+    inIt=p=>{const sp=spOf(p);return !!(sp&&(sp.ivs||[]).includes(id));},picked=p=>SH.pick.some(x=>shLc(x)===shLc(p));
+  const shared=SPACES.filter(sp=>(sp.ivs||[]).includes(id)).map(sp=>sp.name);
+  const names=[...peopleOf(s.people),...SH.pick,...shared].filter((p,i,a)=>a.findIndex(x=>shLc(x)===shLc(p))===i);
+  const chip=p=>inIt(p)?`<button class="chip sh-chip on" data-shopen="${escapeHtml(p)}" aria-label="Open your space with ${escapeHtml(p)}">${escapeHtml(p)} . in their space</button>`
+    :`<button class="chip sh-chip${picked(p)?' on':''}" data-shp="${escapeHtml(p)}" aria-pressed="${picked(p)}">${picked(p)?'&#10003; ':''}${escapeHtml(p)}</button>`;
+  const q=SH.q.trim(),ql=shLc(q),found=q?SPACES.filter(spPerson).filter(sp=>shLc(sp.name).includes(ql)&&!names.some(n=>shLc(n)===shLc(sp.name))).slice(0,8).map(sp=>sp.name):[];
+  const fresh=q&&isPerson(q)&&!SPACES.some(sp=>shLc(sp.name)===ql)&&!names.some(n=>shLc(n)===ql);
+  box.innerHTML=`<div class="iv-h" style="margin-top:8px">Who is this for</div>
+    <div class="cat-row" style="margin-bottom:8px">${names.map(chip).join('')}<button class="chip sh-chip" id="sh-more" aria-expanded="${!!SH.open}">+ Someone</button></div>
+    ${SH.open?`<input class="full" id="sh-q" placeholder="Their name" aria-label="Their name" autocomplete="off" style="min-height:44px;font-size:16px">
+      <div class="cat-row" style="margin-top:8px">${found.map(n=>`<button class="chip sh-chip" data-shadd="${escapeHtml(n)}">+ ${escapeHtml(n)}</button>`).join('')}${fresh?`<button class="chip sh-chip" data-shadd="${escapeHtml(q)}">+ ${escapeHtml(q)} (new)</button>`:''}</div>`:''}
+    ${SH.pick.length?`<button class="save" id="sh-go" style="width:100%;min-height:48px">Share with ${escapeHtml(shAnd(SH.pick))}</button>`:''}
+    ${SH.said?`<p class="note" style="color:var(--ink)">${SH.said}</p>`:''}
+    ${!shared.length&&!SH.pick.length?'<p class="note">Tap a name to share it into your space with them.</p>':''}
+    ${!shared.length?'<p class="note"><button class="link" id="sh-private">Just me, keep it private</button></p>':''}`;
+  const sq=$('#sh-q');if(sq){sq.value=SH.q;sq.oninput=()=>{SH.q=sq.value;shDraw();const n=$('#sh-q');n.focus();n.setSelectionRange(n.value.length,n.value.length);};
+    sq.onkeydown=e=>{if(e.key==='Enter'){const n=box.querySelector('[data-shadd]');if(n)n.click();}};}
+  box.querySelectorAll('[data-shp]').forEach(x=>x.onclick=()=>{const p=x.dataset.shp;SH.pick=picked(p)?SH.pick.filter(y=>shLc(y)!==shLc(p)):[...SH.pick,p];SH.said='';shDraw();});
+  box.querySelectorAll('[data-shadd]').forEach(x=>x.onclick=()=>{SH.pick=[...SH.pick,x.dataset.shadd];SH.q='';SH.open=false;shDraw();});
+  box.querySelectorAll('[data-shopen]').forEach(x=>x.onclick=()=>{const sp=spOf(x.dataset.shopen);if(sp)spOpen(sp);});
+  box.querySelectorAll('[data-shsend]').forEach(x=>x.onclick=()=>spSendPerson(x.dataset.shsend,id,x));
+  $('#sh-more').onclick=()=>{SH.open=!SH.open;shDraw();const n=$('#sh-q');if(n)n.focus();};
+  const go=$('#sh-go');if(go)go.onclick=shareGo;
+  const pv=$('#sh-private');if(pv)pv.onclick=()=>{SH.pick=[];shareTaskDone(id);if(!(s.peopleBy==='jay'))ivSetWith(id,[]);else{SH.said='Kept private.';shDraw();}};}
+async function shareGo(){const id=SH.id,s=IVS[id]||{},names=peopleOf(SH.pick),go=$('#sh-go');if(!names.length)return;
   go.disabled=true;go.textContent='Sharing...';const ok=[],unjoined=[],failed=[];
   for(const name of names){try{const r=await fetch(API+'/api/space/person',{method:'POST',headers:obHeaders(),body:JSON.stringify({name,interview:id,share:true})});
     const d=await r.json();if(!r.ok)throw 0;ok.push(name);if(!d.joined)unjoined.push(name);}catch{failed.push(name);}}
-  SH.pick=failed;delete SH_ADD[id];await spRefresh();
-  if(ok.length)shareTaskDone(id);
-  $('#sh-foot').innerHTML=`<div style="flex:1"><p class="note" style="margin:0 0 8px;color:var(--ink)">${ok.length?'Shared with '+escapeHtml(shAnd(ok))+'.':''}${failed.length?' Could not reach '+escapeHtml(shAnd(failed))+', try again.':''}</p>
-    ${unjoined.map(n=>`<div class="iv-row" style="align-items:center"><span style="flex:1">${escapeHtml(n)} has not joined yet</span><button class="tbtn" data-shsend="${escapeHtml(n)}">Send ${escapeHtml(n)} the link</button></div>`).join('')}
-    <div class="iv-row"><button class="save" id="sh-done" style="flex:1;min-height:44px">${failed.length?'Try again':'Done'}</button></div></div>`;
-  document.querySelectorAll('[data-shsend]').forEach(x=>x.onclick=()=>spSendPerson(x.dataset.shsend,id,x));
-  $('#sh-done').onclick=()=>{if(failed.length){shareOpen(id);SH.pick=failed;shDraw();return;}closeSheets();if(SH.from)openIv(SH.from,ivFromList);};
-  shDraw();}
+  SH.pick=failed;delete SH_ADD[id];
+  SH.said=(ok.length?'Shared with '+escapeHtml(shAnd(ok))+'.':'')+(failed.length?' Could not reach '+escapeHtml(shAnd(failed))+'. Tap Share again.':'')
+    +unjoined.map(n=>` <button class="link" data-shsend="${escapeHtml(n)}">Send ${escapeHtml(n)} the link</button>`).join(' .');
+  if(ok.length){shareTaskDone(id);
+    // Who it was with follows who it was shared with, unless Jay already said.
+    if(s.peopleBy!=='jay')fetch(API+'/api/interview/with',{method:'POST',headers:obHeaders(),body:JSON.stringify({id,people:peopleOf([...(s.people||[]),...ok])})}).catch(()=>{});}
+  await spRefresh();if(ivOpen&&ivId(ivOpen)===id)renderIv();else shDraw();}
 function shareTaskDone(id){let n=0;notes.forEach(t=>{if(shareTaskOf(t)&&t.from===id&&!t.done){t.done=true;t.doneAt=t.updated=Date.now();n++;}});if(n){save();renderNotes();}}
 // One share task per conversation, made once (on any device) when it is written up and in no space.
 // Conversations from before this existed are left alone.
