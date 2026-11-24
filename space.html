@@ -211,6 +211,11 @@ window.__MOMENT=(q=>q.get('c')?{c:q.get('c'),t:+q.get('t')||0}:null)(new URLSear
   <div id="mf"></div>
   </details>
 
+  <details class="sec" id="moon-wrap"><summary>Weave by the moon</summary>
+  <p class="lede">A sketch: one gathering that moves with the moon across places in the same bioregion, with One Button weaving what each place says into questions people will take on together.</p>
+  <div id="moon"></div>
+  </details>
+
   <div id="workbench" class="hidden">
   <details class="sec"><summary>Ask this space</summary>
   <p class="lede">Ask about anything said here. Private passages are never used.</p>
@@ -1357,6 +1362,18 @@ function gatherOpen(topic,FULL){
     b.style.cssText='position:fixed;top:calc(10px + env(safe-area-inset-top));right:12px;z-index:999;font:600 15px Inter,sans-serif;background:#1A1A1A;color:#fff;border:0;padding:10px 16px;min-height:44px;cursor:pointer';
     b.onclick=()=>location.replace('/');document.body.appendChild(b);}
 })();
+</script>
+<script>
+// Weave by the moon: four quarters of one lunar month, the one we are in now marked. The moon's age
+// counts from a known new moon (6 January 2000, 18:14 UTC).
+(function(){const age=((Date.now()-Date.UTC(2000,0,6,18,14))/864e5%29.53059+29.53059)%29.53059,now=Math.floor(age/29.53059*4);
+  const Q=[['New moon','Seed','Small circles meet where they live: a kitchen, a farm, a river bank, a library. Each records its conversation into its own space with One Button.'],
+    ['Waxing moon','Weave','One Button reads across the places\' spaces and draws out the questions that came up in more than one, each with the words and people behind it. Ask this space, across all your shared conversations, shows the threads.'],
+    ['Full moon','Gather','The places meet once, in person in one spot or linked up. Everyone sees the woven questions and says which they will work on, with Move forward together. Each question with takers becomes a subspace.'],
+    ['Waning moon','Tend','Small groups work on their question. Tasks land with each person, and what they find is recorded back in, so the next new moon starts from it.']];
+  const el=document.getElementById('moon');if(!el)return;
+  el.innerHTML=Q.map((q,i)=>`<div class="box"${i===now?' style="border-color:var(--ink)"':''}><span class="tag">${q[0]}${i===now?' . now':''}</span><h3 style="margin:2px 0">${q[1]}</h3><div>${q[2]}</div></div>`).join('')
+    +`<p class="tag" style="text-transform:none;letter-spacing:0;margin:6px 0 0">Next full moon in about ${Math.round((14.77-age+29.53059)%29.53059)} days.</p>`;})();
 </script>
 <script>
 // Opens the linked moment once its conversation is on the page: the words there, and the recording
