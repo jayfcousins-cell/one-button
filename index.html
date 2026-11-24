@@ -1772,6 +1772,7 @@ function renderP1(){const p=PROJ.projects.find(x=>x.id===P1.id)||P1;P1=p;$('#p1-
   const madeHere=(OFFERS.made||[]).filter(o=>o.project===p.id);
   $('#p1-body').innerHTML=`${p.sharedFrom?`<p class="note"><b>Shared by ${escapeHtml(p.sharedFrom)}.</b> Tasks here live with them; what you add carries your name. <button class="tbtn" id="p1-leave">Leave this project</button></p>`:''}
     <button class="p1-speak" id="p1-speak">${isBuild(p)?'Speak a change to this build':'Speak to this project'}</button><div class="note" id="p1-status"></div>
+    <div class="iv-row" style="gap:8px;margin:6px 0 10px;flex-wrap:wrap"><button class="tbtn" id="p1-time">Find a time to meet</button><a class="tbtn" href="groups.html" target="_blank" rel="noopener" style="text-decoration:none">All groups</a></div>
     ${p1Tasks(p,open,done)}
     ${questBoard(p)}
     ${!p.sharedFrom?`<div class="iv-row" style="align-items:center;margin:6px 0 10px"><input class="nd-when" id="p1-offer" placeholder="Offer to someone (their One Button name, e.g. simon)" aria-label="Offer this project to" style="flex:1"><button class="tbtn" id="p1-offer-go">Offer</button></div><div class="note" id="p1-offer-note"></div>
@@ -1797,6 +1798,12 @@ function renderP1(){const p=PROJ.projects.find(x=>x.id===P1.id)||P1;P1=p;$('#p1-
   const of=$('#p1-offer'),og=$('#p1-offer-go');const offer=async()=>{const to=of.value.trim().toLowerCase(),nt=$('#p1-offer-note');if(!to){nt.textContent='Type their One Button name first';return;}if(!p.id){nt.textContent='Save the project first (set a status), then offer it';return;}
     og.disabled=true;nt.textContent='Offering...';try{const o=await shareCall('offer',{project:p.id,to});showToast('Offered to '+o.to+'; it reaches them when they next open One Button');of.value='';await projRefresh();renderP1();}catch(e){nt.textContent='Could not offer it: '+(e.message||'no reply');og.disabled=false;}};
   if(of){of.onchange=offer;og.onclick=offer;}
+  // the group calendar for this project: its own team, or its parent's with this subproject as a topic
+  $('#p1-time').onclick=async()=>{const b=$('#p1-time'),w=window.open('','_blank');b.disabled=true;b.textContent='Opening';
+    const chain=[],seen=new Set();let x=p;while(x&&!seen.has(x.id)&&chain.length<8){seen.add(x.id);chain.push({id:x.id,name:x.name,people:x.people||[]});x=x.parent?PROJ.projects.find(y=>y.id===x.parent):null}
+    try{const r=await fetch(API+'/api/team/project',{method:'POST',headers:obHeaders(),body:JSON.stringify({chain})}),d=await r.json();if(!r.ok)throw new Error(d.error||r.status);
+      if(w)w.location=d.url;else location.href=d.url;b.textContent='Find a time to meet'}
+    catch(e){if(w)w.close();b.textContent='Could not open: '+String(e.message||e)}b.disabled=false};
   $('#p1-speak').onclick=()=>speakOnce($('#p1-status'),async t=>{try{const a=await speakToProject(p,t);$('#p1-status').textContent=a.kind==='app'?'Sent. Claude will make it and put it live.':'Sent to Claude.';}catch{$('#p1-status').textContent='Could not send it';}});
   b.querySelectorAll('[data-st]').forEach(x=>x.onclick=async()=>{await projSave({...p,status:x.dataset.st});renderP1();});
   $('#p1-main').onchange=e=>projSave({...p,main:e.target.checked});
@@ -3481,10 +3488,11 @@ function tapOrTilt(el,single,busy){
 // The choice, over everything (the lock screen too): one tap, then the camera.
 function pickPhotoKind(){let box=$('#pk');
   if(!box){box=document.createElement('div');box.id='pk';box.className='vf pick';
-    box.innerHTML=`<div class="pick-t">What is the photo of?</div><button class="pk-b go" id="pk-task">A receipt, a sketch or a thing to do</button><button class="pk-b" id="pk-have">The fridge or a cupboard: stock the pantry</button><button class="pk-b" id="pk-plant">A plant: Plant Scout with Maja and Mojo</button><button class="pk-b" id="pk-plants">Plant collection</button><button class="pk-b" id="pk-tt">A timetable screenshot: into my calendar</button><button class="pk-b" id="pk-x" style="border-color:transparent">Cancel</button>`;
+    box.innerHTML=`<div class="pick-t">What is the photo of?</div><button class="pk-b go" id="pk-task">A receipt, a sketch or a thing to do</button><button class="pk-b" id="pk-have">The fridge or a cupboard: stock the pantry</button><button class="pk-b" id="pk-market">Fruit and veg at the grocer: in season, local, how to cook</button><button class="pk-b" id="pk-plant">A plant: Plant Scout with Maja and Mojo</button><button class="pk-b" id="pk-plants">Plant collection</button><button class="pk-b" id="pk-tt">A timetable screenshot: into my calendar</button><button class="pk-b" id="pk-x" style="border-color:transparent">Cancel</button>`;
     document.body.appendChild(box);
     $('#pk-task').onclick=()=>{box.classList.remove('on');takePhoto('task');};
     $('#pk-have').onclick=()=>{box.classList.remove('on');takePhoto('pantry');};
+    $('#pk-market').onclick=()=>{box.classList.remove('on');takePhoto('market');};
     $('#pk-plant').onclick=()=>{box.classList.remove('on');takePhoto('plant');};
     $('#pk-plants').onclick=()=>{box.classList.remove('on');plantCollection();};
     $('#pk-tt').onclick=()=>{box.classList.remove('on');ttPick();};
@@ -3528,6 +3536,7 @@ async function sendPhoto(blob){camBusy=Date.now();try{await sendPhotoNow(blob);}
 async function sendPhotoNow(blob){
   if(camKind==='pantry'){await sendPantryPhoto(blob);camBusy=false;return;}
   if(camKind==='plant'){await sendPlantPhoto(blob);camBusy=false;return;}
+  if(camKind==='market'){await sendMarketPhoto(blob);camBusy=false;return;}
   camSay('Reading the photo...');
   const into=PHOTO_INTO;PHOTO_INTO=null;
   try{const r=await fetch(API+'/api/photo?mime=image/jpeg'+(camKind==='auto'?'&auto=1':'')+(into?'&space='+encodeURIComponent(into.slug)+'&topic='+encodeURIComponent(into.topic):''),{method:'POST',headers:{'Content-Type':'image/jpeg','x-ob-key':obKey()},body:blob});
@@ -3737,6 +3746,21 @@ function renderPantrySeen(){result.classList.add('show');rActs.innerHTML='';rLab
   addAct('Another photo','alt',()=>takePhoto('pantry'));
   addAct('Forget these','alt',()=>{PANTRY_SEEN=[];result.classList.remove('show');});
   result.scrollIntoView({behavior:'smooth',block:'nearest'});}
+// Fruit and veg at the grocer: the server says what is in season and likely local where Jay is
+// (the Plant Scout place), and the most regenerative way to cook it.
+async function sendMarketPhoto(blob){camSay('Looking at the fruit and veg...');
+  try{const r=await fetch(API+'/api/photo/market?mime=image/jpeg&place='+encodeURIComponent(plantPlace()),{method:'POST',headers:{'Content-Type':'image/jpeg','x-ob-key':obKey()},body:blob});
+    const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.text||d.error||'failed');
+    if(!(d.items||[]).length){camSay(d.text||'Could not make out any fruit or veg in that photo');return;}
+    if(lock.classList.contains('on'))hideLock();closeSheets();PHOTOS=null;
+    const tag=x=>(x.season==='in'?'in season':x.season==='out'?'out of season':'season unsure')+', '+(x.local==='likely'?'likely local':x.local==='unlikely'?'likely brought in':'local unsure');
+    result.classList.add('show');rActs.innerHTML='';rLabel.textContent='at the grocer . '+plantPlace();
+    rBody.innerHTML=d.items.map(x=>`<p><b>${escapeHtml(x.name)}</b> <span class="iv-tag">${escapeHtml(tag(x))}</span>${x.why?'<br>'+escapeHtml(x.why):''}</p>`).join('')
+      +(d.cook?`<p><b>Cooking it well</b><br>${escapeHtml(d.cook).replace(/\n/g,'<br>')}</p>`:'')
+      +((d.recipes||[]).length?`<p><b>Recipes</b><br>${d.recipes.map(escapeHtml).join('<br>')}</p>`:'');
+    addAct('Another photo','alt',()=>takePhoto('market'));
+    result.scrollIntoView({behavior:'smooth',block:'nearest'});}
+  catch(e){camSay('Could not read the photo: '+(e.message||'try again'));}}
 // The page's own viewfinder: live camera, one Take button, one Close.
 let vfStream=null;
 async function openViewfinder(){if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){camSay('No camera here');return;}

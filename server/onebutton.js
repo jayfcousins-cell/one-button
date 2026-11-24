@@ -1095,6 +1095,7 @@ function tmClean(p, old) { // what a person may set about themselves
     dates: (Array.isArray(p.dates) ? p.dates : old.dates || []).slice(0, 60).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d.from))
       .map((d) => ({ from: d.from, to: /^\d{4}-\d{2}-\d{2}$/.test(d.to) && d.to >= d.from ? d.to : d.from, start: hm(d.start, "00:00"), end: hm(d.end, "24:00"), l: lvl(d.l), why: s(d.why, 80) })),
     cal: { kind, ref: p.cal ? s(p.cal.ref, 400) : (old.cal || {}).ref || "" },
+    more: (Array.isArray(p.more) ? p.more : old.more || []).slice(0, 4).map((c) => ({ kind: ["google", "calendly", "ics"].includes(c && c.kind) ? c.kind : "ics", ref: s(c && c.ref, 400), label: s(c && c.label, 40) })).filter((c) => c.ref), // more calendars, e.g. a day job's free/busy feed
     email: p.email === undefined ? old.email || "" : (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s(p.email, 120)) ? s(p.email, 120) : ""), place: p.place === undefined ? old.place || null : tmPlace(p.place) };
 }
 // A calendar feed (.ics): its events as busy times, with simple daily and weekly repeats.
@@ -1195,8 +1196,16 @@ function tmGid(ref) {
   m = r.match(/[?&]cid=([^&#]+)/i); if (m) { try { const v = Buffer.from(decodeURIComponent(m[1]), "base64").toString("utf8"); if (v.includes("@")) return v; } catch (e) { /* not base64 */ } return decodeURIComponent(m[1]); }
   m = r.match(/\/ical\/([^/]+)\/public\//i); return m ? decodeURIComponent(m[1]) : "";
 }
-async function tmSrc(p, t0, t1) { // -> { ok, why, busy, open }: open is set when only some windows are offered (Calendly)
-  let c = p.cal || {}; const gid = c.kind === "ics" ? tmGid(c.ref) : ""; if (gid) c = { kind: "google", ref: gid };
+async function tmSrc(p, t0, t1) { // every calendar a person has, as one: busy when any of them is
+  const cs = [p.cal || {}, ...(p.more || [])].filter((c) => c.kind);
+  if (cs.length < 2) return tmSrc1(p, cs[0] || {}, t0, t1);
+  const outs = await Promise.all(cs.map((c) => tmSrc1(p, c, t0, t1))), good = outs.filter((o) => o.ok);
+  if (!good.length) return outs[0];
+  const bad = outs.findIndex((o) => !o.ok);
+  return { ok: true, why: bad < 0 ? "" : `${cs[bad].label || "one calendar"}: ${outs[bad].why}`, busy: good.flatMap((o) => o.busy), open: (good.find((o) => o.open) || {}).open || null };
+}
+async function tmSrc1(p, c0, t0, t1) { // -> { ok, why, busy, open }: open is set when only some windows are offered (Calendly)
+  let c = c0 || {}; const gid = c.kind === "ics" ? tmGid(c.ref) : ""; if (gid) c = { kind: "google", ref: gid };
   const key = p.id + "|" + c.kind + "|" + c.ref, hit = tmSrcCache.get(key);
   if (hit && Date.now() - hit.at < 5 * 6e4) return hit.out;
   const out = { ok: false, why: c.kind ? "" : "no calendar connected", busy: [], open: null };
@@ -1252,10 +1261,65 @@ async function tmPerson(k) {
   const s = await tpCol().doc(id).get(); return s.exists && tmSame(tok, s.data().token) ? s.data() : null;
 }
 const tmMail = (p) => p.email || (p.cal && p.cal.kind === "google" && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(p.cal.ref || "") ? p.cal.ref : "") || (p.jay ? BK_FROM : "");
-const tmPublic = (p) => ({ email: p.email || "", id: p.id, name: p.name, tz: p.tz, from: p.from, to: p.to, days: p.days, notes: p.notes || "", rules: p.rules || [], dates: p.dates || [], cal: { kind: (p.cal || {}).kind || "", ref: (p.cal || {}).ref || "" }, jay: !!p.jay, first: !!p.first, place: p.place || null });
+const tmPublic = (p) => ({ email: p.email || "", id: p.id, name: p.name, tz: p.tz, from: p.from, to: p.to, days: p.days, notes: p.notes || "", rules: p.rules || [], dates: p.dates || [], cal: { kind: (p.cal || {}).kind || "", ref: (p.cal || {}).ref || "" }, jay: !!p.jay, first: !!p.first, place: p.place || null, more: p.more || [], off: !!p.off, linked: p.link ? p.linkTeam || "another group" : "" });
+/* One calendar, many groups: a row (or a space's timePeople entry) with link points at the person's first row,
+ * which holds their calendars, hours, regular times, dates and place. The row keeps its own name, whether this
+ * group comes first, and whether they share with it at all (off). */
+async function tmResolve(p) {
+  if (!p || !p.link) return p;
+  const s = await tpCol().doc(p.link).get(); if (!s.exists) return { ...p, link: "", pending: true };
+  const src = s.data(), tm = (await tmCol().doc(src.team).get()).data() || {};
+  return { ...src, id: p.id, token: p.token, team: p.team, name: p.name || src.name, first: !!p.first, off: !!p.off, jay: !!p.jay, link: p.link, linkTeam: tm.name || src.team, pending: false };
+}
+async function tmLinkKey(from, rowId) { // the person's own link from another group -> the row that holds their calendar
+  const k = String(from || "").match(/tp[a-z0-9]{4,20}\.[\w-]+/); const src = k ? await tmPerson(k[0]) : null;
+  if (!src) return [null, "That link from your other group is not valid. Copy it from that group's page, under your name."];
+  const root = src.link || src.id; if (root === rowId) return [null, "That is this group's own link."];
+  if (src.jay) return [null, "Jay's times come from his booking rules."];
+  return [root, ""];
+}
+/* The wider network: everyone across the groups, once each. Relational: you see someone's times only when they
+ * share them with you; you choose who sees yours. Shares live in netShares, one doc per person: { to: [people] }.
+ * A person is their first row (link root), or "jay" for Jay. */
+const netCol = () => listRef().collection("netShares");
+const tmRootOf = (p) => (p.jay ? "jay" : p.link || p.id);
+async function tmRoots() {
+  const roots = new Map();
+  for (const d of (await tmCol().get()).docs) {
+    const tm = d.data();
+    for (const x of await Promise.all((tm.members || []).map((m) => tpCol().doc(m).get()))) {
+      if (!x.exists) continue; const p = x.data(); if (p.pending || p.mergedInto) continue;
+      const root = tmRootOf(p); if (!roots.has(root)) roots.set(root, { root, row: null, name: "", teams: new Set() });
+      const r = roots.get(root); r.teams.add(tm.name);
+      if (!p.link && !r.row) { r.row = p; r.name = String(p.name || "").replace(/\s*\(.*\)\s*$/, ""); }
+    }
+  }
+  for (const r of roots.values()) if (!r.row) { const x = await tpCol().doc(r.root).get(); if (x.exists) { r.row = x.data(); r.name = String(r.row.name || "").replace(/\s*\(.*\)\s*$/, ""); } }
+  return [...roots.values()].filter((r) => r.row);
+}
+async function tmNet(body) {
+  const me0 = await tmPerson(body.k); if (!me0) return [404, { error: "This page does not know who you are yet. Open it from the Your network button on your own group page, or from One Button: groups.html." }];
+  const mine = tmRootOf(me0), all = await tmRoots(), shares = new Map((await netCol().get()).docs.map((d) => [d.id, d.data().to || []]));
+  const iShare = new Set(shares.get(mine) || []), me = all.find((r) => r.root === mine) || { teams: new Set() };
+  const withMe = (r) => (shares.get(r.root) || []).includes(mine);
+  const ppl = await Promise.all(all.filter((r) => r.root === mine || withMe(r)).map(async (r) => ({ ...(await tmResolve(r.row)), id: "n_" + r.root, name: r.root === mine ? r.name + " (you)" : r.name, first: false, off: false })));
+  const { rows } = await tmRows(ppl, { name: "Network", first: "" });
+  const people = all.filter((r) => r.root !== mine).map((r) => ({ id: r.root, name: r.name, common: [...r.teams].filter((t) => me.teams.has(t)), theyShare: withMe(r), iShare: iShare.has(r.root) }))
+    .filter((x) => x.common.length || x.theyShare || x.iShare).sort((a, b) => (b.theyShare - a.theyShare) || (b.iShare - a.iShare) || a.name.localeCompare(b.name));
+  return [200, { name: "Your network", id: "net", rows, moments: [], topics: [], net: { me: mine, people } }];
+}
+async function tmNetShare(body) {
+  const me0 = await tmPerson(body.k); if (!me0) return [404, { error: "This page does not know who you are yet. Open it from the Your network button on your own group page, or from One Button: groups.html." }];
+  const mine = tmRootOf(me0), to = String(body.to || "");
+  if (!to || to === mine || !(await tmRoots()).some((r) => r.root === to)) return [404, { error: "Not in your network." }];
+  const ref = netCol().doc(mine), cur = ((await ref.get()).data() || {}).to || [];
+  await ref.set({ to: body.on ? [...new Set([...cur, to])].slice(0, 300) : cur.filter((x) => x !== to), at: Date.now() });
+  return [200, { ok: true }];
+}
 async function tmView(body) {
+  if (body.t === "net") return tmNet(body);
   const tm = await tmFind(body.t); if (!tm) return [404, { error: "That team link is not valid." }];
-  const ppl = (await Promise.all((tm.members || []).map((id) => tpCol().doc(id).get()))).filter((s) => s.exists).map((s) => s.data());
+  const ppl = await Promise.all((await Promise.all((tm.members || []).map((id) => tpCol().doc(id).get()))).filter((s) => s.exists).map((s) => tmResolve(s.data())));
   const { rows, t0, t1 } = await tmRows(ppl, tm);
   // calendars laid over the whole team, like auspicious moments
   const moments = [];
@@ -1278,8 +1342,8 @@ async function tmRows(ppl, tm) {
         if (l === "x" && w === "already booked" && tm.first) { const on = ev.filter((e) => e.s < t + BK_STEP && e.e > t); if (on.length && !on.some((e) => mine.test(e.t))) [l, w] = ["u", `booked, can move for ${tm.name.replace(/ team$/i, "")}`]; }
         push(t, l, l === "p" ? "with the kids" : w);
       }
-    } else if (p.pending) { // a place kept for someone who has not added a calendar yet
-      rows.push({ id: p.id, name: p.name, tz: p.tz || "UTC", notes: "", cal: "", calWhy: "", pending: true, runs: [], mail: !!tmMail(p) }); continue;
+    } else if (p.pending || p.off) { // a place kept for someone who has not added a calendar yet, or who does not share with this group
+      rows.push({ id: p.id, name: p.name, tz: p.tz || "UTC", notes: "", cal: "", calWhy: p.off ? "not sharing with this group" : "", pending: !p.off, off: !!p.off, runs: [], mail: !!tmMail(p) }); continue;
     } else {
       let src = await tmSrc(p, t0, t1);
       // busy times Jay copied in from his own view of their calendar, until they share it with One Button
@@ -1303,8 +1367,8 @@ async function spTime(req, body, visitor) {
   const s = await spaceRef(slug).get(); if (!s.exists) return [404, { error: "no such space" }];
   const actor = await actorFor(req, body, slug, visitor), host = actor.label === "Jay";
   const other = pidOf(s.data().person || ""), label = s.data().name || other;
-  const mine = host ? null : (await timeCol().doc(actor.id).get()).data() || null;
-  const theirs = host ? (await timeCol().doc(other).get()).data() || null : mine;
+  const mine = host ? null : await tmResolve((await timeCol().doc(actor.id).get()).data() || null);
+  const theirs = host ? await tmResolve((await timeCol().doc(other).get()).data() || null) : mine;
   const jay = { id: "jay", name: "Jay", tz: BK_DEFAULT.tz, jay: true };
   const them = theirs ? { ...theirs, id: other, name: theirs.name || label } : { id: other, name: label, tz: "UTC", pending: true };
   const { rows } = await tmRows([jay, them], { name: label, first: "" });
@@ -1314,7 +1378,18 @@ async function spTimeMe(req, body, visitor) { // the person in the space saves t
   const slug = String(body.slug || ""); if (!SLUG_RE.test(slug)) return [400, { error: "bad space" }];
   const actor = await actorFor(req, body, slug, visitor);
   if (actor.label === "Jay") return [400, { error: "Your times come from your booking rules and Google Calendar." }];
-  const ref = timeCol().doc(actor.id), old = (await ref.get()).data() || { name: actor.label };
+  const ref = timeCol().doc(actor.id), old0 = (await ref.get()).data() || { name: actor.label };
+  if (body.from !== undefined) { // use the calendar they already keep in a team, or go back to their own
+    let root = ""; if (body.from) { const [r, err] = await tmLinkKey(body.from, ""); if (!r) return [400, { error: err }]; root = r; }
+    await ref.set({ ...old0, link: root, updated: Date.now() });
+    const me = await tmResolve({ ...old0, link: root }); return [200, { me: { ...tmPublic({ ...me, id: actor.id }), set: true }, text: "Saved.", check: await tmCheck(me) }];
+  }
+  const old = await tmResolve(old0);
+  if (old0.link) {
+    const clean = tmClean({ ...(body.profile || {}), first: undefined }, old); delete clean.name; delete clean.first;
+    await tpCol().doc(old0.link).update({ ...clean, updated: Date.now() });
+    const me = { ...old, ...clean }; return [200, { me: { ...tmPublic({ ...me, id: actor.id }), set: true }, text: "Saved.", check: await tmCheck(me) }];
+  }
   const clean = tmClean(body.profile || {}, old), p = { ...old, ...clean, id: actor.id, updated: Date.now() };
   await ref.set(p);
   return [200, { me: { ...tmPublic(p), set: true }, text: "Saved.", check: await tmCheck(p) }];
@@ -1339,17 +1414,40 @@ async function tmClaim(body) {
   const id = String(body.id || ""); if (!(tm.members || []).includes(id)) return [404, { error: "Not on this team." }];
   const ref = tpCol().doc(id), s = await ref.get(), p = s.exists ? s.data() : null;
   if (!p || !p.pending) return [409, { error: "This place has already been taken. Use your own link to change it." }];
+  if (body.from) {
+    const [root, err] = await tmLinkKey(body.from, id); if (!root) return [400, { error: err }];
+    await ref.update({ link: root, pending: false, claimed: Date.now(), cal: { kind: "", ref: "" } });
+    const me = await tmResolve({ ...p, link: root, pending: false });
+    return [200, { k: `${p.id}.${p.token}`, me: tmPublic(me), check: await tmCheck(me) }];
+  }
   const clean = tmClean({ name: body.name || p.name, tz: body.tz, cal: body.cal }, p);
   await ref.update({ ...clean, pending: false, claimed: Date.now() });
   return [200, { k: `${p.id}.${p.token}`, me: tmPublic({ ...p, ...clean, pending: false }), check: await tmCheck({ ...p, ...clean }) }];
 }
 async function tmMe(body) {
-  const p = await tmPerson(body.k); if (!p) return [404, { error: "That personal link is not valid." }];
+  const p0 = await tmPerson(body.k); if (!p0) return [404, { error: "That personal link is not valid." }];
+  if (body.from !== undefined) { // switch this row to the calendar kept in another group, or back to its own ("")
+    if (p0.jay) return [400, { error: "Your times come from your booking rules." }];
+    let root = ""; if (body.from) { const [r, err] = await tmLinkKey(body.from, p0.id); if (!r) return [400, { error: err }]; root = r; }
+    await tpCol().doc(p0.id).update({ link: root, pending: false });
+    const me = await tmResolve({ ...p0, link: root, pending: false }); return [200, { me: tmPublic(me), text: "Saved.", check: await tmCheck(me) }];
+  }
+  const p = await tmResolve(p0);
   if (body.profile === undefined) return [200, { me: tmPublic(p) }];
+  const pr = body.profile || {}, row = {};
+  if (pr.off !== undefined) row.off = !!pr.off;
+  if (p0.link) {
+    if (pr.first !== undefined) row.first = !!pr.first;
+    if (pr.name) row.name = String(pr.name).trim().slice(0, 60);
+    const clean = tmClean({ ...pr, name: undefined, first: undefined }, p); delete clean.name; delete clean.first;
+    await tpCol().doc(p0.link).update({ ...clean, updated: Date.now() });
+    if (Object.keys(row).length) await tpCol().doc(p0.id).update(row);
+    const me = { ...p, ...clean, ...row }; return [200, { me: tmPublic(me), text: "Saved.", check: await tmCheck(me) }];
+  }
   const clean = tmClean(body.profile || {}, p), keep = p.jay ? { name: clean.name, notes: clean.notes, place: clean.place } : clean; // Jay's timings come from his booking rules
   if (p.pending && !p.jay) keep.pending = false; // saving their own timings takes the place they were kept
-  await tpCol().doc(p.id).update({ ...keep, updated: Date.now() });
-  return [200, { me: tmPublic({ ...p, ...keep }), text: "Saved.", check: await tmCheck({ ...p, ...keep }) }];
+  await tpCol().doc(p.id).update({ ...keep, ...row, updated: Date.now() });
+  return [200, { me: tmPublic({ ...p, ...keep, ...row }), text: "Saved.", check: await tmCheck({ ...p, ...keep }) }];
 }
 /* Topics: who a subject needs, and who is welcome. Saved on the team so the same topic finds its people next time.
  * Anyone on the team (with their own link) can add or change one. */
@@ -1374,7 +1472,7 @@ async function tmInvite(body) {
   const title = String(body.title || "").trim().slice(0, 120) || `${tm.name} call`, about = String(body.about || "").trim().slice(0, 1000);
   const want = (a) => (Array.isArray(a) ? a : []).map(String).filter((x) => (tm.members || []).includes(x));
   const need = want(body.need), welcome = want(body.welcome).filter((x) => !need.includes(x));
-  const ppl = (await Promise.all([...need, ...welcome].map((id) => tpCol().doc(id).get()))).filter((x) => x.exists).map((x) => x.data());
+  const ppl = await Promise.all((await Promise.all([...need, ...welcome].map((id) => tpCol().doc(id).get()))).filter((x) => x.exists).map((x) => tmResolve(x.data())));
   const guests = ppl.filter((p) => !p.jay).map((p) => ({ name: p.name, mail: tmMail(p), opt: welcome.includes(p.id) }));
   const noMail = guests.filter((g) => !g.mail).map((g) => g.name), go = guests.filter((g) => g.mail);
   if (!go.length) return [400, { error: "Nobody picked has an email for invitations yet." + (noMail.length ? " Missing: " + noMail.join(", ") + "." : "") }];
@@ -1423,6 +1521,48 @@ async function tmNew(body) {
   const base = BK_PAGE + "team/";
   return [200, { name, team: `${base}?t=${slug}.${tm.token}`, mine: `${base}?t=${slug}.${tm.token}&me=${mine}.${myTok}` }];
 }
+// Jay starts a group from One Button: his own row from any group comes along, the names wait for their calendars.
+async function tmCreate(body) {
+  const jr = (await tpCol().where("jay", "==", true).get()).docs.map((d) => d.data()).find((p) => !p.pending && !p.mergedInto);
+  if (!jr) return [404, { error: "Open one of your groups once first." }];
+  return tmNew({ k: `${jr.id}.${jr.token}`, name: body.name, people: body.people });
+}
+const tmUrl = (tm, jr) => BK_PAGE + `team/?t=${tm.id}.${tm.token}` + (jr ? `&me=${jr.id}.${jr.token}` : "");
+async function tmGroups() { // every group, who shares, who still has to add a calendar
+  const out = [];
+  for (const d of (await tmCol().get()).docs) {
+    const tm = d.data(), ppl = (await Promise.all((tm.members || []).map((m) => tpCol().doc(m).get()))).filter((x) => x.exists).map((x) => x.data());
+    out.push({ id: tm.id, name: tm.name, url: tmUrl(tm, ppl.find((p) => p.jay)), projects: tm.projects || [], created: tm.created || 0,
+      people: ppl.filter((p) => !p.jay).map((p) => ({ name: p.name, state: p.off ? "off" : p.pending ? "waiting" : p.link ? "linked" : "own" })) });
+  }
+  const jk = (out.find((g) => /&me=/.test(g.url)) || {}).url; // Jay's own link in any group opens his network
+  return [200, { groups: out.sort((a, b) => (b.created || 0) - (a.created || 0)), net: jk ? BK_PAGE + "team/?t=net&me=" + new URL(jk).searchParams.get("me") : "" }];
+}
+// "Find a time" on a One Button project: chain is the project, then its parent, up to the top one.
+// The nearest project tied to a team opens that team; a subproject becomes a topic there, needing its people.
+async function tmProject(body) {
+  const chain = (Array.isArray(body.chain) ? body.chain : []).slice(0, 8).map((x) => ({ id: String(x.id || ""), name: String(x.name || "").trim().slice(0, 60),
+    people: (Array.isArray(x.people) ? x.people : []).map((n) => String(n || "").trim().slice(0, 60)).filter((n) => n && !/^(jay|me)$/i.test(n)).slice(0, 30) }))
+    .filter((x) => /^p[a-z0-9]{4,20}$/.test(x.id) && x.name);
+  if (!chain.length) return [400, { error: "no project" }];
+  const teams = (await tmCol().where("projects", "array-contains-any", chain.map((x) => x.id)).get()).docs.map((d) => d.data());
+  let tm = null; for (const x of chain) { tm = teams.find((t) => (t.projects || []).includes(x.id)); if (tm) break; }
+  if (!tm) { // the top project gets its own team, with Jay and its people
+    const top = chain[chain.length - 1], id = (top.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 20) || "group") + "-" + Math.random().toString(36).slice(2, 6);
+    await tmAdmin({ id, name: top.name, people: [{ name: "Jay", jay: true }, ...top.people.map((name) => ({ name, pending: true }))] });
+    const ref = tmCol().doc(id); await ref.update({ projects: [top.id] }); tm = (await ref.get()).data();
+  }
+  const ppl = (await Promise.all((tm.members || []).map((m) => tpCol().doc(m).get()))).filter((x) => x.exists).map((x) => x.data());
+  const here = chain[0]; let topic = "";
+  if (!(tm.projects || []).includes(here.id)) { // a subproject: its topic needs the people on it who are on the team
+    topic = here.name; const low = here.people.map((n) => n.toLowerCase());
+    if (!(tm.topics || []).some((t) => t.name.toLowerCase() === topic.toLowerCase())) {
+      const need = ppl.filter((p) => low.includes(String(p.name).toLowerCase()) || low.includes(String(p.name).split(/[\s(]/)[0].toLowerCase())).map((p) => p.id);
+      await tmCol().doc(tm.id).update({ topics: [{ name: topic, need, welcome: [], by: "Jay", at: Date.now() }, ...(tm.topics || [])].slice(0, 30) });
+    }
+  }
+  return [200, { name: tm.name, url: tmUrl(tm, ppl.find((p) => p.jay)) + (topic ? "&topic=" + encodeURIComponent(topic) : ""), topic }];
+}
 // Jay sets up a team once with his key; it returns the team link and each person's private edit link.
 async function tmAdmin(body) {
   const id = String(body.id || "").toLowerCase(); if (!/^[a-z0-9-]{2,30}$/.test(id)) return [400, { error: "bad team id" }];
@@ -1443,6 +1583,16 @@ async function tmAdmin(body) {
     if (Array.isArray(u.busy)) patch.snap = { at: Date.now(), busy: u.busy.filter((b) => Array.isArray(b) && b[1] > b[0]).slice(0, 600).map((b) => [Number(b[0]), Number(b[1])]) };
     await hit.ref.update(patch);
   }
+  // merge: {into, from} by name; from's calendar becomes one of into's calendars, and from leaves the team
+  for (const g of Array.isArray(body.merge) ? body.merge : []) {
+    const all = (await Promise.all(tm.members.map((m) => tpCol().doc(m).get()))).filter((x) => x.exists);
+    const a = all.find((x) => x.data().name === g.into), b = all.find((x) => x.data().name === g.from); if (!a || !b || a.id === b.id) continue;
+    const ad = a.data(), bc = b.data().cal || {}, add = [...(bc.ref ? [{ kind: bc.kind || "ics", ref: bc.ref, label: String(g.label || g.from).slice(0, 40) }] : []), ...(b.data().more || [])];
+    if (ad.pending && add.length) await a.ref.update({ pending: false, cal: { kind: add[0].kind, ref: add[0].ref }, more: add.slice(1, 5) });
+    else await a.ref.update({ more: [...(ad.more || []), ...add].slice(0, 4) });
+    tm.members = tm.members.filter((m) => m !== b.id); await b.ref.update({ mergedInto: a.id });
+  }
+  if (Array.isArray(body.projects)) tm.projects = body.projects.map(String).filter((x) => /^p[a-z0-9]{4,20}$/.test(x)).slice(0, 10);
   if (typeof body.first === "string") tm.first = body.first.slice(0, 40); // meetings with this word stay fixed; Jay's others can move for this team
   if (Array.isArray(body.overlays)) tm.overlays = body.overlays.filter((o) => o && /^[^\s/]+@[^\s/]+$/.test(o.id || "")).slice(0, 5).map((o) => ({ id: o.id, name: String(o.name || "").slice(0, 40), at: tmPlace(o.at) })); // at: the place the moments were worked out for
   await ref.set(tm);
@@ -1509,6 +1659,38 @@ async function photoPantry(req) {
   try { const id = "ph" + Date.now().toString(36); await photoFile(id).save(buf, { contentType: mime, resumable: false });
     await listRef().collection("photos").doc(id).set({ id, created: Date.now(), mime, kind: "pantry", title: "Pantry photo", text: items.map((i) => i.text).join(", ").slice(0, 2000), items, collected: false }); } catch {}
   return [200, { items, text: items.length ? items.length + " things seen" : "Could not make out any food in that photo" }];
+}
+// Fruit and veg on a grocer's stall: what is in season here this month, what is likely grown
+// nearby, and the most regenerative way to cook it. The photo is kept like every photo.
+const MARKET_SYS = `You look at a photo of fruit and vegetables at a grocer or market stall. Name each kind you can actually see, once. For the place and month I give, say whether it is in season there, whether it is likely grown locally or brought in from far away, and why in a few words. Then say the most regenerative way to cook and eat what is in season and local: whole-fruit use, peels and scraps, preserving any glut, and what goes to compost. Plain English, short, no dashes. Reply with JSON only:
+{"items": [{"name": "the fruit or vegetable", "season": "in | out | unsure", "local": "likely | unlikely | unsure", "why": "a few words"}],
+ "cook": "three to six short lines, one idea per line, starting with what to buy",
+ "recipes": ["two or three simple recipe names using the in-season local things"]}
+Leave out anything you cannot make out. Never invent items.`;
+async function photoMarket(req) {
+  const buf = req.rawBody;
+  if (!buf || !buf.length) return [400, { error: "no photo", text: "No photo arrived" }];
+  if (buf.length > PHOTO_MAX) return [413, { error: "too big", text: "Photo too big (over 8 MB)" }];
+  const mime = /^image\/(jpeg|png|webp)$/.test(String(req.query.mime || "")) ? String(req.query.mime) : "image/jpeg";
+  const place = String(req.query.place || "Dahab, South Sinai, Egypt").slice(0, 120);
+  const month = new Date().toLocaleDateString("en-GB", { month: "long" });
+  const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + OPENROUTER_KEY.value() },
+    body: JSON.stringify({ model: CHAT_MODEL, max_tokens: 1500, messages: [
+      { role: "system", content: MARKET_SYS },
+      { role: "user", content: [{ type: "image_url", image_url: { url: `data:${mime};base64,${buf.toString("base64")}` } }, { type: "text", text: `I am at a grocer in ${place}. It is ${month}.` }] }] }),
+  });
+  const d = await r.json().catch(() => ({}));
+  const seen = r.ok ? parseJSON(d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) : null;
+  const oneOf = (v, ok) => ok.includes(v) ? v : "unsure";
+  const items = (Array.isArray(seen && seen.items) ? seen.items : []).slice(0, 40)
+    .map((i) => ({ name: String((i && i.name) || "").trim().slice(0, 80), season: oneOf(i && i.season, ["in", "out"]), local: oneOf(i && i.local, ["likely", "unlikely"]), why: String((i && i.why) || "").slice(0, 160) })).filter((i) => i.name);
+  const cook = String((seen && seen.cook) || "").slice(0, 1500);
+  const recipes = (Array.isArray(seen && seen.recipes) ? seen.recipes : []).slice(0, 4).map((x) => String(x).slice(0, 120)).filter(Boolean);
+  try { const id = "ph" + Date.now().toString(36); await photoFile(id).save(buf, { contentType: mime, resumable: false });
+    await listRef().collection("photos").doc(id).set({ id, created: Date.now(), mime, kind: "market", title: "Grocer photo", text: [items.map((i) => i.name).join(", "), cook].filter(Boolean).join("\n").slice(0, 2000), collected: false }); } catch {}
+  return [200, { items, cook, recipes, text: items.length ? items.length + " kinds seen" : "Could not make out any fruit or veg in that photo" }];
 }
 
 async function photo(req) {
@@ -5126,11 +5308,11 @@ exports.oneButton = onRequest(
       return;
     }
     // Team time: read with the team link, join, and each person edits their own timings with a private link.
-    const tmr = req.path.match(/\/team\/(view|join|me|claim|new|topic|invite)$/);
+    const tmr = req.path.match(/\/team\/(view|join|me|claim|new|topic|invite|netshare)$/);
     if (tmr) {
-      const ip = clientIp(req), cap = { view: [400, 8000], join: [8, 80], me: [200, 2000], claim: [8, 80], new: [6, 60], topic: [60, 600], invite: [10, 40] }[tmr[1]];
+      const ip = clientIp(req), cap = { view: [400, 8000], join: [8, 80], me: [200, 2000], claim: [8, 80], new: [6, 60], topic: [60, 600], invite: [10, 40], netshare: [100, 1000] }[tmr[1]];
       if (!(await checkRateLimit(cap[0], "obteam_" + tmr[1] + "_" + ip)) || !(await checkRateLimit(cap[1], "obteam_" + tmr[1] + "_all"))) { res.status(429).json({ error: "Too many tries today, try tomorrow." }); return; }
-      try { const out = tmr[1] === "view" ? await tmView(body) : tmr[1] === "join" ? await tmJoin(body) : tmr[1] === "claim" ? await tmClaim(body) : tmr[1] === "new" ? await tmNew(body) : tmr[1] === "topic" ? await tmTopic(body) : tmr[1] === "invite" ? await tmInvite(body) : await tmMe(body); res.status(out[0]).json(out[1]); }
+      try { const out = tmr[1] === "view" ? await tmView(body) : tmr[1] === "join" ? await tmJoin(body) : tmr[1] === "claim" ? await tmClaim(body) : tmr[1] === "new" ? await tmNew(body) : tmr[1] === "topic" ? await tmTopic(body) : tmr[1] === "invite" ? await tmInvite(body) : tmr[1] === "netshare" ? await tmNetShare(body) : await tmMe(body); res.status(out[0]).json(out[1]); }
       catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
       return;
     }
@@ -5226,9 +5408,10 @@ async function routed(req, res, body, sp, send, me) {
       try { send(await gcalLink()); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
       return;
     }
-    if (req.path.endsWith("/team/admin")) {
+    const tja = req.path.match(/\/team\/(admin|groups|project|create)$/);
+    if (tja) {
       if (!me.admin || me.via === "claude") { res.status(403).json({ error: "only Jay sets up teams" }); return; }
-      try { send(await tmAdmin(body)); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
+      try { send(await ({ admin: tmAdmin, groups: tmGroups, project: tmProject, create: tmCreate })[tja[1]](body)); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
       return;
     }
     const oa = req.path.match(/\/connect\/(approve|list|revoke)$/);
@@ -5274,7 +5457,7 @@ async function routed(req, res, body, sp, send, me) {
       try { send(await PERSON_ROUTES[pe[1]](body)); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
       return;
     }
-    const ph = req.path.match(/\/photo(?:\/(list|collected|get|pantry|plant|plants|plantsay|planthear|plantvoice|acctset|acctask|ttapply))?$/);
+    const ph = req.path.match(/\/photo(?:\/(list|collected|get|pantry|market|plant|plants|plantsay|planthear|plantvoice|acctset|acctask|ttapply))?$/);
     if (ph) {
       try {
         if (ph[1] === "list") { send(await photoList()); return; }
@@ -5291,6 +5474,7 @@ async function routed(req, res, body, sp, send, me) {
         }
         if (!(await checkRateLimit(DAILY_LIMIT, "ob_" + clientIp(req)))) { res.status(429).json({ error: "daily limit reached", text: "Daily limit reached" }); return; }
         if (ph[1] === "pantry") { send(await photoPantry(req)); return; }
+        if (ph[1] === "market") { send(await photoMarket(req)); return; }
         if (ph[1] === "plant") { send(await plantPhoto(req)); return; }
         if (ph[1] === "plantsay") { send(await plantSay(body)); return; }
         if (ph[1] === "planthear") { send(await plantHearIt(body)); return; }
