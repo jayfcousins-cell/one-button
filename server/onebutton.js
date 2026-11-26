@@ -9,6 +9,8 @@ const { defineSecret } = require("firebase-functions/params");
 const crypto = require("crypto");
 const { AsyncLocalStorage } = require("async_hooks");
 const admin = require("firebase-admin"); // initialised by ./ratelimit
+// Every database and file call goes through ./store (plug and play: one seam for another back end).
+const store = require("./store");
 const { checkRateLimit, clientIp } = require("./ratelimit");
 
 const OPENROUTER_KEY = defineSecret("OPENROUTER_KEY");
@@ -44,7 +46,7 @@ async function whoIs(req) {
   if (want.length > 0 && got.length === want.length && crypto.timingSafeEqual(got, want)) return JAY;
   const h = hashKey(key), hit = PEOPLE_CACHE.get(h);
   if (hit && Date.now() - hit.at < 5 * 60e3) return hit.person;
-  const q = await admin.firestore().collection("onebutton_people").where("hash", "==", h).limit(1).get();
+  const q = await store.db().collection("onebutton_people").where("hash", "==", h).limit(1).get();
   const p = q.empty ? null : q.docs[0].data();
   // A device key of Jay's own (list "jay", admin) acts as Jay; everyone else acts as themselves.
   const person = p && !p.revoked ? { name: p.list === "jay" ? "jay" : (p.list || p.name), device: p.name, list: p.list || p.name, trusted: !!p.trusted, site: p.site || "", admin: !!p.admin && p.list === "jay" } : null;
@@ -57,7 +59,7 @@ async function whoIs(req) {
 async function personAdd(body) {
   const name = String(body.name || "").toLowerCase().trim();
   if (!NAME_RE.test(name) || name === "jay") return [400, { error: "name: lowercase letters, digits and dashes" }];
-  const ref = admin.firestore().collection("onebutton_people").doc(name);
+  const ref = store.db().collection("onebutton_people").doc(name);
   if ((await ref.get()).exists && !body.rekey) return [409, { error: "already here; send rekey:true for a new key" }];
   const key = crypto.randomBytes(24).toString("base64url");
   const site = String(body.site || "one-button-" + name).replace(/[^a-z0-9-]/g, "").slice(0, 40);
@@ -72,8 +74,8 @@ async function personAdd(body) {
 async function personLink(body) {
   const device = "jay-" + String(body.device || "device").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) + "-" + Date.now().toString(36).slice(-4);
   const key = crypto.randomBytes(24).toString("base64url"), claim = crypto.randomBytes(18).toString("base64url");
-  await admin.firestore().collection("onebutton_people").doc(device).set({ name: device, list: "jay", admin: true, hash: hashKey(key), trusted: true, site: "one-button-jay", created: Date.now(), by: who().name, revoked: false });
-  await admin.firestore().collection("onebutton_claims").doc(claim).set({ key, device, created: Date.now(), used: false });
+  await store.db().collection("onebutton_people").doc(device).set({ name: device, list: "jay", admin: true, hash: hashKey(key), trusted: true, site: "one-button-jay", created: Date.now(), by: who().name, revoked: false });
+  await store.db().collection("onebutton_claims").doc(claim).set({ key, device, created: Date.now(), used: false });
   PEOPLE_CACHE.clear();
   return [200, { device, link: OB_SITE + "/?claim=" + claim }];
 }
@@ -96,35 +98,35 @@ async function personInvite(body) {
   // "Share One Button" with no name: a single-use link whose taker chooses their own name.
   if (!String(body.name || "").trim()) {
     const claim = crypto.randomBytes(18).toString("base64url");
-    await admin.firestore().collection("onebutton_claims").doc(claim).set({ open: true, days: 7, by: who().name, created: Date.now(), used: false });
+    await store.db().collection("onebutton_claims").doc(claim).set({ open: true, days: 7, by: who().name, created: Date.now(), used: false });
     return [200, { link: OB_SITE + "/?claim=" + claim, open: true }];
   }
   const pid = String(body.name || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24);
   if (!NAME_RE.test(pid) || pid === "jay") return [400, { error: "bad name" }];
-  const people = admin.firestore().collection("onebutton_people"), was = await people.doc(pid).get();
+  const people = store.db().collection("onebutton_people"), was = await people.doc(pid).get();
   if (was.exists && was.data().revoked) return [403, { error: pid + " was removed; add them again first" }];
   const doc = was.exists ? pid + "-" + Date.now().toString(36).slice(-6) : pid;
   const key = crypto.randomBytes(24).toString("base64url"), claim = crypto.randomBytes(18).toString("base64url");
   await people.doc(doc).set({ name: doc, list: pid, hash: hashKey(key), trusted: was.exists && !!was.data().trusted, site: "one-button-jay", created: Date.now(), by: who().name, revoked: false });
   const want = String(body.slug || ""), space = SLUG_RE.test(want) && (await spaceRef(want).get()).exists ? want : await ensureSpace(pid);
-  await admin.firestore().collection("onebutton_claims").doc(claim).set({ key, device: doc, person: pid, space, days: 7, created: Date.now(), used: false });
+  await store.db().collection("onebutton_claims").doc(claim).set({ key, device: doc, person: pid, space, days: 7, created: Date.now(), used: false });
   PEOPLE_CACHE.clear();
   return [200, { name: pid, link: OB_SITE + "/?claim=" + claim, space, firstTime: !was.exists }];
 }
 async function personClaim(body) {
   const id = String(body.claim || "");
   if (!/^[A-Za-z0-9_-]{24}$/.test(id)) return [400, { error: "bad link" }];
-  const ref = admin.firestore().collection("onebutton_claims").doc(id);
+  const ref = store.db().collection("onebutton_claims").doc(id);
   const nm = String(body.name || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24);
   const key = crypto.randomBytes(24).toString("base64url");
-  const got = await admin.firestore().runTransaction(async (t) => {
+  const got = await store.db().runTransaction(async (t) => {
     const c = await t.get(ref);
     if (!c.exists || c.data().used || c.data().created < Date.now() - (c.data().days || 2) * 864e5) return null;
     const d = c.data();
-    if (!d.open) { t.update(ref, { used: true, usedAt: Date.now(), key: admin.firestore.FieldValue.delete() }); return d; }
+    if (!d.open) { t.update(ref, { used: true, usedAt: Date.now(), key: store.FieldValue.delete() }); return d; }
     // An open link: the person names themselves, once, and that name must be free.
     if (!NAME_RE.test(nm) || nm === "jay") return { need: "Your first name, please (letters and digits)" };
-    const pref = admin.firestore().collection("onebutton_people").doc(nm);
+    const pref = store.db().collection("onebutton_people").doc(nm);
     if ((await t.get(pref)).exists) return { need: "That name is taken here. Try adding a surname or initial." };
     t.set(pref, { name: nm, list: nm, hash: hashKey(key), trusted: false, site: "one-button-jay", created: Date.now(), by: d.by || "jay", via: "open link", revoked: false });
     t.update(ref, { used: true, usedAt: Date.now(), person: nm });
@@ -136,15 +138,15 @@ async function personClaim(body) {
   return [200, { key: got.key, device: got.device, person: got.person || "", space: got.space || "" }];
 }
 async function personList() {
-  const docs = (await admin.firestore().collection("onebutton_people").get()).docs.map((d) => { const o = d.data(); delete o.hash; return o; });
+  const docs = (await store.db().collection("onebutton_people").get()).docs.map((d) => { const o = d.data(); delete o.hash; return o; });
   return [200, { people: docs }];
 }
 async function personRevoke(body) {
   const name = String(body.name || "").toLowerCase().trim();
   if (!NAME_RE.test(name)) return [400, { error: "bad name" }];
-  await admin.firestore().collection("onebutton_people").doc(name).update({ revoked: true, revokedAt: Date.now() });
+  await store.db().collection("onebutton_people").doc(name).update({ revoked: true, revokedAt: Date.now() });
   // Their other devices (keys from later invitation links) stop too.
-  if (name !== "jay") for (const d of (await admin.firestore().collection("onebutton_people").where("list", "==", name).get()).docs) await d.ref.update({ revoked: true, revokedAt: Date.now() });
+  if (name !== "jay") for (const d of (await store.db().collection("onebutton_people").where("list", "==", name).get()).docs) await d.ref.update({ revoked: true, revokedAt: Date.now() });
   PEOPLE_CACHE.clear();
   return [200, { name, revoked: true }];
 }
@@ -448,7 +450,7 @@ async function bdSync(force) {
 // The caller sends tasks it changed; per task, the latest change wins. Returns every task,
 // including deleted markers so other devices drop them too. Never stores coordinates.
 async function sync(body) {
-  const db = admin.firestore();
+  const db = store.db();
   const col = listRef().collection("tasks");
   const me = who().name;
   // Projects shared with me and accepted: their tasks live in the owner's list. They come back
@@ -501,7 +503,7 @@ async function sync(body) {
  * appears on that person's side as an offer; nothing enters their list until they accept. Once
  * accepted, the project and its tasks show in both lists, the tasks living with the owner, each
  * marked with who added it. Either side can end it; nothing of the owner's is deleted. */
-const sharesRef = () => admin.firestore().collection("onebutton_shares");
+const sharesRef = () => store.db().collection("onebutton_shares");
 async function acceptedShares(name) {
   const q = await sharesRef().where("to", "==", name).where("status", "==", "accepted").get();
   return q.docs.map((d) => d.data());
@@ -513,7 +515,7 @@ async function shareOffer(body) {
   if (to === me) return [400, { error: "that is you" }];
   const p = await listRef().collection("projects").doc(project).get();
   if (!p.exists) return [404, { error: "no such project" }];
-  const person = await admin.firestore().collection("onebutton_people").doc(to).get();
+  const person = await store.db().collection("onebutton_people").doc(to).get();
   if (!person.exists || person.data().revoked) return [404, { error: "no one called " + to + " has a One Button yet" }];
   const have = await sharesRef().where("project", "==", project).where("to", "==", to).limit(1).get();
   const id = have.empty ? "sh" + Date.now().toString(36) : have.docs[0].id;
@@ -525,7 +527,7 @@ async function shareList() {
   const me = who().name;
   const made = (await sharesRef().where("from", "==", me).get()).docs.map((d) => d.data()).filter((s) => s.status !== "ended");
   const got = (await sharesRef().where("to", "==", me).get()).docs.map((d) => d.data()).filter((s) => s.status !== "ended");
-  for (const s of got) { try { const p = await admin.firestore().collection("onebutton_lists").doc(s.from).collection("projects").doc(s.project).get(); if (p.exists) { s.name = p.data().name; s.about = String(p.data().about || "").slice(0, 400); } } catch {} }
+  for (const s of got) { try { const p = await store.db().collection("onebutton_lists").doc(s.from).collection("projects").doc(s.project).get(); if (p.exists) { s.name = p.data().name; s.about = String(p.data().about || "").slice(0, 400); } } catch {} }
   return [200, { made, got }];
 }
 async function shareAnswer(body) {
@@ -549,8 +551,8 @@ const SHARE_ROUTES = { offer: shareOffer, list: shareList, answer: shareAnswer, 
 // Interviews (stage 7). The phone sends one recording only when Jay taps Process. Audio sits
 // in Storage under onebutton/ (rules deny all), the note in Firestore, until the laptop helper
 // files both into the vault; then the audio is deleted here. The transcript stays, for sharing.
-const listRef = () => admin.firestore().collection("onebutton_lists").doc(who().list);
-const audioFile = (id) => admin.storage().bucket().file(`onebutton/interviews/${id}.m4a`);
+const listRef = () => store.db().collection("onebutton_lists").doc(who().list);
+const audioFile = (id) => store.bucket().file(`onebutton/interviews/${id}.m4a`);
 const ID_RE = /^[\w-]{1,80}$/;
 const GROQ_MAX = 25 * 1024 * 1024;
 
@@ -718,7 +720,7 @@ async function clip(req) {
   for (const [i, x] of apps.entries()) await newAsk(arr.length === 1 ? t : String(x.text), "", i, { app: true });
   arr = arr.filter((x) => x && x.kind !== "app");
   if (!arr.length) return [200, { heard: t, text: "Change asked: " + t.slice(0, 120) }];
-  const now = Date.now(), batch = admin.firestore().batch(), made = [], rm = arr.length === 1 ? relMins(t) : 0;
+  const now = Date.now(), batch = store.db().batch(), made = [], rm = arr.length === 1 ? relMins(t) : 0;
   arr.filter((x) => x && x.text).slice(0, 20).forEach((x, i) => {
     if (rm) x.due = dahabISO(now + rm * 6e4);
     const task = cleanTask({ id: String(now + i), text: String(x.text), cat: ["fix", "check", "buy", "do"].includes(x.category) ? x.category : "do", done: false, ts: now + i, updated: now + i, subs: [], due: String(x.due || ""), place: x.category === "buy" ? "" : String(x.place || ""), from: "button" });
@@ -734,7 +736,7 @@ async function clip(req) {
  * the money went and what the regenerative alternative is. A sketch becomes instructions for
  * Claude. Anything else becomes a task with the photo on it, waiting to be placed. The picture
  * itself sits in Storage (rules deny all) until the laptop files it into the vault. */
-const photoFile = (id) => admin.storage().bucket().file(`onebutton/photos/${id}.jpg`);
+const photoFile = (id) => store.bucket().file(`onebutton/photos/${id}.jpg`);
 /* The Canopy Concept Cards and their meanings, from Marianne the Librarian's deck. A photo of a
  * card is matched to its meaning; Marianne's readings choose from the same deck. */
 const CARD_DECK = (() => { try { return require("./cards.json"); } catch { return []; } })();
@@ -2075,7 +2077,7 @@ async function triageApply() {
   for (const iv of ivs) for (const a of iv.actions || []) { const k = norm(a && a.text); if (k && !byText.has(k)) byText.set(k, iv.id); }
   const asks = new Map((await listRef().collection("asks").get()).docs.map((d) => [d.id, d.data()]));
   const tasks = (await listRef().collection("tasks").get()).docs.map((d) => d.data()).filter((t) => !t.deleted && !t.from && !t.photo);
-  const batch = admin.firestore().batch();
+  const batch = store.db().batch();
   let n = 0;
   for (const t of tasks) {
     const a = t.ask ? asks.get(t.ask) : null;
@@ -2265,7 +2267,7 @@ async function ivAnswer(body) {
   if (!ID_RE.test(askId)) return [400, { error: "bad id" }];
   const now = Date.now();
   const tasks = (Array.isArray(body.tasks) ? body.tasks : []).filter((t) => t && t.text).slice(0, 20);
-  const batch = admin.firestore().batch();
+  const batch = store.db().batch();
   tasks.forEach((t, i) => {
     const tid = String(now + i);
     // Tasks Claude proposes wait in the main app until Jay puts them on the front page or in a project.
@@ -2444,7 +2446,7 @@ async function spacesForMe() {
   const me = who().name, out = [];
   for (const h of HOSTS) {
     if (h === me) continue;
-    const q = await admin.firestore().collection("onebutton_lists").doc(h).collection("spaces").where("person", "==", me).get();
+    const q = await store.db().collection("onebutton_lists").doc(h).collection("spaces").where("person", "==", me).get();
     for (const d of q.docs) out.push({ host: h, snap: d });
   }
   return out;
@@ -2619,7 +2621,7 @@ async function spClaim(body) {
   const slug = String(body.slug || ""), d = String(body.d || "");
   if (!SLUG_RE.test(slug) || !LINK_RE.test(d)) return [400, { error: "bad link" }];
   const ref = spaceRef(slug).collection("links").doc(d);
-  const ok = await admin.firestore().runTransaction(async (t) => {
+  const ok = await store.db().runTransaction(async (t) => {
     const l = await t.get(ref);
     if (!l.exists || l.data().used || l.data().created < Date.now() - LINK_DAYS * 864e5) return false;
     t.update(ref, { used: true, usedAt: Date.now() });
@@ -2720,7 +2722,7 @@ async function ivHandoffOk(body) {
 }
 async function pushAdded(slug, parts) {
   const ref = spaceRef(slug);
-  await admin.firestore().runTransaction(async (t) => {
+  await store.db().runTransaction(async (t) => {
     const s = await t.get(ref);
     if (!s.exists) throw Object.assign(new Error("no such space"), { code: 404 });
     const a = { ...ADDED, ...(s.data().added || {}) };
@@ -2728,7 +2730,7 @@ async function pushAdded(slug, parts) {
     t.set(ref, { added: a, lastAdded: Date.now(), updated: Date.now() }, { merge: true });
   });
 }
-const spaceAudio = (slug, id) => admin.storage().bucket().file(`onebutton/spaces/${slug}/${id}.m4a`);
+const spaceAudio = (slug, id) => store.bucket().file(`onebutton/spaces/${slug}/${id}.m4a`);
 const MEMBER_SYS = (label) => `You turn a recording that ${label} made into a shared space with Jay into a note both of them will read. Reply with JSON only, no other text:
 {"title": "short descriptive title, at most 8 words",
  "summary": "3 to 5 sentences in plain English, written for both of them",
@@ -2794,7 +2796,7 @@ const HL_SYS = (names) => `You write a highlight of one or more conversations be
  "points": [{"text": "one plain sentence someone outside could understand", "quote": "the short word-for-word line from the transcript it rests on"}],
  "quotes": ["up to 3 more short word-for-word lines worth keeping"]}
 3 to 6 points. Nothing private, nothing about money, health or third parties by name unless it is plainly the point. Never anything negative or reflective about any individual's personality, character or state of mind: describe ideas, questions and actions, never people's traits. Warm, exact, no em dashes.`;
-const hlRef = () => admin.firestore().collection("onebutton_highlights");
+const hlRef = () => store.db().collection("onebutton_highlights");
 // Writes a highlight from conversations (already carrying their words) by the people named.
 async function writeHighlight(convs, names, byId, people, origin, extra = {}) {
   const text = convs.map((c) => `## ${c.title} (${c.date})\n${c.transcript || c.summary || ""}`).join("\n\n").slice(0, 60000);
@@ -2838,8 +2840,8 @@ const hasWords = (words, ...parts) => { const t = parts.map((p) => Array.isArray
  * Each Android build is uploaded here by the build pipeline (Jay's key), so the app can fetch the
  * newest one with the person's own key and open the installer itself, instead of sending them to a
  * private GitHub page. */
-const apkFile = () => admin.storage().bucket().file("onebutton/app/one-button.apk");
-const appMeta = () => admin.firestore().collection("onebutton_meta").doc("android");
+const apkFile = () => store.bucket().file("onebutton/app/one-button.apk");
+const appMeta = () => store.db().collection("onebutton_meta").doc("android");
 async function appUpload(req, me) {
   if (!me || !me.admin) return [403, { error: "only Jay's key uploads builds" }];
   const buf = req.rawBody, build = Math.max(0, Number(req.query.build) || 0);
@@ -2905,7 +2907,7 @@ async function flowDrop(body) {
  * A flare is a mood tagged to a spot, seen by everyone with a key, not kept on one list. The spot
  * is rounded to about 100 m so it never gives away a doorstep, and each flare fades after three
  * hours. Only the one who dropped it can take it down early. */
-const flareCol = () => admin.firestore().collection("onebutton_flares");
+const flareCol = () => store.db().collection("onebutton_flares");
 const FLARE_KINDS = ["calm", "music", "food", "talk", "nature", "help"];
 const FLARE_LIFE = 3 * 3600e3;
 const flareSpot = (v, max) => { const n = Number(v); return Number.isFinite(n) && Math.abs(n) <= max ? +n.toFixed(3) : null; };
@@ -3013,7 +3015,7 @@ async function ivReaudio(req) {
 // The phone's direction track (InterviewService, 22 Nov 2026): every half second, which side of
 // the phone the sound came from. Stored beside the recording for the laptop to file with it;
 // nothing puts words down to a person from it until Jay approves speaker recognition.
-const dirFile = (id) => admin.storage().bucket().file(`onebutton/interviews/${id}.dir.json`);
+const dirFile = (id) => store.bucket().file(`onebutton/interviews/${id}.dir.json`);
 async function ivDirection(body) {
   const id = String(body.id || "");
   if (!ID_RE.test(id)) return [400, { error: "bad id" }];
@@ -3041,8 +3043,8 @@ async function ivRemove(body) {
  * never needs anyone's agreement: those words are left out of every summary, seed, highlight,
  * presentation and answer. "Share" needs everyone's yes, like a highlight. A shared mark can become a
  * soundbite (the clip itself, cut in the member's browser) and, agreed, a public soundbite page. */
-const bitesRef = () => admin.firestore().collection("onebutton_bites");
-const clipFile = (slug, id) => admin.storage().bucket().file(`onebutton/spaces/${slug}/clips/${id}.wav`);
+const bitesRef = () => store.db().collection("onebutton_bites");
+const clipFile = (slug, id) => store.bucket().file(`onebutton/spaces/${slug}/clips/${id}.wav`);
 async function marksOf(slug) { const s = await spaceRef(slug).get(); return ((s.data() || {}).added || {}).marks || []; }
 // The words of a conversation with every privately marked stretch taken out.
 function redact(transcript, segments, marks, conv) {
@@ -3060,7 +3062,7 @@ function redact(transcript, segments, marks, conv) {
 async function wordsFor(slug, c) { const h = await convHeavy(slug, c.id); return redact(h.transcript || c.summary || "", h.segments || [], await marksOf(slug), c.id); }
 async function marksPut(slug, fn) {
   const ref = spaceRef(slug);
-  return admin.firestore().runTransaction(async (t) => {
+  return store.db().runTransaction(async (t) => {
     const s = await t.get(ref);
     if (!s.exists) throw Object.assign(new Error("no such space"), { code: 404 });
     const a = { ...ADDED, ...(s.data().added || {}) };
@@ -3119,7 +3121,7 @@ async function spVibe(req, body, visitor) {
   const slug = String(body.slug || ""), key = String(body.key || "");
   if (!SLUG_RE.test(slug) || !/^[cpk]:[\w-]{1,60}$/.test(key)) return [400, { error: "bad request" }];
   const by = await actorFor(req, body, slug, visitor), ref = spaceRef(slug);
-  const voices = await admin.firestore().runTransaction(async (t) => {
+  const voices = await store.db().runTransaction(async (t) => {
     const s = await t.get(ref);
     if (!s.exists) throw Object.assign(new Error("no such space"), { code: 404 });
     const v = { ...((s.data().added || {}).vibes || {}) }, had = v[key] || [];
@@ -3243,7 +3245,7 @@ const PODCAST_SYS = (names, topic) => `You make a short audio episode from conve
  "clips": [{"ref": "c2@431", "until": 520, "about": "3 to 6 words naming what this moment is about"}]}
 After the intro the episode is only the recordings: no narration between them, so choose moments that explain themselves. 5 to 8 clips, each 40 to 90 seconds, starting where a speaker begins a thought and ending after they finish it, never mid-sentence. Pick the moments where an idea is laid out, lands or turns, spread across the conversations, in an order that tells the story. Never anything negative or reflective about any person's personality, character or state of mind. Written to be heard: short sentences, no markers in the spoken text, no em dashes.`;
 const podRef = (slug, topic) => listRef().collection("podcasts").doc(slug + "__" + (topic || "all"));
-const podFile = (slug, id, n) => admin.storage().bucket().file(`onebutton/podcasts/${slug}/${id}/${n}.wav`);
+const podFile = (slug, id, n) => store.bucket().file(`onebutton/podcasts/${slug}/${id}/${n}.wav`);
 // A signed address for one stored audio file: the path and an expiry, sealed with the app's key.
 // The expiry is rounded up to the hour, so the same file keeps the same address for an hour and
 // a page that refreshes does not redraw (or refetch) its pictures.
@@ -3257,7 +3259,7 @@ const STREAM_BASE = "https://us-central1-canopy-website-ef7a8.cloudfunctions.net
 async function spStream(req, res) {
   const path = unseal(req.query.t);
   if (!path) { res.status(403).json({ error: "this link has run out; open the podcast again" }); return; }
-  const f = admin.storage().bucket().file(path);
+  const f = store.bucket().file(path);
   const [meta] = await f.getMetadata().catch(() => [null]);
   if (!meta) { res.status(404).json({ error: "the recording is no longer on the server" }); return; }
   const size = +meta.size, type = meta.contentType || (path.endsWith(".wav") ? "audio/wav" : "audio/mp4");
@@ -3360,9 +3362,9 @@ async function attachCuts(ep) {
   const ivOf = (cid) => (String((ep.files || {})[cid] || "").match(/^onebutton\/interviews\/([\w-]+)\.m4a$/) || [])[1];
   const keys = ep.parts.map((x) => x.kind === "clip" && ivOf(x.conv) ? cutKey(ivOf(x.conv), x.at, x.until) : "");
   const want = [...new Set(keys.filter(Boolean))]; if (!want.length) return ep;
-  const got = await admin.firestore().getAll(...want.map((k) => cutsCol().doc(k)));
+  const got = await store.db().getAll(...want.map((k) => cutsCol().doc(k)));
   const have = Object.fromEntries(got.filter((d) => d.exists).map((d) => [d.id, d.data().cuts || []]));
-  const batch = admin.firestore().batch(); let missing = 0;
+  const batch = store.db().batch(); let missing = 0;
   ep.parts.forEach((x, n) => { const k = keys[n]; if (!k) return; if (have[k]) x.cuts = have[k]; else { missing++; batch.set(cutsWanted().doc(k), { key: k, iv: ivOf(x.conv), at: x.at, until: x.until, asked: Date.now() }, { merge: true }); } });
   if (missing) await batch.commit().catch(() => {});
   return ep;
@@ -3704,7 +3706,7 @@ async function spListen(req, body) {
   const id = "l" + Date.now().toString(36);
   await Promise.all(parts.map(async (x, n) => {
     if (x.kind !== "say") return;
-    try { const f = admin.storage().bucket().file(`onebutton/podcasts/listen/${id}/${n}.wav`); await f.save(await voice(x.text), { contentType: "audio/wav", resumable: false }); x.file = f.name; } catch {}
+    try { const f = store.bucket().file(`onebutton/podcasts/listen/${id}/${n}.wav`); await f.save(await voice(x.text), { contentType: "audio/wav", resumable: false }); x.file = f.name; } catch {}
   }));
   if (!home) {
     const clipsUsed = parts.filter((x) => x.kind === "clip"), count = {};
@@ -3713,7 +3715,7 @@ async function spListen(req, body) {
     if (best) {
       const slug = best[0], name = q.replace(/^\s*(?:the\s+)?(?:key\s+ideas?\s+)?(?:around|about|on)\s+/i, "").replace(/\b\w/g, (m) => m.toUpperCase()).slice(0, 60);
       const topic = pidOf(name).slice(0, 34), mine = [...new Set(clipsUsed.filter((c) => refs[c.key].slug === slug).map((c) => refs[c.key].conv))];
-      await admin.firestore().runTransaction(async (tx) => {
+      await store.db().runTransaction(async (tx) => {
         const x = await tx.get(spaceRef(slug)), a = { ...ADDED, ...(x.data().added || {}) };
         const known = [...(((a.synth || {}).topics) || []), ...(a.topics || [])];
         if (!known.some((k2) => k2.slug === topic)) a.topics = [...(a.topics || []), { slug: topic, name, about: "Made while listening to key ideas around " + q + ".", words: qw, custom: true, at: Date.now() }];
@@ -3861,7 +3863,7 @@ async function spRelease(req, body, visitor) {
   if (!SLUG_RE.test(slug) || !id) return [400, { error: "bad request" }];
   if (!(await keyOk(req))) return [403, { error: "only the host can share it" }];
   const ref = spaceRef(slug);
-  const done = await admin.firestore().runTransaction(async (tx) => {
+  const done = await store.db().runTransaction(async (tx) => {
     const s = await tx.get(ref), a = { ...ADDED, ...(s.data().added || {}) };
     let hit = false;
     for (const k of ["docs", "projects", "tasks"]) a[k] = (a[k] || []).map((x) => (x.id === id && x.held ? ((hit = true), { ...x, held: "" }) : x));
@@ -3943,7 +3945,7 @@ async function spSynth(req, body, visitor) {
   });
   // Agreed items stay; a new run replaces only what is still open.
   const ref = spaceRef(slug);
-  await admin.firestore().runTransaction(async (t) => {
+  await store.db().runTransaction(async (t) => {
     const x = await t.get(ref), a = { ...ADDED, ...(x.data().added || {}) }, old = a.synth || {};
     const kept = (old.items || []).filter((it) => it.status === "agreed");
     a.synth = { at, by: by.id, topics: topics.length ? topics : (old.topics || []), items: [...kept, ...items] };
@@ -3956,7 +3958,7 @@ async function spSynthSet(req, body, visitor) {
   if (!SLUG_RE.test(slug)) return [400, { error: "bad space" }];
   const by = await actorFor(req, body, slug, visitor);
   const ref = spaceRef(slug);
-  const res = await admin.firestore().runTransaction(async (t) => {
+  const res = await store.db().runTransaction(async (t) => {
     const x = await t.get(ref);
     if (!x.exists) throw Object.assign(new Error("no such space"), { code: 404 });
     const a = { ...ADDED, ...(x.data().added || {}) }, sy = a.synth || { items: [] };
@@ -4031,7 +4033,7 @@ async function bridgeSync(slug, doc) {
   if (!doc || doc.kind !== "Bridge") return;
   const all = Object.values(doc.consent || {}).every((v) => v === "ok");
   const ref = spaceRef(doc.to);
-  await admin.firestore().runTransaction(async (t) => {
+  await store.db().runTransaction(async (t) => {
     const x = await t.get(ref);
     if (!x.exists) return;
     const a = { ...ADDED, ...(x.data().added || {}) }, cid = doc.id + "-in-" + doc.to;
@@ -4103,7 +4105,7 @@ async function spMentionSet(req, body, visitor) {
   const by = await actorFor(req, body, slug, visitor);
   const conv = m[1], at = Number(m[2]);
   if (act === "fine") {
-    await admin.firestore().runTransaction(async (t) => { const x = await t.get(spaceRef(slug)); const a = { ...ADDED, ...(x.data().added || {}) }; a.mentionsOk = [...new Set([...(a.mentionsOk || []), id])].slice(-5000); t.set(spaceRef(slug), { added: a }, { merge: true }); });
+    await store.db().runTransaction(async (t) => { const x = await t.get(spaceRef(slug)); const a = { ...ADDED, ...(x.data().added || {}) }; a.mentionsOk = [...new Set([...(a.mentionsOk || []), id])].slice(-5000); t.set(spaceRef(slug), { added: a }, { merge: true }); });
     return [200, { ok: true }];
   }
   const h = await convHeavy(slug, conv);
@@ -4119,7 +4121,7 @@ async function spMentionSet(req, body, visitor) {
     const note = "[removed by " + (by.id === "jay" ? "Jay" : by.id) + "]";
     const newSegs = segs.map(([s, x]) => (s === at ? [s, note] : [s, x]));
     const tx = String(h.transcript || "").split(line).join(note);
-    await convRef(slug, conv).set({ segments: newSegs, transcript: tx, removed: admin.firestore.FieldValue.arrayUnion({ at, by: by.id, when: Date.now() }) }, { merge: true });
+    await convRef(slug, conv).set({ segments: newSegs, transcript: tx, removed: store.FieldValue.arrayUnion({ at, by: by.id, when: Date.now() }) }, { merge: true });
     return [200, { ok: true }];
   }
   return [400, { error: "unknown action" }];
@@ -4133,8 +4135,8 @@ async function spMentionSet(req, body, visitor) {
  * their own seeds. Joining is by the agreement of anyone already in it. Names are anonymous
  * unless a member opts in. Everything public is CC BY-SA 4.0. Seed spaces belong to the network,
  * not to one person's list. */
-const seedsCol = () => admin.firestore().collection("onebutton_seeds");
-const ssCol = () => admin.firestore().collection("onebutton_seedspaces");
+const seedsCol = () => store.db().collection("onebutton_seeds");
+const ssCol = () => store.db().collection("onebutton_seedspaces");
 const LICENCE = { name: "CC BY-SA 4.0", url: "https://creativecommons.org/licenses/by-sa/4.0/" };
 const SEED_SYS = `You harvest seeds from a conversation: the ideas, projects and open questions in it that other people could build on. Reply with JSON only:
 {"seeds": [{"kind": "idea" or "project" or "question", "title": "at most 10 words", "about": "one or two plain sentences someone outside could understand and act on", "quote": "the short word-for-word line from the transcript it rests on"}]}
@@ -4153,7 +4155,7 @@ async function spHarvest(req, body, visitor) {
   try { got = parseJSON(JSON.parse(out.text).choices[0].message.content); } catch {}
   const list = (got && Array.isArray(got.seeds) ? got.seeds : []).slice(0, 6);
   if (!list.length) return [502, { error: "no seeds found" }];
-  const people = (d.people || []).map((p) => p.id), at = Date.now(), batch = admin.firestore().batch(), ids = [];
+  const people = (d.people || []).map((p) => p.id), at = Date.now(), batch = store.db().batch(), ids = [];
   list.forEach((x, i) => {
     const id = "s" + (at + i).toString(36), a = anchor(h.segments || [], x.quote);
     const consent = {}; for (const p of people) consent[p] = p === by.id ? "ok" : "pending";
@@ -4258,8 +4260,8 @@ async function spSeedTo(req, body, visitor) {
  * Adding a conversation is by invitation only: Jay mints a one-use link. The person confirms that
  * everyone in it agreed to make it public; the scene, its seeds and what resonates come back on a
  * private return link. Seeds are CC BY-SA 4.0 and name nobody; names show only if they choose. */
-const scenesCol = () => admin.firestore().collection("onebutton_scenes");
-const sceneInvites = () => admin.firestore().collection("onebutton_scene_invites");
+const scenesCol = () => store.db().collection("onebutton_scenes");
+const sceneInvites = () => store.db().collection("onebutton_scene_invites");
 const SCENE_SYS = `You make a public scene from a conversation that everyone in it agreed to share. Reply with JSON only:
 {"title": "at most 8 words", "summary": "60 to 100 words, the ideas and questions explored, stated plainly; these are emergent conversations, so speak of what was explored, wondered about or sketched, never of what was worked out, decided or finished unless the words plainly say so", "points": ["3 to 5 short points"], "quotes": ["up to 3 short word-for-word lines worth keeping, naming nobody"],
  "seeds": [{"kind": "idea" or "project" or "question", "title": "at most 10 words", "about": "one or two plain sentences someone outside could understand and act on", "quote": "the short word-for-word line it rests on"}]}
@@ -4600,7 +4602,7 @@ async function spGather(req, body) {
   const picks = (Array.isArray(body.picks) ? body.picks : []).map((x) => ({ slug: String(x.slug || ""), conv: String(x.conv || "") })).filter((x) => SLUG_RE.test(x.slug) && /^[\w-]{1,40}$/.test(x.conv)).slice(0, 40);
   if (!picks.length && !body.name) return [400, { error: "choose at least one conversation" }];
   const here = picks.filter((x) => x.slug === slug).map((x) => x.conv), asked = [];
-  await admin.firestore().runTransaction(async (tx) => {
+  await store.db().runTransaction(async (tx) => {
     const x = await tx.get(spaceRef(slug)), a = { ...ADDED, ...(x.data().added || {}) };
     if (!known.some((k) => k.slug === topic) && !(a.topics || []).some((k) => k.slug === topic)) a.topics = [...(a.topics || []), { slug: topic, name: topicName, about: String(body.about || "").slice(0, 300), words: [], custom: true, at }];
     const ct = { ...(a.convTopics || {}) }; for (const c of here) ct[c] = [...new Set([...(ct[c] || []), topic])];
@@ -4639,7 +4641,7 @@ async function shareSync(slug, doc) {
     await convRef(doc.to, cid).set({ id: cid, transcript: String(heavy.transcript || ""), ...(Array.isArray(heavy.segments) && heavy.segments.length ? { segments: heavy.segments } : {}) }, { merge: true });
     copy.heavy = true;
   }
-  await admin.firestore().runTransaction(async (tx) => {
+  await store.db().runTransaction(async (tx) => {
     const x = await tx.get(spaceRef(doc.to));
     if (!x.exists) return;
     const a = { ...ADDED, ...(x.data().added || {}) }, has = (a.convs || []).some((y) => y.id === cid);
@@ -4717,7 +4719,7 @@ async function spTranscript(req, body, visitor) {
   const h = await convHeavy(slug, c.id);
   return [200, { id: c.id, transcript: h.transcript || "", segments: h.segments || [] }];
 }
-const recOf = (slug, c) => c.audioPath ? admin.storage().bucket().file(c.audioPath) : c.by && c.by !== "jay" ? spaceAudio(slug, c.id) : audioFile(c.iv || c.id);
+const recOf = (slug, c) => c.audioPath ? store.bucket().file(c.audioPath) : c.by && c.by !== "jay" ? spaceAudio(slug, c.id) : audioFile(c.iv || c.id);
 async function spAudio(req, res, visitor) {
   const { slug, c, by } = await spConvFor(req, {}, visitor);
   const f = recOf(slug, c);
@@ -4813,7 +4815,7 @@ async function lockSweep() {
       const wraps = {}; for (const k of mine) wraps[k.keyId] = { pid: k.pid, ...(await wrapFor(k.pub, raw)) };
       const id = lockIdOf(t.f.name), type = meta.contentType || "audio/mp4";
       // The plain copy waits here until the laptop has proved it can open the locked one.
-      await t.f.copy(admin.storage().bucket().file("onebutton/unverified/" + id));
+      await t.f.copy(store.bucket().file("onebutton/unverified/" + id));
       await locksCol().doc(id).set({ id, path: t.f.name, slug: t.slug, conv: t.conv, type, members, wraps, at: Date.now(), verified: false });
       await t.f.save(ct, { contentType: "application/octet-stream", resumable: false, metadata: { metadata: { locked: "1", origType: type } } });
       out.locked++;
@@ -4849,7 +4851,7 @@ async function lockVerified(body) {
   const ref = locksCol().doc(String(body.id || "")), l = (await ref.get()).data();
   if (!l) return [404, { error: "no such lock" }];
   await ref.update({ verified: true, verifiedAt: Date.now() });
-  await admin.storage().bucket().file("onebutton/unverified/" + l.id).delete({ ignoreNotFound: true });
+  await store.bucket().file("onebutton/unverified/" + l.id).delete({ ignoreNotFound: true });
   return [200, { ok: true }];
 }
 // Someone leaves (or a device key is withdrawn): the laptop sends the recording locked afresh,
@@ -4862,7 +4864,7 @@ async function lockPut(req) {
   const keys = new Map((await liveKeys()).map((k) => [k.keyId, k])), clean = {};
   for (const [kid, w] of Object.entries(wraps)) { const k = keys.get(kid); if (k && w && cleanJwk(w.epk)) clean[kid] = { pid: k.pid, epk: cleanJwk(w.epk), iv: String(w.iv), ct: String(w.ct) }; }
   if (!Object.values(clean).some((w) => w.pid === "jay")) return [400, { error: "the new lock must include Jay's key" }];
-  await admin.storage().bucket().file(l.path).save(buf, { contentType: "application/octet-stream", resumable: false, metadata: { metadata: { locked: "1", origType: l.type } } });
+  await store.bucket().file(l.path).save(buf, { contentType: "application/octet-stream", resumable: false, metadata: { metadata: { locked: "1", origType: l.type } } });
   await ref.update({ wraps: clean, rekeyedAt: Date.now() });
   return [200, { ok: true }];
 }
@@ -4970,7 +4972,7 @@ async function projList() {
   // shown on the main screen so they are one tap away.
   const linked = [];
   for (const s of await acceptedShares(who().name)) {
-    try { const p = await admin.firestore().collection("onebutton_lists").doc(s.from).collection("projects").doc(s.project).get();
+    try { const p = await store.db().collection("onebutton_lists").doc(s.from).collection("projects").doc(s.project).get();
       if (p.exists) linked.push({ ...p.data(), main: true, sharedFrom: s.from, share: s.id, people: [...new Set([...(p.data().people || []), s.from])] }); } catch {}
   }
   return { projects: [...saved, ...linked].sort((a, b) => (b.updated || 0) - (a.updated || 0)), proposed, statuses: PROJ_STATUS };
@@ -5092,7 +5094,7 @@ async function liveRelate(id) {
  * answers land: the yellow bar and the lock screen, with any tasks it suggests waiting for a yes. */
 const FN_URL = "https://us-central1-canopy-website-ef7a8.cloudfunctions.net/oneButton";
 const OAUTH_REDIRECT = /^https:\/\/(claude\.ai|claude\.com)\/api\/(mcp|organizations\/[\w-]+\/mcp)\/auth_callback$/;
-const oauthCol = (c) => admin.firestore().collection("onebutton_" + c);
+const oauthCol = (c) => store.db().collection("onebutton_" + c);
 const rnd = (n) => crypto.randomBytes(n).toString("base64url");
 const TOKEN_CACHE = new Map();
 async function tokenPerson(tok) {
@@ -5161,7 +5163,7 @@ async function oauthRoute(req, res) {
       const verifier = String(b.code_verifier || ""), want = crypto.createHash("sha256").update(verifier).digest("base64url");
       if (!d || d.status !== "used" || !d.authCode || d.authCode !== hashKey(String(ac || "")) || Date.now() - d.codeAt > 5 * 60e3 || want !== d.challenge
         || String(b.client_id || "") !== d.client || (b.redirect_uri && String(b.redirect_uri) !== d.redirect)) { res.status(400).json({ error: "invalid_grant" }); return true; }
-      await ref.update({ authCode: admin.firestore.FieldValue.delete(), status: "spent" });
+      await ref.update({ authCode: store.FieldValue.delete(), status: "spent" });
       res.set("Cache-Control", "no-store").json(await mintTokens({ person: d.person, list: d.list, client: d.client, clientName: d.clientName, grant: d.pid })); return true; }
     if (g === "refresh_token") {
       const ref = oauthCol("tokens").doc(hashKey(String(b.refresh_token || ""))), d = (await ref.get()).data();
@@ -5281,7 +5283,22 @@ async function mcpHandle(req, res) {
   return fail(-32601, "unknown method");
 }
 
-const SP_ROUTES = { save: spSave, list: spList, get: spGet, invite: spInvite, code: spCode, person: spForPerson };
+const SP_ROUTES = { save: spSave, list: spList, get: spGet, invite: spInvite, code: spCode, person: spForPerson, mirror: spMirror };
+/* Plug and play: after a space changes, its links go to every mirror switched on in ./store
+ * (none unless the function has OB_MIRROR_URL or OB_AD4M_URL set). Never fails the change. */
+async function mirrorSpace(slug) {
+  if (!store.mirrorsOn().length || !SLUG_RE.test(String(slug || ""))) return null;
+  try {
+    const s = await migrateSpace(slug, await spaceRef(slug).get());
+    if (!s.exists) return null;
+    return await store.mirror(spLinks(slug, withAdded(s), (x) => !x.held, "jay"));
+  } catch (e) { console.warn(`mirror ${slug}: ${e.message}`); return null; }
+}
+// Host: send one space to the mirrors now and say what each did; with no slug, say which are on.
+async function spMirror(body) {
+  if (!body.slug) return [200, { mirrors: store.mirrorsOn() }];
+  return [200, { mirrors: store.mirrorsOn(), result: await mirrorSpace(body.slug) }];
+}
 
 exports.oneButton = onRequest(
   { secrets: [OPENROUTER_KEY, GROQ_KEY, ONE_BUTTON_KEY, WEAVE_ADMIN_KEY, FAL_KEY, GMAIL_APP_PASSWORD, GCAL_CLIENT_SECRET, GARDEN_ADMIN_KEY], region: "us-central1", timeoutSeconds: 300, memory: "512MiB" },
@@ -5395,7 +5412,7 @@ exports.oneButton = onRequest(
         synth: () => spSynth(req, body, visitor), synthset: () => spSynthSet(req, body, visitor), bridge: () => spBridge(req, body, visitor),
         mentions: () => spMentions(req, body, visitor), mentionset: () => spMentionSet(req, body, visitor),
         time: () => spTime(req, body, visitor), timeme: () => spTimeMe(req, body, visitor) }[sp[1]];
-      try { send(await fn()); }
+      try { const out = await fn(); send(out); if (["add", "record"].includes(sp[1])) await mirrorSpace(body.slug || req.query.slug); }
       catch (e) { res.status((e && e.code) || 500).json({ error: String((e && e.message) || e) }); }
       return;
     }
@@ -5530,7 +5547,7 @@ async function routed(req, res, body, sp, send, me) {
       return;
     }
     if (sp && SP_ROUTES[sp[1]]) {
-      try { send(await SP_ROUTES[sp[1]](body)); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
+      try { send(await SP_ROUTES[sp[1]](body)); if (["save", "person"].includes(sp[1])) await mirrorSpace(body.slug); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
       return;
     }
     const sh = req.path.match(/\/share\/(offer|list|answer|end)$/);
@@ -5578,7 +5595,7 @@ async function routed(req, res, body, sp, send, me) {
         if (iv[1] === "lockput") { send(await lockPut(req)); return; }
         const l = (await locksCol().doc(String(body.id || req.query.id || "")).get()).data();
         if (!l) { res.status(404).json({ error: "no such lock" }); return; }
-        const [buf] = await admin.storage().bucket().file(l.path).download();
+        const [buf] = await store.bucket().file(l.path).download();
         res.type("application/octet-stream").send(buf);
       } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
       return;
