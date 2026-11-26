@@ -937,10 +937,12 @@ const FILLER='(?:(?:okay|ok|so|um|hey|right|and|yes|yeah|please|can you|could yo
 const SPEND_RE=new RegExp('^'+FILLER+"(?:(?:i |i've |i have )?just (?:spent|paid)|record (?:a )?(?:receipt|spend|expense|payment)|add .{1,80}? to (?:the )?(?:receipts|accounts|expenses|spending)|spent|paid for|receipt for)\\b",'i');
 // "View my accounts", "show my receipts", "show my photos": the Photos and accounts sheet.
 const VIEW_RE=new RegExp('^'+FILLER+/(?:view|show|open|see)(?: me)?(?: my| the)? (?:accounts|receipts|spending|expenses|photos)\b/.source,'i');
-// "Find a good time to chat with Andrew", "when can we meet Andrew": our next time, from the shared space
-// with that person (their calendar and Jay's). No space with them yet: the team times.
-const MEET_RE=new RegExp('^'+FILLER+/(?:(?:find|look for|suggest|pick|get)(?: me| us)? (?:a |the |our )?(?:good |best |next |free )*times?(?: slot)?(?: (?:to|for))?(?: a| our)? ?(?:chat|talk|call|meet|meeting|catch up|catch-up)?|when can (?:i|we) (?:chat|talk|call|meet|catch up)) (?:with|and) (.+?)[.?!\s]*$/.source,'i');
-function meetSaid(t){const m=t.match(MEET_RE);if(!m)return false;
+// "Find a good time to chat with Andrew", "when can we meet Andrew", "set up a meeting with Kevin": our next
+// time, from the shared space with that person (their calendar and Jay's). No space with them yet: the team times.
+// A clock time said ("book a call with Kevin at 3pm") goes to the main brain as a calendar event instead.
+const MEET_RE=new RegExp('^'+FILLER+/(?:(?:find|look for|suggest|pick|get)(?: me| us)? (?:a |the |our )?(?:good |best |next |free )*times?(?: slot)?(?: (?:to|for))?(?: a| our)? ?(?:chat|talk|call|meet|meeting|catch up|catch-up)?|when can (?:i|we) (?:chat|talk|call|meet|catch up)|(?:set up|setup|schedule|book|arrange|organi[sz]e|plan)(?: me| us)? (?:a |an |our )?(?:quick |short )?(?:meeting|call|chat|catch up|catch-up|time to meet)) (?:with|and) (.+?)[.?!\s]*$/.source,'i');
+const SAID_TIME=/\b(?:at \d|\d\s*(?:am|pm|o'?clock)|noon)\b/i;
+function meetSaid(t){const m=t.match(MEET_RE);if(!m||SAID_TIME.test(t))return false;
   const who=m[1].split(/\s+(?:based|on|using|from|this|next|tomorrow|today|please|for|in|at)\b/i)[0].replace(/[^\w' -]/g,'').trim(),k=who.toLowerCase().split(' ')[0];
   const sp=k&&[...SPACES,...WITH_ME].find(s=>s&&s.slug&&[s.person,s.name].some(v=>String(v||'').toLowerCase().startsWith(k)));
   hideLock();closeSheets();
