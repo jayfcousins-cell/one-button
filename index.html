@@ -3216,7 +3216,7 @@ const shareTaskOf=n=>!!(n&&n.from&&n.from!=='button'&&/^Share "/.test(n.text||''
 var SH_TASK='';
 function shareOpen(id,file){file=file||(ivFiles().find(f=>ivId(f.name)===id)||{}).name||id;SH_TASK=id;closeSheets(true);openIv(file,false);}
 function shMount(id){const s=IVS[id]||{},inIt=p=>{const sp=spOf(p);return !!(sp&&(sp.ivs||[]).includes(id));};
-  if(SH.id!==id)SH={id,pick:peopleOf([...(s.people||[]),...(SH_ADD[id]||[])]).filter(p=>!inIt(p)),q:'',open:false,said:''};
+  if(SH.id!==id)SH={id,pick:peopleOf([...(s.people||[]),...(SH_ADD[id]||[])]).filter(p=>!inIt(p)),q:'',open:false,said:'',also:[]};
   else SH.pick=peopleOf([...SH.pick,...(SH_ADD[id]||[])]).filter(p=>!inIt(p));
   shDraw();}
 function shDraw(){const box=$('#iv-shareblk');if(!box)return;const id=SH.id,s=IVS[id]||{},
@@ -3231,7 +3231,10 @@ function shDraw(){const box=$('#iv-shareblk');if(!box)return;const id=SH.id,s=IV
     <div class="cat-row" style="margin-bottom:8px">${names.map(chip).join('')}<button class="chip sh-chip" id="sh-more" aria-expanded="${!!SH.open}">+ Someone</button></div>
     ${SH.open?`<input class="full" id="sh-q" placeholder="Their name" aria-label="Their name" autocomplete="off" style="min-height:44px;font-size:16px">
       <div class="cat-row" style="margin-top:8px">${found.map(n=>`<button class="chip sh-chip" data-shadd="${escapeHtml(n)}">+ ${escapeHtml(n)}</button>`).join('')}${fresh?`<button class="chip sh-chip" data-shadd="${escapeHtml(q)}">+ ${escapeHtml(q)} (new)</button>`:''}</div>`:''}
-    ${SH.pick.length?`<button class="save" id="sh-go" style="width:100%;min-height:48px">Share with ${escapeHtml(shAnd(SH.pick))}</button>`:''}
+    ${(()=>{const w=shWaiting(id);if(!w.length)return '';const al=SH.also||[];
+      return `<details id="sh-alsobox"${al.length||SH.alsoOpen?' open':''}><summary class="note" style="min-height:44px;display:flex;align-items:center;cursor:pointer">${al.length?al.length+' more ticked to share too':'Share more conversations at the same time ('+w.length+')'}</summary>
+        <div style="margin:4px 0 8px">${w.map(t=>{const on=al.includes(t.from),ws=peopleOf((IVS[t.from]||{}).people);return `<label class="sh-also" style="display:flex;gap:10px;align-items:center;min-height:44px;padding:4px 0"><input type="checkbox" data-shalso="${escapeHtml(t.from)}"${on?' checked':''} style="width:22px;height:22px"><span>${escapeHtml((IVS[t.from]||{}).title||t.text.replace(/^Share /,''))}${ws.length?`<span class="note" style="display:block">with ${escapeHtml(shAnd(ws))}</span>`:''}</span></label>`;}).join('')}</div></details>`;})()}
+    ${SH.pick.length?`<button class="save" id="sh-go" style="width:100%;min-height:48px">Share ${(SH.also||[]).length?(1+SH.also.length)+' conversations ':''}with ${escapeHtml(shAnd(SH.pick))}</button>`:''}
     ${SH.said?`<p class="note" style="color:var(--ink)">${SH.said}</p>`:''}
     ${!shared.length&&!SH.pick.length?'<p class="note">Tap a name to share it into your space with them.</p>':''}
     ${!shared.length?'<p class="note"><button class="link" id="sh-private">Just me, keep it private</button></p>':''}`;
@@ -3241,13 +3244,17 @@ function shDraw(){const box=$('#iv-shareblk');if(!box)return;const id=SH.id,s=IV
   box.querySelectorAll('[data-shadd]').forEach(x=>x.onclick=()=>{SH.pick=[...SH.pick,x.dataset.shadd];SH.q='';SH.open=false;shDraw();});
   box.querySelectorAll('[data-shopen]').forEach(x=>x.onclick=()=>{const sp=spOf(x.dataset.shopen);if(sp)spOpen(sp);});
   box.querySelectorAll('[data-shsend]').forEach(x=>x.onclick=()=>spSendPerson(x.dataset.shsend,id,x));
+  box.querySelectorAll('[data-shalso]').forEach(x=>x.onchange=()=>{const v=x.dataset.shalso;SH.also=x.checked?[...(SH.also||[]),v]:(SH.also||[]).filter(y=>y!==v);SH.alsoOpen=true;shDraw();});
+  {const d=$('#sh-alsobox');if(d)d.ontoggle=()=>{SH.alsoOpen=d.open;};}
   $('#sh-more').onclick=()=>{SH.open=!SH.open;shDraw();const n=$('#sh-q');if(n)n.focus();};
   const go=$('#sh-go');if(go)go.onclick=shareGo;
   const pv=$('#sh-private');if(pv)pv.onclick=()=>{SH.pick=[];if(SH_TASK===id){SH_TASK='';setTimeout(()=>{if(ivOpen&&ivId(ivOpen)===id)closeSheets();},600);}shareTaskDone(id);if(!(s.peopleBy==='jay'))ivSetWith(id,[]);else{SH.said='Kept private.';shDraw();}};}
 async function shareGo(){const id=SH.id,s=IVS[id]||{},names=peopleOf(SH.pick),go=$('#sh-go');if(!names.length)return;
   go.disabled=true;go.textContent='Sharing...';const ok=[],unjoined=[],failed=[];
-  for(const name of names){try{const r=await fetch(API+'/api/space/person',{method:'POST',headers:obHeaders(),body:JSON.stringify({name,interview:id,share:true})});
-    const d=await r.json();if(!r.ok)throw 0;ok.push(name);if(!d.joined)unjoined.push(name);}catch{failed.push(name);}}
+  const ids=[id,...(SH.also||[]).filter(x=>x!==id)];
+  for(const name of names){try{let joined=true;for(const iv of ids){const r=await fetch(API+'/api/space/person',{method:'POST',headers:obHeaders(),body:JSON.stringify({name,interview:iv,share:true})});
+    const d=await r.json();if(!r.ok)throw 0;if(!d.joined)joined=false;}ok.push(name);if(!joined)unjoined.push(name);}catch{failed.push(name);}}
+  if(ok.length&&!failed.length){shareTaskDone(ids);SH.also=[];}
   SH.pick=failed;delete SH_ADD[id];
   SH.said=(ok.length?'Shared with '+escapeHtml(shAnd(ok))+'.':'')+(failed.length?' Could not reach '+escapeHtml(shAnd(failed))+'. Tap Share again.':'')
     +unjoined.map(n=>` <button class="link" data-shsend="${escapeHtml(n)}">Send ${escapeHtml(n)} the link</button>`).join(' .');
@@ -3256,7 +3263,8 @@ async function shareGo(){const id=SH.id,s=IVS[id]||{},names=peopleOf(SH.pick),go
     // Who it was with follows who it was shared with, unless Jay already said.
     if(s.peopleBy!=='jay')fetch(API+'/api/interview/with',{method:'POST',headers:obHeaders(),body:JSON.stringify({id,people:peopleOf([...(s.people||[]),...ok])})}).catch(()=>{});}
   await spRefresh();if(ivOpen&&ivId(ivOpen)===id)renderIv();else shDraw();}
-function shareTaskDone(id){let n=0;notes.forEach(t=>{if(shareTaskOf(t)&&t.from===id&&!t.done){t.done=true;t.doneAt=t.updated=Date.now();n++;}});if(n){save();renderNotes();}}
+const shWaiting=id=>notes.filter(t=>shareTaskOf(t)&&!t.done&&t.from!==id).filter((t,i,a)=>a.findIndex(x=>x.from===t.from)===i);
+function shareTaskDone(id){const ids=[].concat(id);let n=0;notes.forEach(t=>{if(shareTaskOf(t)&&ids.includes(t.from)&&!t.done){t.done=true;t.doneAt=t.updated=Date.now();n++;}});if(n){save();try{renderNotes();}catch(e){}}}
 // One share task per conversation, made once (on any device) when it is written up and in no space.
 // Conversations from before this existed are left alone.
 function shareTasks(){let asked=LS.get('ob-share-asked',null);const now=Date.now(),ivs=Object.entries(IVS);
