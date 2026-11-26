@@ -2991,7 +2991,7 @@ function renderIv(){
   const id=ivId(name), s=IVS[id]||{}, sure=s.peopleBy==='jay'||s.peopleBy==='voice', who=sure?(s.people||[]):[], f=ivFiles().find(x=>x.name===name)||{ts:Date.now(),size:0}, b=$('#iv-body');
   $('#iv-title').textContent=s.title||'Interview';
   let h=`<p class="iv-meta">${ivWhen(f.ts)} . ${(f.size/1048576).toFixed(1)} MB${who.length?' . with '+escapeHtml(who.join(', ')):''}</p>
-    ${s.status==='done'?'<div id="iv-shareblk"></div>':''}`;
+    ${s.status==='done'||SH_TASK===id?'<div id="iv-shareblk"></div>':''}`;
   if(s.status==='done'&&!s.spoken&&!IV_SPOKE[id]){IV_SPOKE[id]=1;
     fetch(API+'/api/interview/transcript',{method:'POST',headers:obHeaders(),body:JSON.stringify({id})}).then(r=>r.ok?r.json():null)
       .then(d=>{if(!d)return;IVS[id]={...IVS[id],spoken:spokenIn(d.transcript)};LS.set('ob-ivs',IVS);if(ivOpen===name)renderIv();}).catch(()=>{});}
@@ -3065,7 +3065,7 @@ function renderIv(){
     SH_ADD[id]=[...new Set([...(SH_ADD[id]||[]),person])];if(open)shareOpen(id);else showToast(person+' added to who this goes to. Tap Share into a space');};
   b.querySelectorAll('[data-relcon]').forEach(x=>x.onclick=()=>connect(s.related[+x.dataset.relcon].person,true));
   if(s.status==='done'&&LIVE&&LIVE.stopped&&(LIVE.connect||[]).length){const c=LIVE.connect;LIVE.connect=[];c.forEach(x=>connect(x));}
-  if(s.status==='done')shMount(id);
+  if(s.status==='done'||SH_TASK===id)shMount(id);
   const nameSpeaker=async(k,name)=>{try{const r=await fetch(API+'/api/interview/speakername',{method:'POST',headers:obHeaders(),body:JSON.stringify({id,k,name})});const d=await r.json();if(!r.ok)throw 0;
       s.speakerNames=d.speakerNames;s.people=d.people;s.peopleBy='jay';IVS[id]=s;LS.set('ob-ivs',IVS);showToast('Speaker named: '+name);renderIv();}catch{showToast('Could not save that, try again');}};
   b.querySelectorAll('[data-spk]').forEach(x=>x.onclick=()=>nameSpeaker(x.dataset.spk,x.dataset.spn));
@@ -3128,6 +3128,7 @@ async function spRefresh(){
   try{const r=await fetch(API+'/api/space/list',{method:'POST',headers:obHeaders(),body:'{}'});
     if(!r.ok)return; const d=await r.json(); const spWas=JSON.stringify(SPACES);
     SPACES=d.spaces||[]; WITH_ME=d.withMe||[]; LS.set('ob-spaces',SPACES); LS.set('ob-withme',WITH_ME); keepScroll(renderSpaces);
+    try{const inSp=new Set(SPACES.flatMap(sp=>sp.ivs||[]));notes.filter(t=>shareTaskOf(t)&&!t.done&&inSp.has(t.from)).forEach(t=>shareTaskDone(t.from));}catch{}
     renderMsgs();
     // A space waiting to open from a link opens only on the main screen, never over something being read.
     {const w=LS.get('ob-open-space','');if(w&&!sheetOpen()){LS.set('ob-open-space','');const sp=WITH_ME.find(x=>x.slug===w);if(sp)spOpen(sp);}} try{renderProjBoard();}catch{} if(ivOpen&&JSON.stringify(SPACES)!==spWas)renderIv();
@@ -3205,7 +3206,9 @@ const shLc=x=>String(x).toLowerCase(),shAnd=a=>a.length<2?a.join(''):a.slice(0,-
 const shareTaskOf=n=>!!(n&&n.from&&n.from!=='button'&&/^Share "/.test(n.text||''));
 // Sharing lives at the top of the conversation itself: who it is for, one button. The people heard
 // in it are picked already; spaces it is in show as names to open; + Someone finds or adds anyone.
-function shareOpen(id,file){file=file||(ivFiles().find(f=>ivId(f.name)===id)||{}).name||id;closeSheets(true);openIv(file,false);}
+// From a share task: the card opens with "Who is this for" ready, and goes away again once shared.
+var SH_TASK='';
+function shareOpen(id,file){file=file||(ivFiles().find(f=>ivId(f.name)===id)||{}).name||id;SH_TASK=id;closeSheets(true);openIv(file,false);}
 function shMount(id){const s=IVS[id]||{},inIt=p=>{const sp=spOf(p);return !!(sp&&(sp.ivs||[]).includes(id));};
   if(SH.id!==id)SH={id,pick:peopleOf([...(s.people||[]),...(SH_ADD[id]||[])]).filter(p=>!inIt(p)),q:'',open:false,said:''};
   else SH.pick=peopleOf([...SH.pick,...(SH_ADD[id]||[])]).filter(p=>!inIt(p));
@@ -3234,7 +3237,7 @@ function shDraw(){const box=$('#iv-shareblk');if(!box)return;const id=SH.id,s=IV
   box.querySelectorAll('[data-shsend]').forEach(x=>x.onclick=()=>spSendPerson(x.dataset.shsend,id,x));
   $('#sh-more').onclick=()=>{SH.open=!SH.open;shDraw();const n=$('#sh-q');if(n)n.focus();};
   const go=$('#sh-go');if(go)go.onclick=shareGo;
-  const pv=$('#sh-private');if(pv)pv.onclick=()=>{SH.pick=[];shareTaskDone(id);if(!(s.peopleBy==='jay'))ivSetWith(id,[]);else{SH.said='Kept private.';shDraw();}};}
+  const pv=$('#sh-private');if(pv)pv.onclick=()=>{SH.pick=[];if(SH_TASK===id){SH_TASK='';setTimeout(()=>{if(ivOpen&&ivId(ivOpen)===id)closeSheets();},600);}shareTaskDone(id);if(!(s.peopleBy==='jay'))ivSetWith(id,[]);else{SH.said='Kept private.';shDraw();}};}
 async function shareGo(){const id=SH.id,s=IVS[id]||{},names=peopleOf(SH.pick),go=$('#sh-go');if(!names.length)return;
   go.disabled=true;go.textContent='Sharing...';const ok=[],unjoined=[],failed=[];
   for(const name of names){try{const r=await fetch(API+'/api/space/person',{method:'POST',headers:obHeaders(),body:JSON.stringify({name,interview:id,share:true})});
@@ -3242,6 +3245,7 @@ async function shareGo(){const id=SH.id,s=IVS[id]||{},names=peopleOf(SH.pick),go
   SH.pick=failed;delete SH_ADD[id];
   SH.said=(ok.length?'Shared with '+escapeHtml(shAnd(ok))+'.':'')+(failed.length?' Could not reach '+escapeHtml(shAnd(failed))+'. Tap Share again.':'')
     +unjoined.map(n=>` <button class="link" data-shsend="${escapeHtml(n)}">Send ${escapeHtml(n)} the link</button>`).join(' .');
+  if(ok.length&&!failed.length&&!unjoined.length&&SH_TASK===id){SH_TASK='';setTimeout(()=>{if(ivOpen&&ivId(ivOpen)===id)closeSheets();},900);showToast('Shared with '+shAnd(ok));}
   if(ok.length){shareTaskDone(id);
     // Who it was with follows who it was shared with, unless Jay already said.
     if(s.peopleBy!=='jay')fetch(API+'/api/interview/with',{method:'POST',headers:obHeaders(),body:JSON.stringify({id,people:peopleOf([...(s.people||[]),...ok])})}).catch(()=>{});}
