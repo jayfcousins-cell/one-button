@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Your Groups</title>
+<style>
+:root{--bg:#F6F3EC;--ink:#1F2A22;--muted:#5E6A60;--line:#CFC8B8;--card:#FFFDF8;--ok:#2F6B45;--wait:#9A6A12;--off:#8A8A8A}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#151A16;--ink:#E9E6DC;--muted:#A4AEA5;--line:#38423A;--card:#1C221D;--ok:#7CC096;--wait:#E0B25A;--off:#8F968F}}
+:root[data-theme="dark"]{--bg:#151A16;--ink:#E9E6DC;--muted:#A4AEA5;--line:#38423A;--card:#1C221D;--ok:#7CC096;--wait:#E0B25A;--off:#8F968F}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:760px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:26px;margin:0 0 4px}
+.lede{color:var(--muted);margin:0 0 20px}
+.g{background:var(--card);border:1px solid var(--line);padding:14px 16px;margin:0 0 12px}
+.g h2{font-size:18px;margin:0 0 6px}
+.ppl{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.p{font-size:14px;padding:3px 8px;border:1px solid var(--line)}
+.p.own,.p.linked{border-color:var(--ok);color:var(--ok)}
+.p.waiting{border-style:dashed;border-color:var(--wait);color:var(--wait)}
+.p.off{color:var(--off);text-decoration:line-through}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+a.btn,button.btn{font:inherit;font-size:14px;font-weight:600;padding:10px 14px;min-height:44px;border:1px solid var(--ink);background:transparent;color:var(--ink);text-decoration:none;cursor:pointer}
+.muted{color:var(--muted);font-size:14px}
+.bad{color:#B3261E}
+input,textarea{font:inherit;width:100%;padding:10px;min-height:44px;border:1px solid var(--line);background:var(--bg);color:var(--ink);margin-top:4px}
+.row input{flex:1;min-width:160px;margin:0}
+button.p{background:transparent;font:inherit;font-size:14px;cursor:pointer;min-height:44px}
+:focus-visible{outline:2px solid var(--ok);outline-offset:2px}
+</style>
+</head>
+<body>
+<main>
+<h1>Your groups</h1>
+<p class="lede">Every group calendar, who shares their times, and who still has to add a calendar. Each person links their calendar once and chooses which groups see it.</p>
+<p class="muted"><span class="p own">has a calendar</span> <span class="p linked">same calendar as another group</span> <span class="p waiting">still to add one</span> <span class="p off">not sharing here</span></p>
+<section class="g" aria-labelledby="h-new"><h2 id="h-new">Start a new group</h2>
+  <label for="nName" class="muted">Group name</label><input id="nName" type="text" maxlength="60" placeholder="e.g. Dahab builders">
+  <label for="nPeople" class="muted" style="display:block;margin-top:8px">People, one name per line</label><textarea id="nPeople" rows="4" placeholder="Alex&#10;Tree"></textarea>
+  <div class="row"><button class="btn" id="nGo" type="button">Start the group</button></div><p class="muted" id="nOut" hidden></p></section>
+<div id="out"><p class="muted">Loading…</p></div>
+</main>
+<script>
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const key=()=>{try{return JSON.parse(localStorage.getItem('ob-key')||'""')}catch(e){return ''}};
+const api=async(path,body)=>{const r=await fetch('/api/team/'+path,{method:'POST',headers:{'content-type':'application/json','x-ob-key':key()},body:JSON.stringify(body||{})}),d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||r.status);return d};
+const ask=(name,url)=>{const u=new URL(url);u.searchParams.delete('me');return `Could you share your calendar with me for ${name}? Open ${u} and tap "+ add calendar" on your name. It shows only when you are free or busy, never what your meetings are. If you already added it in another group, use that one: one tap.`};
+const copy=(b,msg,done)=>navigator.clipboard.writeText(msg).then(()=>{b.textContent=done},()=>{prompt('Copy this',msg)});
+const names=s=>s.split(/\n|,/).map(x=>x.trim()).filter(Boolean);
+document.getElementById('nGo').onclick=async e=>{const b=e.currentTarget,o=document.getElementById('nOut'),name=document.getElementById('nName').value.trim();
+  if(!name){o.hidden=false;o.className='bad';o.textContent='Give the group a name.';return}
+  b.disabled=true;b.textContent='Starting…';
+  try{const d=await api('create',{name,people:names(document.getElementById('nPeople').value)});o.hidden=false;o.className='muted';o.textContent=`${d.name} started. Copy each person's request below and send it to them.`;
+    document.getElementById('nName').value='';document.getElementById('nPeople').value='';await load()}
+  catch(x){o.hidden=false;o.className='bad';o.textContent='Not started: '+(x.message||x)}
+  b.disabled=false;b.textContent='Start the group'};
+async function load(){
+  const out=document.getElementById('out');
+  if(!key()){out.innerHTML='<p class="bad">Open this from One Button on your own phone or laptop.</p>';return}
+  try{
+    const d=await api('groups');document.getElementById('netLink')?.remove();
+    if(d.net)out.insertAdjacentHTML('beforebegin',`<p id="netLink"><a class="btn" href="${esc(d.net)}" target="_blank" rel="noopener">Your network: who shares with you</a></p>`);
+    out.innerHTML=d.groups.map((g,i)=>{const wait=g.people.filter(p=>p.state==='waiting');
+      return `<section class="g"><h2>${esc(g.name)}</h2><div class="muted">${g.people.length-wait.length} of ${g.people.length} sharing${wait.length?`, waiting on ${esc(wait.map(p=>p.name).join(', '))}. Tap a dashed name to copy their request.`:''}</div>
+        <div class="ppl">${g.people.map(p=>p.state==='waiting'?`<button type="button" class="p waiting" data-g="${i}" data-n="${esc(p.name)}" aria-label="Copy request for ${esc(p.name)}">${esc(p.name)}</button>`:`<span class="p ${p.state}">${esc(p.name)}</span>`).join('')}</div>
+        <div class="row"><a class="btn" href="${esc(g.url)}" target="_blank" rel="noopener">Open</a><button class="btn" type="button" data-share="${i}">Share group calendar link</button>${wait.length>1?`<button class="btn" type="button" data-copy="${i}">Copy one request for all ${wait.length}</button>`:''}</div>
+        <div class="row"><label class="muted" for="add${i}" style="width:100%">Invite more people (names, comma between)</label><input id="add${i}" type="text" placeholder="Sam, Lina"><button class="btn" type="button" data-add="${i}">Add</button></div></section>`}).join('')||'<p class="muted">No groups yet.</p>';
+    out.querySelectorAll('[data-share]').forEach(b=>b.onclick=async()=>{const g=d.groups[+b.dataset.share],u=new URL(g.url);u.searchParams.delete('me');
+      const text=`${g.name}: our group calendar. See when everyone is free, add your own calendar, or join with your name: ${u}`;
+      if(navigator.share){try{await navigator.share({title:g.name,text,url:String(u)});return}catch(x){if(x&&x.name==='AbortError')return}}
+      copy(b,text,'Link copied: paste it anywhere')});
+    out.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>{const g=d.groups[+b.dataset.copy];copy(b,ask(g.name,g.url),'Copied: paste it to them')});
+    out.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{const g=d.groups[+b.dataset.g];copy(b,`Hi ${b.dataset.n}, `+ask(g.name,g.url),'Copied')});
+    out.querySelectorAll('[data-add]').forEach(b=>b.onclick=async()=>{const g=d.groups[+b.dataset.add],inp=document.getElementById('add'+b.dataset.add),ppl=names(inp.value);if(!ppl.length){inp.focus();return}
+      b.disabled=true;b.textContent='Adding…';try{await api('admin',{id:g.id,people:ppl.map(name=>({name,pending:true}))});await load()}catch(x){b.disabled=false;b.textContent='Not added, try again'}});
+  }catch(e){out.innerHTML=`<p class="bad">Could not load: ${esc(e.message||e)}</p>`}
+}
+load();
+</script>
+</body>
+</html>

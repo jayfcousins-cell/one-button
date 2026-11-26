@@ -2189,7 +2189,9 @@ async function ivPending() {
   const moves = (await listRef().collection("interviews").where("refile", "==", true).get()).docs.map((d) => d.data());
   // Photos not yet filed into the vault: the laptop fetches each with photo/get and says collected.
   const photos = (await listRef().collection("photos").where("collected", "==", false).get()).docs.map((d) => d.data());
-  return { interviews: ivs, asks, moves, ships, photos, lock: 1 }; // lock: this server locks space audio
+  // Recordings someone tried to play that are only in the vault now: the laptop puts each back with reaudio.
+  const audioWanted = (await listRef().collection("audioWanted").get()).docs.map((d) => d.data()).filter((x) => !x.none).slice(0, 10);
+  return { interviews: ivs, asks, moves, ships, photos, audioWanted, lock: 1 }; // lock: this server locks space audio
 }
 
 async function ivCollected(body) {
@@ -3005,6 +3007,7 @@ async function ivReaudio(req) {
     for (const c of [...(d.convs || []), ...(a.convs || [])]) if (c && (c.iv === id || (s.id === req.query.slug && c.id === req.query.conv) || (!c.iv && ivTitle && c.title === ivTitle))) { c.iv = id; c.audio = true; hit = true; if (segments.length) await convRef(s.id, c.id).set({ segments }, { merge: true }); }
     if (hit) { await s.ref.set({ data: d, added: a }, { merge: true }); spaces++; }
   }
+  if (req.query.slug && req.query.conv) await listRef().collection("audioWanted").doc(`${req.query.slug}__${req.query.conv}`).delete().catch(() => {});
   return [200, { ok: true, segments: segments.length, spaces }];
 }
 // The phone's direction track (InterviewService, 22 Nov 2026): every half second, which side of
@@ -4719,7 +4722,13 @@ async function spAudio(req, res, visitor) {
   const { slug, c, by } = await spConvFor(req, {}, visitor);
   const f = recOf(slug, c);
   const [ok] = await f.exists().catch(() => [false]);
-  if (!ok) { res.status(404).json({ error: "the recording is no longer on the server" }); return; }
+  if (!ok) {
+    // Filed to the vault and dropped here: ask the laptop to put it back (helper fetchWanted), unless it already said there is none.
+    const w = listRef().collection("audioWanted").doc(`${slug}__${c.id}`), wd = (await w.get()).data();
+    if (wd && wd.none) { res.status(404).json({ error: "No recording was kept of this one, only the words.", none: true }); return; }
+    if (!wd) await w.set({ slug, conv: c.id, iv: c.iv || c.id, title: c.title || "", at: Date.now() });
+    res.status(409).json({ error: "Bringing the recording back from Jay's laptop. Try again in a few minutes.", pending: true }); return;
+  }
   const [meta] = await f.getMetadata().catch(() => [{}]);
   if (((meta && meta.metadata) || {}).locked === "1") {
     // Locked: only this device's own wrapped key goes out with it; the browser opens it.
@@ -4864,10 +4873,36 @@ async function spExport(req, body, visitor) {
   const s = await migrateSpace(slug, await spaceRef(slug).get());
   if (!s.exists) return [404, { error: "no such space" }];
   const d = withAdded(s), keep = (x) => by.id === "jay" || !x.held;
+  if (body.format === "links") return [200, spLinks(slug, d, keep, by.id)];
   const convs = [];
   for (const c of (d.convs || []).filter(keep)) { const h = await convHeavy(slug, c.id); convs.push({ ...c, transcript: h.transcript || "", segments: h.segments || [] }); }
   return [200, { space: slug, people: d.people || [], since: d.since || "", exportedAt: new Date().toISOString(), exportedBy: by.id,
     convs, tasks: (d.tasks || []).filter(keep), projects: (d.projects || []).filter(keep), docs: (d.docs || []).filter(keep), links: d.links || [] }];
+}
+/* Plug and play (26 Nov 2026): the same space as plain subject-predicate-object links, the shape
+ * a Coasys/AD4M Perspective (and any triple store) takes in, so a space can move to another back
+ * end without One Button. Words stay out (private marks live there); summaries, points, tasks,
+ * projects and people go. Literals use AD4M's literal://string: form. */
+function spLinks(slug, d, keep, by) {
+  const S = `onebutton://space/${slug}`, lit = (v) => `literal://string:${encodeURIComponent(String(v == null ? "" : v))}`, links = [];
+  const L = (source, predicate, target) => { if (target !== "" && target != null) links.push({ source, predicate: `ob://${predicate}`, target }); };
+  L(S, "name", lit(d.name || slug));
+  for (const p of d.people || []) { const P = `onebutton://person/${p.id || p}`; L(S, "member", P); if (p.name) L(P, "name", lit(p.name)); }
+  for (const c of (d.convs || []).filter(keep)) {
+    const C = `${S}/conv/${c.id}`; L(S, "conversation", C); L(C, "title", lit(c.title)); L(C, "date", lit(c.date || ""));
+    if (c.summary) L(C, "summary", lit(c.summary));
+    for (const x of c.points || []) L(C, "point", lit(x));
+  }
+  for (const t of (d.tasks || []).filter(keep)) {
+    const T = `${S}/task/${t.id || encodeURIComponent(String(t.text).slice(0, 40))}`; L(S, "task", T); L(T, "text", lit(t.text)); L(T, "done", lit(!!t.done));
+    if (t.from) L(T, "from", `${S}/conv/${t.from}`); if (t.who) L(T, "who", `onebutton://person/${t.who}`); if (t.due) L(T, "due", lit(t.due));
+  }
+  for (const p of (d.projects || []).filter(keep)) {
+    const P = `${S}/project/${encodeURIComponent(p.name || p.id)}`; L(S, "project", P); L(P, "name", lit(p.name)); if (p.why) L(P, "why", lit(p.why));
+    for (const c of p.convs || []) L(P, "from", `${S}/conv/${c}`);
+  }
+  for (const x of (d.docs || []).filter(keep)) { const D = `${S}/doc/${x.id}`; L(S, "doc", D); L(D, "kind", lit(x.kind)); L(D, "title", lit(x.title || "")); }
+  return { format: "links", version: 1, space: S, exportedAt: new Date().toISOString(), exportedBy: by, links };
 }
 async function hlGet(body) {
   const id = String(body.id || "");
@@ -5529,6 +5564,12 @@ async function routed(req, res, body, sp, send, me) {
       if (!me.admin) { res.status(403).json({ error: "host only" }); return; }
       try { send(await ivReaudio(req)); } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
       return;
+    }
+    if (iv && iv[1] === "audionone") {
+      // Laptop, host only: no recording of this conversation exists anywhere, so the page stops asking.
+      if (!me.admin) { res.status(403).json({ error: "host only" }); return; }
+      await listRef().collection("audioWanted").doc(`${body.slug}__${body.conv}`).set({ none: true }, { merge: true });
+      send([200, { ok: true }]); return;
     }
     if (iv && (iv[1] === "lockget" || iv[1] === "lockput")) {
       // Laptop, host only: fetch a locked recording to check it opens, or put back a re-locked one.

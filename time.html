@@ -175,8 +175,8 @@ let WTOK=()=>'',SPACE_ME=null,HOST=false;
 const hostKey=()=>{try{return JSON.parse(localStorage.getItem('ob-key')||'""')}catch(e){return ''}};
 // this page is one shared space: "view" reads both people, "me" saves your own timings (kept once, used in every space)
 const post=async(path,b)=>{const r={view:'time',me:'timeme'}[path];if(!r)return{ok:false,d:{error:'Not available in a shared space.'}};
-  if(path==='me'&&!b.profile)return{ok:!!SPACE_ME,d:{me:SPACE_ME}};
-  const body={slug:SLUG,token:WTOK(),...(b.profile?{profile:b.profile}:{})},h={'content-type':'application/json'};if(!body.token&&hostKey())h['x-ob-key']=hostKey();
+  if(path==='me'&&!b.profile&&b.from===undefined)return{ok:!!SPACE_ME,d:{me:SPACE_ME}};
+  const body={slug:SLUG,token:WTOK(),...(b.profile?{profile:b.profile}:{}),...(b.from!==undefined?{from:b.from}:{})},h={'content-type':'application/json'};if(!body.token&&hostKey())h['x-ob-key']=hostKey();
   const res=await fetch('/api/space/'+r,{method:'POST',headers:h,body:JSON.stringify(body)}).catch(()=>null);if(!res)return{ok:false,d:{error:'Could not reach One Button.'}};
   const d=await res.json().catch(()=>({}));
   if(path==='view'&&res.ok){HOST=d.host;SPACE_ME=d.me;d.name=d.host?`You and ${d.space}`:`You and Jay`}
@@ -184,6 +184,9 @@ const post=async(path,b)=>{const r={view:'time',me:'timeme'}[path];if(!r)return{
 
 const Q_=new URLSearchParams(location.search),T='',TEAM='space-'+SLUG;
 let K='';
+const NET=TEAM==='net';
+if(NET){try{K=K||Object.values(JSON.parse(localStorage.getItem('team-list')||'{}')).map(x=>x.k).find(Boolean)||''}catch(e){}
+  document.body.classList.add('net');const st=document.createElement('style');st.textContent='.net #waitSec,.net #newSec,.net #topic,.net #topicNew,.net #topicEdit,.net #topicForm,.net label[for=topic],.net #invite{display:none!important}';document.head.appendChild(st)}
 let ROWS=[],MOM=[],MINE=[],MYMAIL='',SEL=new Set(),TZ=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',LEN=60,DAY0=null,AT=null,ME=null;
 const levelAt=(r,t)=>{for(const x of r.runs)if(t>=x.s&&t<x.e)return x;return{l:'x',w:'not known yet'}};
 const worst=(r,s,e)=>{let w=null;for(let t=s;t<e;t+=Q){const v=levelAt(r,t);if(!w||RANK[v.l]<RANK[w.l])w=v}return w};
@@ -386,13 +389,26 @@ $('#iSend').onclick=async()=>{const b=$('#iSend'),out=$('#iOut');b.disabled=true
   if(!ok){out.className='note bad';out.textContent=d.error||'Not sent, try again.';return}
   out.className='note ok';out.textContent=`Sent to ${d.sent.join(', ')}.`+(d.calendar?' It is in your calendar.':'')+(d.noMail.length?` No email yet for ${d.noMail.join(', ')}: they did not get it.`:'')+(d.failed.length?` Could not send to ${d.failed.join(', ')}.`:'')};
 const calKind=ref=>/calendly\.com\//i.test(ref)?'calendly':/^(webcal|https?):\/\//i.test(ref)?'ics':/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(ref)?'google':'';
+const otherGroups=()=>Object.entries(myTeams()).filter(([id,x])=>id!==TEAM&&id!=='net'&&x.k).map(([id,x])=>({id,name:x.name,k:x.k}));
+const fromPicker=()=>`<p class="muted" style="margin-top:10px">Added your calendar in another group already? Use the same one here. Nothing to paste again, and a change in one group shows in all of them.</p>
+  <div class="row">${otherGroups().map(g=>`<button class="btn small" type="button" data-from="${esc(g.k)}">Use my calendar from ${esc(g.name)}</button>`).join('')}</div>
+  <div class="row" style="margin-top:6px"><input type="text" data-fromlink placeholder="Or paste your own link from that group" aria-label="Your own link from another group" maxlength="400"><button class="btn small" type="button" data-fromgo>Use it</button></div><p class="note" data-fromout hidden></p>`;
+function wireFrom(box,fn){const out=box.querySelector('[data-fromout]'),go=async(from,b)=>{if(!from){out.hidden=false;out.className='note bad';out.textContent='Paste your own link from the other group first.';return}
+    const t=b.textContent;b.disabled=true;b.textContent='Linking';const{ok,d}=await fn(from).catch(()=>({ok:false,d:{}}));b.disabled=false;b.textContent=t;
+    if(!ok){out.hidden=false;out.className='note bad';out.textContent=d.error||'Could not link it, try again.'}};
+  box.querySelectorAll('[data-from]').forEach(b=>b.onclick=()=>go(b.dataset.from,b));
+  box.querySelector('[data-fromgo]').onclick=()=>go(box.querySelector('[data-fromlink]').value.trim(),box.querySelector('[data-fromgo]'))}
 function renderWaiting(){if(PENDING.length){$('#waitSec').hidden=false;$('#waiting').innerHTML=PENDING.map(r=>`<p><b>${esc(r.name)}</b> <span class="muted">has not added a calendar yet. They can add it from this page, opened from your shared space.</span></p>`).join('');$('#joinHelp').innerHTML=HOWTO;return}$('#waitSec').hidden=true;$('#joinHelp').innerHTML=HOWTO;return;
   $('#waitSec').hidden=!PENDING.length;
   $('#waiting').innerHTML=PENDING.map((r,i)=>`<div class="person" data-w="${i}"><b>${esc(r.name)}</b> <span class="muted">no calendar yet</span>
     <div class="row" style="margin-top:6px"><button class="btn small" type="button" data-open>This is me: add my calendar</button></div>
     <div data-form hidden style="margin-top:8px"><div class="row"><input type="text" data-cal placeholder="Paste your calendar link" aria-label="Calendar link for ${esc(r.name)}" maxlength="400"><button class="btn spark small" type="button" data-go>Add</button></div>
-    ${HOWTO}<p class="note" data-out hidden></p></div></div>`).join('');$('#joinHelp').innerHTML=HOWTO;
+    ${HOWTO}<p class="note" data-out hidden></p><div data-link>${fromPicker()}</div></div></div>`).join('');$('#joinHelp').innerHTML=HOWTO;
   $('#waiting').querySelectorAll('[data-w]').forEach(box=>{const r=PENDING[+box.dataset.w],out=box.querySelector('[data-out]');
+    wireFrom(box.querySelector('[data-link]'),async from=>{const res=await post('claim',{t:T,id:r.id,from});if(!res.ok)return res;const d=res.d;
+      K=d.k;ME=d.me;try{localStorage.setItem('team-me-'+TEAM,K)}catch(e){}history.replaceState(null,'',`?t=${T}&me=${K}`);
+      renderMe();await load(true);SEL.add(r.id);renderPeople();renderDays();draw();
+      const mo=$('#meOut'),[cl,tx]=checkMsg(d.check,`Thanks ${r.name}, your row is up, using your calendar from ${d.me.linked}.`);mo.hidden=false;mo.className=cl;mo.textContent=tx;$('#h-me').scrollIntoView({behavior:'smooth'});return res});
     box.querySelector('[data-open]').onclick=()=>{box.querySelector('[data-form]').hidden=false;box.querySelector('[data-cal]').focus()};
     box.querySelector('[data-go]').onclick=async()=>{const ref=box.querySelector('[data-cal]').value.trim(),kind=calKind(ref),b=box.querySelector('[data-go]');
       if(!kind){out.hidden=false;out.className='note bad';out.textContent='Use a link starting with https or webcal, or your Google email.';return}
@@ -421,11 +437,15 @@ function renderMe(){
   let h=`<p class="muted">${m.set?'Your calendar and timings are saved once and used in every space you share with Jay.':'Add your calendar so Jay can see when you are free. Only free and busy times are shared, never what your events are.'}</p><button hidden id="copyMine"></button>`;
   if(m.jay)h+=`<p class="muted" style="margin-top:12px">Your timings come from your booking rules and Google Calendar. Here you can change your name and notes.</p>`;
   h+=`<div id="placeBox" style="margin-top:12px"></div>`;
+  if(!m.jay)h+=m.linked?`<p class="note ok" style="margin-top:12px">Your calendars, hours, regular times and dates come from <b>${esc(m.linked)}</b>. A change here changes them there too.</p><div class="row"><button class="btn small" type="button" id="unlink">Keep a separate calendar for this group</button></div>`
+    :`<details style="margin-top:10px"><summary class="btn small" style="display:inline-block">Use my calendar from another group</summary><div id="linkBox">${fromPicker()}</div></details>`;
   h+=`<details style="margin-top:12px"${m.set?'':' open'}><summary class="btn small" style="display:inline-block">Change my details: hours, calendar, regular times, dates, notes</summary><h3>About you</h3><div class="row"><input type="text" id="mName" value="${esc(m.name)}" aria-label="Name" maxlength="60">${m.jay?'':`<select id="mTz" aria-label="Time zone">${ZONES.map(z=>`<option${z===m.tz?' selected':''}>${esc(z)}</option>`).join('')}</select>`}</div>${m.jay?'':`<div class="row" style="margin-top:6px"><input type="email" id="mEmail" value="${esc(m.email||'')}" placeholder="Email for meeting invitations" aria-label="Email for meeting invitations" maxlength="120"></div>`}`;
   if(!m.jay){
     h+=`<h3>When people can call you</h3><div class="row"><input type="time" id="mFrom" value="${esc(m.from)}" aria-label="From"><span class="muted">to</span><input type="time" id="mTo" value="${esc(m.to==='24:00'?'23:59':m.to)}" aria-label="To"><span class="muted">on</span><div id="mDays">${dsel(m.days)}</div></div>
     <h3>Your calendar</h3><div class="row"><select id="mCal" aria-label="Calendar"><option value="">None yet</option><option value="google"${m.cal.kind==='google'?' selected':''}>Google Calendar</option><option value="calendly"${m.cal.kind==='calendly'?' selected':''}>Calendly link</option><option value="ics"${m.cal.kind==='ics'?' selected':''}>Calendar link (Apple, Outlook, any)</option></select><input type="text" id="mRef" value="${esc(m.cal.ref)}" placeholder="Paste your calendar link" aria-label="Calendar address"></div>
     <p class="muted" id="calHelp"></p>
+    <h3>More calendars</h3><p class="muted">A second calendar, for example a day job that only gives a free/busy feed. You show as busy when any of them is.</p><div id="mMore"></div><button class="btn small" id="addMore" type="button">Add another calendar</button>
+    <h3>Share with this group</h3><label class="row" style="gap:8px;align-items:flex-start"><input type="checkbox" id="mShare"${m.off?'':' checked'} style="width:20px;height:20px;margin-top:2px"><span>Yes: this group sees when I am free and busy. Untick to stop sharing with them without leaving.</span></label>
     <h3>Does this team come first?</h3><label class="row" style="gap:8px;align-items:flex-start"><input type="checkbox" id="mFirst"${m.first?' checked':''} style="width:20px;height:20px;margin-top:2px"><span>Yes: show my other meetings to this team as <b>busy, can move</b>, so they can see where I would make room for them.</span></label>
     <h3>Regular times</h3><p class="muted">Shade your week so people know how a time feels for you. <b>Can, but prefer not</b>: still bookable, with your reason shown (tired, with the kids, social time). <b>Only at a push</b>: if it really cannot wait. <b>Not available</b>: never.</p><div id="mRules"></div><button class="btn small" id="addRule" type="button">Add a regular time</button>
     <h3>Dates</h3><p class="muted">Travel, holidays, a conference. Times are in your own time zone.</p><div id="mDates"></div><button class="btn small" id="addDate" type="button">Add a date</button>`;
@@ -448,13 +468,21 @@ function renderMe(){
         row.querySelectorAll('[data-k]').forEach(x=>x.onchange=()=>{let v=x.value;if(x.dataset.k==='end'&&v==='23:59')v='24:00';d[x.dataset.k]=v;if(x.dataset.k==='from'&&(!d.to||d.to<v))d.to=v});
         row.querySelector('[data-del]').onclick=()=>{m.dates.splice(+row.dataset.i,1);dates()}})};
     rules();dates();
+    m.more=m.more||[];const more=()=>{$('#mMore').innerHTML=m.more.map((c,i)=>`<div class="ed-row" data-m="${i}"><input type="text" data-k="label" value="${esc(c.label)}" placeholder="Name, e.g. Day job" aria-label="Calendar name" maxlength="40"><input type="text" data-k="ref" value="${esc(c.ref)}" placeholder="Calendar link or Google email" aria-label="Calendar link" maxlength="400"><button class="btn small" type="button" data-del>Remove</button></div>`).join('');
+      $('#mMore').querySelectorAll('[data-m]').forEach(row=>{const c=m.more[+row.dataset.m];
+        row.querySelectorAll('[data-k]').forEach(x=>x.oninput=()=>{c[x.dataset.k]=x.value.trim();if(x.dataset.k==='ref')c.kind=calKind(c.ref)||'ics'});
+        row.querySelector('[data-del]').onclick=()=>{m.more.splice(+row.dataset.m,1);more()}})};more();
+    $('#addMore').onclick=()=>{if(m.more.length<4){m.more.push({kind:'ics',ref:'',label:''});more()}};
+    const relink=async from=>{const res=await post('me',{k:K,from});if(res.ok){ME=res.d.me;renderMe();await load(true);const mo=$('#meOut'),[cl,tx]=checkMsg(res.d.check,from?`Linked: this group now uses your calendar from ${ME.linked}.`:'This group now keeps its own calendar for you. Add it under Change my details.');mo.hidden=false;mo.className=cl;mo.textContent=tx}return res};
+    if($('#unlink'))$('#unlink').onclick=()=>relink('');
+    if($('#linkBox'))wireFrom($('#linkBox'),relink);
     $('#addRule').onclick=()=>{m.rules.push({days:[1,2,3,4,5],from:'18:00',to:'20:00',l:'p',why:''});rules()};
     $('#addDate').onclick=()=>{const t=new Date().toISOString().slice(0,10);m.dates.push({from:t,to:t,start:'00:00',end:'24:00',l:'x',why:''});dates()};
     $('#mDays').querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{const d=+b.dataset.d;m.days=m.days.includes(d)?m.days.filter(x=>x!==d):[...m.days,d];b.setAttribute('aria-pressed',m.days.includes(d))});
   }
   $('#save').onclick=async()=>{const b=$('#save'),out=$('#meOut');b.disabled=true;b.textContent='Saving';
     const prof={name:$('#mName').value,notes:$('#mNotes').value};if($('#mEmail'))prof.email=$('#mEmail').value.trim();
-    if(!m.jay)Object.assign(prof,{tz:$('#mTz').value,from:$('#mFrom').value,to:$('#mTo').value==='23:59'?'24:00':$('#mTo').value,days:m.days,rules:m.rules,dates:m.dates,first:$('#mFirst').checked,cal:{kind:calKind($('#mRef').value.trim())||$('#mCal').value,ref:$('#mRef').value.trim()}});
+    if(!m.jay)Object.assign(prof,{tz:$('#mTz').value,from:$('#mFrom').value,to:$('#mTo').value==='23:59'?'24:00':$('#mTo').value,days:m.days,rules:m.rules,dates:m.dates,first:$('#mFirst').checked,more:m.more.filter(c=>c.ref),off:!$('#mShare').checked,cal:{kind:calKind($('#mRef').value.trim())||$('#mCal').value,ref:$('#mRef').value.trim()}});
     const{ok,d}=await post('me',{k:K,profile:prof}).catch(()=>({ok:false,d:{}}));
     out.hidden=false;[out.className,out.textContent]=ok?checkMsg(d.check,'Saved. Your row is updated.'):['note bad',d.error||'Not saved, try again.'];
     b.disabled=false;b.textContent='Save my timings';if(ok){ME=d.me;await load(true)}};
@@ -474,10 +502,20 @@ $('#join').onclick=async()=>{const name=$('#joinName').value.trim(),out=$('#meOu
 const TEAMS_KEY='team-list';
 const myTeams=()=>{try{return JSON.parse(localStorage.getItem(TEAMS_KEY)||'{}')||{}}catch(e){return{}}};
 function rememberTeam(id,name,t,k){const all=myTeams();all[id]={name,t,k:k||(all[id]||{}).k||''};try{localStorage.setItem(TEAMS_KEY,JSON.stringify(all))}catch(e){}}
+// the network: who shares with you, who you share with, and people from your groups you might share with
+function renderNet(n){let sec=$('#netSec');if(!sec){sec=document.createElement('section');sec.id='netSec';$('#app').insertBefore(sec,$('#app').firstChild);
+    document.querySelector('.lede').textContent='Everyone who shares their times with you, side by side. You see someone once they share with you, and you choose who sees yours.'}
+  sec.innerHTML=`<h2>Who sees whom</h2><p class="muted">Sharing goes one way at a time. Share yours with someone and they see when you are free and busy, never what your meetings are.</p>`
+    +(n.people.map(x=>`<div class="person"><b>${esc(x.name)}</b> <span class="muted">${x.theyShare?'shares with you':'does not share with you yet'}${x.common.length?' · with you in '+esc(x.common.join(', ')):''}</span>
+      <div class="row" style="margin-top:6px"><button class="btn small${x.iShare?'':' spark'}" type="button" data-to="${esc(x.id)}" data-on="${x.iShare?'':'1'}">${x.iShare?'Stop sharing my times with '+esc(x.name):'Share my times with '+esc(x.name)}</button></div></div>`).join('')||'<p class="muted">Nobody else yet. People appear here once they are in a group with you.</p>');
+  sec.querySelectorAll('[data-to]').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='Saving';
+    const{ok,d}=await post('netshare',{k:K,to:b.dataset.to,on:!!b.dataset.on}).catch(()=>({ok:false,d:{}}));
+    if(!ok){b.disabled=false;b.textContent=d.error||'Not saved, try again.';return}await load(true)})}
 function renderTeams(){
-  const all=myTeams(),ids=Object.keys(all),box=$('#teams');box.hidden=ids.length<2;if(ids.length<2)return;
+  const all=myTeams(),ids=Object.keys(all).filter(id=>id!=='net'),box=$('#teams'),net=K?`<a class="chip" href="?t=net&me=${encodeURIComponent(K)}" aria-pressed="${NET}" style="text-decoration:none">Your network</a>`:'';
+  box.hidden=ids.length<2&&!net;if(box.hidden)return;
   box.innerHTML='<span class="muted">Your teams:</span>'+ids.map(id=>{const x=all[id],href=`?t=${encodeURIComponent(x.t)}${x.k?'&me='+encodeURIComponent(x.k):''}`;
-    return `<a class="chip" href="${esc(href)}" aria-pressed="${id===TEAM}" style="text-decoration:none">${esc(x.name)}</a>`}).join('');
+    return `<a class="chip" href="${esc(href)}" aria-pressed="${id===TEAM}" style="text-decoration:none">${esc(x.name)}</a>`}).join('')+net;
 }
 $('#newGo').onclick=async()=>{const out=$('#newOut'),b=$('#newGo'),name=$('#newName').value.trim(),people=$('#newPeople').value.split(/[\n,]/).map(s=>s.trim()).filter(Boolean);
   if(!name){out.hidden=false;out.className='note bad';out.textContent='Give the team a name.';return}
@@ -491,9 +529,9 @@ $('#newGo').onclick=async()=>{const out=$('#newOut'),b=$('#newGo'),name=$('#newN
 /* ---------- start ---------- */
 function start(){if(DAY0==null){for(let k=0;k<14;k++){const t0=dayStart(k),f=firstOk(t0,dayStart(k+1),true);if(f!=null){DAY0=t0;AT=f;break}}if(DAY0==null){DAY0=dayStart(0);AT=DAY0+12*HOUR}}renderPeople();renderDays();draw()}
 async function load(keep){
-  const{ok,d}=await post('view',{t:T}).catch(()=>({ok:false,d:{}}));
+  const{ok,d}=await post('view',NET?{t:T,k:K}:{t:T}).catch(()=>({ok:false,d:{}}));
   if(!ok){$('#loading').className='note bad';$('#loading').textContent=d.error||'The team could not load. Check the link, or try again in a minute.';return}
-  const before=new Set(ROWS.map(r=>r.id));ROWS=d.rows.filter(r=>!r.pending);MOM=d.moments||[];TOPICS=d.topics||[];if(TOPIC)TOPIC=TOPICS.find(t=>t.name===TOPIC.name)||null;PENDING=d.rows.filter(r=>r.pending);renderTopics();renderWaiting();if(!keep||!SEL.size)SEL=new Set(ROWS.map(r=>r.id));else ROWS.forEach(r=>{if(!before.has(r.id))SEL.add(r.id)});
+  const before=new Set(ROWS.map(r=>r.id));ROWS=d.rows.filter(r=>!r.pending&&!r.off);MOM=d.moments||[];TOPICS=d.topics||[];if(TOPIC)TOPIC=TOPICS.find(t=>t.name===TOPIC.name)||null;PENDING=d.rows.filter(r=>r.pending);renderTopics();renderWaiting();if(!keep||!SEL.size)SEL=new Set(ROWS.map(r=>r.id));else ROWS.forEach(r=>{if(!before.has(r.id))SEL.add(r.id)});
   $('#title').textContent=d.name;document.title=d.name+' · Our next time';
   $('#loading').hidden=true;$('#app').hidden=false;renderNotes();if(keep){renderPeople();renderDays();draw()}else start();
 }
@@ -503,6 +541,7 @@ async function load(keep){
   if(!hostKey())await new Promise(ok=>{window.WEAVE_NET=WEAVE;const sc=document.createElement('script');sc.src=WEAVE+'/wallet.js?v=door3';sc.onload=()=>{WTOK=()=>{try{return window.WeaveWallet.token()||''}catch(e){return ''}};ok()};sc.onerror=ok;document.head.appendChild(sc)});
   await load(false);if(!$('#app').hidden){ME=SPACE_ME;K=ME?'space':'';renderMe();autoPlace()}
   else if(!WTOK()&&!hostKey()){$('#loading').className='note bad';$('#loading').innerHTML='You are not signed in here yet. <a href="/space.html?s='+encodeURIComponent(SLUG)+'">Open your shared space</a> first, then come back.'}
+  const wt=(Q_.get('topic')||'').toLowerCase(),w=wt&&TOPICS.find(t=>t.name.toLowerCase()===wt);if(w){$('#topic').value=w.name;$('#topic').onchange()}
 })();
 })();
 </script>

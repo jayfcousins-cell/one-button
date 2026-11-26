@@ -116,6 +116,8 @@
   .ln.priv{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--line)}
   .dim{opacity:.35;transition:opacity .2s}
   @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+  #ob-busy{position:fixed;top:0;left:0;right:0;height:3px;z-index:9999;background:var(--accent,#c9a227);transform-origin:left;animation:obbusy 1.2s ease-in-out infinite;display:none}
+  @keyframes obbusy{0%{transform:scaleX(.05)}50%{transform:scaleX(.7)}100%{transform:scaleX(.05);transform-origin:right}}
 </style>
 <script src="/skins/skin.js"></script>
 </head>
@@ -124,7 +126,7 @@
 // A link to a moment (?c=<conversation>&t=<second>, from active listening) is read before the address is tidied.
 window.__MOMENT=(q=>q.get('c')?{c:q.get('c'),t:+q.get('t')||0}:null)(new URLSearchParams(location.search));</script>
 <div class="wrap">
-  <div class="bar"><span><button class="link" id="back" style="margin-right:12px;font-size:15px">&larr; Back</button><span class="mark">One <b>Button</b></span></span><span class="tag">Shared space</span></div>
+  <div class="bar"><span><button class="link" id="back" style="margin-right:12px;font-size:17px;min-height:44px;padding:10px 14px 10px 0">&larr; Back</button><span class="mark">One <b>Button</b></span></span><span class="tag">Shared space</span></div>
   <div class="preview hidden" id="preview">Preview with made-up content. This is what someone sees after tapping the link you shared.</div>
   <div class="box hidden" id="gate"><h2 id="gate-t" style="margin-top:0">Opening your space</h2><p id="gate-x" style="margin:0">One moment.</p></div>
 
@@ -290,7 +292,7 @@ window.__MOMENT=(q=>q.get('c')?{c:q.get('c'),t:+q.get('t')||0}:null)(new URLSear
   </details>
   <div id="show" class="hidden" role="dialog" aria-label="Presentation" style="position:fixed;inset:0;z-index:50;background:var(--paper);padding:calc(env(safe-area-inset-top,0px) + 24px) 20px 24px;overflow:auto"></div>
 
-  <p class="tag" style="margin-top:40px">Only the people in these conversations can open this space. <button class="link" id="export">Download this space</button> . <button class="link" id="leave">Leave this space</button></p>
+  <p class="tag" style="margin-top:40px">Only the people in these conversations can open this space. <button class="link" id="export">Download this space</button> . <button class="link" id="export-links" data-format="links">Take it to another network</button> . <button class="link" id="leave">Leave this space</button></p>
   </div>
 </div>
 
@@ -476,7 +478,7 @@ function openScreen(key,stay){if(OPEN!==key){ALLOF=new Set();if(!OPEN)FRONTY=win
       ${mo.img?`<img class="sc-img" src="${esc(mo.img)}" alt="${esc(c.title)}">`:''}<p class="sc-say">${esc(c.summary||'')}</p>
       ${c.audio&&ACT?`<div class="row"><button class="pod-big" id="sc-play">Play it</button></div><div id="sc-au" style="margin-top:10px"></div>`:''}
       <h2>Tasks</h2>${few('tasks',tasksOf([id]),taskRow,'No tasks came from this moment.')}
-      <p style="margin-top:28px"><button class="link" data-prov="${esc(id)}" data-at="0" style="font-size:17px">Read all the words</button></p>`;}
+      <p style="margin-top:28px"><button class="link" id="sc-words" style="font-size:17px;min-height:44px">Read all the words</button></p><div id="sc-tr" class="tr" style="white-space:pre-wrap"></div>`;}
   const s=$('#screen');s.innerHTML=h;$('#front').classList.add('hidden');$('#more').classList.add('hidden');s.classList.remove('hidden');
   s.querySelector('[data-front]').onclick=closeScreen;wireOpen(s);wireProv();
   {const vk=mi?'k:'+mi.k.replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60):key,me=D.asMember||!(ACT&&ACT.key)?D.viewer:'jay',h1=s.querySelector('h1');
@@ -490,7 +492,14 @@ function openScreen(key,stay){if(OPEN!==key){ALLOF=new Set();if(!OPEN)FRONTY=win
   s.querySelectorAll('[data-all]').forEach(b=>b.onclick=()=>{ALLOF.add(b.dataset.all);openScreen(key,true);});
   const p=$('#sc-play');if(p)p.onclick=()=>{const box=$('#sc-au');p.disabled=true;box.textContent='Fetching the recording…';
     recBlob(key.slice(2)).then(bl=>{box.innerHTML='';const a=document.createElement('audio');a.controls=true;a.style.width='100%';a.src=URL.createObjectURL(bl);box.appendChild(a);a.play().catch(()=>{});})
-      .catch(e=>{p.disabled=false;box.textContent='Could not play it: '+e.message;});};
+      .catch(e=>{p.disabled=false;box.textContent=e.pending?e.message:'Could not play it: '+e.message;if(e.pending)waitFor(box,()=>p.click());});};
+  const w=$('#sc-words');if(w)w.onclick=()=>{const t=$('#sc-tr'),id=key.slice(2);if(t.textContent.trim()){t.textContent='';w.textContent='Read all the words';return;}
+    w.textContent='Fetching the words…';
+    actCall('transcript',{slug:SLUG,conv:id}).then(r=>{const sg=r.segments||[];w.textContent='Hide the words';
+      if(!sg.length){t.textContent=r.transcript||'No words were kept of this one.';return;}
+      t.innerHTML=sg.map(([at,x])=>`<div style="margin:6px 0"><button class="link" data-play="${+at||0}" style="min-height:32px">${mmss(Math.floor(+at||0))}</button> ${esc(x)}</div>`).join('');
+      t.querySelectorAll('[data-play]').forEach(b=>b.onclick=()=>{const a=document.querySelector('#sc-au audio');if(a){a.currentTime=+b.dataset.play;a.play().catch(()=>{});}else if($('#sc-play')){$('#sc-play').click();}});})
+    .catch(e=>{w.textContent='Read all the words';t.textContent='Could not fetch the words: '+e.message;});};
   if(!stay)window.scrollTo(0,0);}
 function closeScreen(){if(!OPEN)return;OPEN=null;const s=$('#screen');s.classList.add('hidden');s.innerHTML='';
   $('#front').classList.remove('hidden');$('#more').classList.remove('hidden');window.scrollTo(0,FRONTY);}
@@ -507,9 +516,10 @@ document.querySelectorAll('#how button').forEach(b=>b.onclick=()=>{
 {const lv=$('#leave'),host=!!(ACT&&ACT.key&&!D.asMember);lv.hidden=host;if(lv.previousSibling&&host)lv.previousSibling.textContent=lv.previousSibling.textContent.replace(/ \.\s*$/,'');
   lv.onclick=()=>{if(lv.dataset.sure!=='1'){lv.dataset.sure='1';lv.textContent='Tap again to ask to leave';return;}lv.dataset.sure='';lv.textContent='Leave this space';say('Nothing has changed. To leave, tell Jay and he takes you off; the space stays as it is until then.');};}
 // The whole space as one file to keep: conversations with their words, tasks, projects, highlights.
-$('#export').onclick=e=>{if(!ACT){e.target.replaceWith('(Available once you are signed in.)');return;}e.target.textContent='Preparing…';
-  actCall('export',{slug:SLUG}).then(x=>{const bl=new Blob([JSON.stringify(x,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download='space-'+SLUG+'-'+new Date().toISOString().slice(0,10)+'.json';a.click();e.target.textContent='Download this space';})
-    .catch(err=>{e.target.textContent='Could not export: '+err.message;});};
+// "Another network": the same space as plain links (Coasys/AD4M, any triple store), words left out.
+['#export','#export-links'].forEach(sel=>$(sel).onclick=e=>{if(!ACT){e.target.replaceWith('(Available once you are signed in.)');return;}const was=e.target.textContent,f=e.target.dataset.format;e.target.textContent='Preparing…';
+  actCall('export',{slug:SLUG,...(f?{format:f}:{})}).then(x=>{const bl=new Blob([JSON.stringify(x,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download='space-'+SLUG+(f?'-'+f:'')+'-'+new Date().toISOString().slice(0,10)+'.json';a.click();e.target.textContent=was;})
+    .catch(err=>{e.target.textContent='Could not export: '+err.message;});});
 // Home screen: the address it saves carries the sign-in, so the icon opens straight in.
 $('#home').classList.toggle('hidden',!KEEP);
 $('#home-go').onclick=()=>{
@@ -632,7 +642,9 @@ const listen=(id,at)=>{const box=$('#au-'+id);if(!box)return;let a=box.querySele
   box.classList.remove('hidden');box.textContent='Fetching the recording…';
   recBlob(id)
     .then(bl=>{box.innerHTML='';a=document.createElement('audio');a.controls=true;a.style.width='100%';a.src=URL.createObjectURL(bl);box.appendChild(a);if(at)a.currentTime=at;a.play().catch(()=>{});})
-    .catch(e=>{box.textContent='Could not play it: '+e.message;});};
+    .catch(e=>{box.textContent=e.pending?e.message:'Could not play it: '+e.message;if(e.pending)waitFor(box,()=>listen(id,at));});};
+// A recording on its way (laptop or key): try again every 45 s, up to 8 times, while it is still on screen.
+const waitFor=(box,again)=>{const n=(+box.dataset.tries||0)+1;if(n>8)return;box.dataset.tries=n;setTimeout(()=>{if(box.isConnected)again();},45000);};
 document.querySelectorAll('[data-tr]').forEach(b=>b.onclick=()=>{const t=$('#tr-'+b.dataset.tr);t.classList.toggle('hidden');
   b.textContent=t.classList.contains('hidden')?'Read transcript':'Hide transcript';if(!t.classList.contains('hidden'))words(b.dataset.tr);});
 document.querySelectorAll('[data-au]').forEach(b=>b.onclick=()=>listen(b.dataset.au,0));
@@ -918,7 +930,7 @@ async function lockReady(slug=SLUG){const me=await lockMe(),k='ob.lock.sent.'+sl
   return me;}
 async function recBlob(conv,slug=SLUG){const me=await lockReady(slug);
   const r=await fetch(API+'audio?slug='+encodeURIComponent(slug)+'&conv='+encodeURIComponent(conv)+'&kid='+me.keyId+tokenQ(),{method:'POST',headers:headers()});
-  if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.error||String(r.status));}
+  if(!r.ok){const d=await r.json().catch(()=>({}));throw Object.assign(new Error(d.error||String(r.status)),{pending:!!d.pending,none:!!d.none});}
   if(r.headers.get('x-ob-locked')!=='1')return r.blob();
   const w=JSON.parse(new TextDecoder().decode(ub(r.headers.get('x-ob-wrap')||''))),buf=new Uint8Array(await r.arrayBuffer());
   const epk=await crypto.subtle.importKey('jwk',w.epk,{name:'ECDH',namedCurve:'P-256'},false,[]);
@@ -953,6 +965,10 @@ const say=t=>{$('#put-say').textContent=t;};
 const headers=()=>ACT&&ACT.key?{'x-ob-key':ACT.key}:{};
 const tokenQ=()=>ACT&&ACT.token?'&token='+encodeURIComponent(ACT.token()):'';
 // Any call that acts as this person: a member's token rides in the body, the host's key in a header.
+// Anything waiting on the server shows the thin line at the top, so a tap never looks dead.
+{const bar=document.createElement('div');bar.id='ob-busy';document.body.appendChild(bar);let n=0;const f0=window.fetch.bind(window);
+  window.fetch=(...a)=>{n++;const t=setTimeout(()=>{if(n)bar.style.display='block';},250);
+    return f0(...a).finally(()=>{n--;clearTimeout(t);if(!n)bar.style.display='none';});};}
 const actCall=(route,body)=>{if(ACT&&ACT.token)body.token=ACT.token();return post(route,body,headers());};
 function recordInto(){
   if(REC){REC.stop();return;}
