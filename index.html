@@ -614,7 +614,7 @@
     <div class="addrow" style="margin-bottom:6px"><input id="iv-q" class="full" placeholder="Search everything said, in every conversation" aria-label="Search conversations"><button id="iv-qgo">Search</button></div>
     <div id="iv-qout"></div>
     <div id="sp-wrap" style="display:none"><div class="iv-h" style="margin-top:0">Shared spaces</div><div id="sp-list"></div><div class="iv-h">Recordings</div></div>
-    <div id="iv-webrec" class="iv-row" style="display:none;margin:0 0 12px"><button class="save" id="iv-recgo">Record a conversation</button><span class="nmeta" id="iv-recsay"></span></div>
+    <div id="iv-webrec" class="iv-row" style="display:none;margin:0 0 12px"><button class="save" id="iv-recgo">Record a conversation</button><button class="tbtn" id="iv-qrgo" style="display:none">Show join code</button><span class="nmeta" id="iv-recsay"></span></div>
     <div id="iv-live"></div>
     <div id="iv-list"></div>
     <p class="note">Kept privately inside One Button until you share or process one. Processed interviews go to your vault, Interviews folder, by themselves when the laptop is on.</p>
@@ -669,6 +669,7 @@
   <div class="lk-head"><span>To do</span><span id="lk-count"></span></div>
   <div class="lk-list" id="lk-list"></div>
   <div class="lk-foot">
+    <button class="lk-upd" id="lk-qr" hidden>Show join code: people here scan it to get the conversation</button>
     <div class="lk-status" id="lk-status" aria-live="polite">hold to speak and let go, tap to start and stop, hold the phone upright for the camera</div>
     <div class="lk-row">
       <button class="lk-orb" id="lk-orb" aria-label="Record a task"><span class="bloom b1" aria-hidden="true"></span><span class="bloom b2" aria-hidden="true"></span><span class="bloom b3" aria-hidden="true"></span><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
@@ -2869,7 +2870,7 @@ function hearSpeaker(name,btn,sp){const t=(sp.turns||[]).filter(([b,e])=>e-b>=2.
 let intOn=false, intStart=0, intT=null, intWeb=null;
 function intTick(){const s=Math.floor((Date.now()-intStart)/1000);
   lkStatus.textContent=('listening '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+(s>=LONG_S?', a conversation':'')+', tap to stop');}
-function intUI(on){intOn=on;lock.classList.toggle('rec',on);clearInterval(intT);
+function intUI(on){intOn=on;lock.classList.toggle('rec',on);$('#lk-qr').hidden=!on;clearInterval(intT);
   if(on){intTick();intT=setInterval(intTick,1000);}}
 // The phone app reports its recorder state here: 'on' | 'saved' | 'error'.
 window.obInterview=(state,startedAt,info)=>{
@@ -2878,7 +2879,7 @@ window.obInterview=(state,startedAt,info)=>{
   const short=Date.now()-intStart<LONG_S*1000;intUI(false);
   if(state!=='saved'||!info){lkSay('could not record: '+(info||'unknown'));return;}
   if(short&&NATIVE.readInterview){nativeShort(info);return;}
-  lkSay('a conversation: writing it up...');ivProcess(info,Date.now(),true);openIv(info,false);
+  lkSay('a conversation: writing it up...');roomBind(ivId(info));ivProcess(info,Date.now(),true);openIv(info,false);
 };
 // A short recording from the phone's recorder becomes tasks, then the audio is deleted.
 async function nativeShort(name){const id=ivId(name);IVS[id]={status:'task'};LS.set('ob-ivs',IVS);
@@ -3360,15 +3361,57 @@ async function webConversation(){const go=$('#iv-recgo'),say=$('#iv-recsay');
   const mime=pickMime(),mr=mime?new MediaRecorder(stream,{mimeType:mime}):new MediaRecorder(stream),chunks=[],began=Date.now();
   let lock=null;try{lock=await navigator.wakeLock.request('screen');}catch(e){}
   mr.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
-  mr.onstop=()=>{liveStop();stream.getTracks().forEach(x=>x.stop());try{lock&&lock.release();}catch(e){}clearInterval(WEBREC&&WEBREC.tick);WEBREC=null;go.textContent='Record a conversation';
+  mr.onstop=()=>{liveStop();stream.getTracks().forEach(x=>x.stop());try{lock&&lock.release();}catch(e){}clearInterval(WEBREC&&WEBREC.tick);WEBREC=null;go.textContent='Record a conversation';$('#iv-qrgo').style.display='none';
     const blob=new Blob(chunks,{type:mr.mimeType||mime||'audio/mp4'});say.textContent='Sending it to be written up…';
     ivUploadWeb(blob,began).then(ok=>{say.textContent=ok?'':'Not sent yet: tap the yellow bar to try again.';renderInterviews();});};
-  mr.start(1000);go.textContent='Stop and write it up';liveStart(stream);
+  mr.start(1000);go.textContent='Stop and write it up';liveStart(stream);ROOM=null;$('#iv-qrgo').style.display='';
   WEBREC={stop:()=>{try{mr.stop();}catch(e){}},tick:setInterval(()=>{const s=Math.round((Date.now()-began)/1000);say.textContent='Recording '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+'. Keep this screen open.';},1000)};}
 document.addEventListener('click',e=>{if(e.target&&e.target.id==='iv-recgo')webConversation();});
+/* Join by QR: while a conversation records, the people in it scan this and type their first name
+   to get into their shared space. New names go straight in; a name that already has a space waits
+   here for Jay to let them in. */
+const ivWebId=ts=>'interview-'+new Date(ts).toISOString().slice(0,16).replace(/[:T]/g,'-')+'-web';
+let ROOM=null;
+function qrLib(){return window.QRCode?Promise.resolve():new Promise((ok,no)=>{const sc=document.createElement('script');
+  sc.src='https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';sc.onload=ok;sc.onerror=no;document.head.appendChild(sc);});}
+async function roomShow(e){const b=e.target;b.disabled=true;const was=b.textContent;b.textContent='Making the code…';
+  try{if(!ROOM){const r=await fetch(API+'/api/room/open',{method:'POST',headers:obHeaders(),body:'{}'});
+      const d=await r.json();if(!r.ok||!d.link)throw 0;ROOM={code:d.code,link:d.link};}
+    await qrLib();
+  }catch(e){showToast('Could not make the join code, try again');b.disabled=false;b.textContent=was;return;}
+  b.disabled=false;b.textContent=was;
+  const o=document.createElement('div');o.id='room-qr';
+  o.style.cssText='position:fixed;inset:0;z-index:9999;background:var(--cream);color:var(--ink);overflow:auto;padding:max(24px,env(safe-area-inset-top)) 16px 32px;text-align:center';
+  o.innerHTML=`<p style="font:800 24px/1.2 'Inter Tight',sans-serif;margin:8px 0 4px">Scan to join this conversation</p>
+    <p class="nmeta" style="margin:0 0 16px">You get your own shared space with Jay: the recording, the write-up and what comes from it.</p>
+    <div id="room-code" style="display:inline-block;padding:12px;background:#fff;border:1px solid var(--line)"></div>
+    <p class="nmeta" style="word-break:break-all;margin:12px 0">${escapeHtml(ROOM.link)}</p>
+    <div id="room-people" style="text-align:left;max-width:420px;margin:0 auto 16px"></div>
+    <button class="save" id="room-close">Close</button>`;
+  document.body.appendChild(o);
+  new QRCode(o.querySelector('#room-code'),{text:ROOM.link,width:Math.min(300,innerWidth-80),height:Math.min(300,innerWidth-80),correctLevel:QRCode.CorrectLevel.M});
+  let lock=null;try{lock=await navigator.wakeLock.request('screen');}catch(e){}
+  const t=setInterval(roomPeople,4000);roomPeople();
+  o.querySelector('#room-close').onclick=()=>{clearInterval(t);try{lock&&lock.release();}catch(e){}o.remove();};}
+async function roomPeople(){const box=$('#room-people');if(!box||!ROOM||!ROOM.code)return;
+  try{const r=await fetch(API+'/api/room/list',{method:'POST',headers:obHeaders(),body:JSON.stringify({code:ROOM.code})});const d=await r.json();if(!r.ok)return;
+    const ps=d.people||[];
+    box.innerHTML=ps.length?'<div class="iv-h">Joined</div>'+ps.map(p=>`<div class="iv-row" style="margin:6px 0"><span style="flex:1">${escapeHtml(p.name)}<span class="iv-tag">${p.status==='in'?'in':'already has a space, waiting for you'}</span></span>${p.status==='in'?'':`<button class="tbtn" data-admit="${escapeHtml(p.id)}">Let in</button>`}</div>`).join(''):'<p class="nmeta">Nobody has joined yet.</p>';
+    box.querySelectorAll('[data-admit]').forEach(b=>b.onclick=()=>roomAdmit(b.dataset.admit,b));
+  }catch(e){}}
+async function roomAdmit(id,btn){btn.disabled=true;
+  try{const r=await fetch(API+'/api/room/admit',{method:'POST',headers:obHeaders(),body:JSON.stringify({code:ROOM.code,id})});const d=await r.json();if(!r.ok)throw 0;
+    if(d.link){const msg='Your shared space with Jay: '+d.link;if(navigator.share)navigator.share({text:msg}).catch(()=>{});else{navigator.clipboard&&navigator.clipboard.writeText(msg);showToast('Invite link copied');}}
+    else showToast('Let in: this conversation goes into their space');
+    roomPeople();
+  }catch(e){showToast('Could not let them in, try again');btn.disabled=false;}}
+// When the recording is saved, the room is tied to it; everyone let in gets it once it is written up.
+function roomBind(id){if(!ROOM)return;const code=ROOM.code;ROOM=null;$('#room-qr')&&$('#room-close').click();
+  fetch(API+'/api/room/bind',{method:'POST',headers:obHeaders(),body:JSON.stringify({code,interview:id})}).catch(()=>{});}
+document.addEventListener('click',e=>{if(e.target&&(e.target.id==='iv-qrgo'||e.target.id==='lk-qr'))roomShow(e);});
 // A long recording made with the button (not the phone's interview recorder) goes up as it is.
 async function ivUploadWeb(blob,ts){
-  const id='interview-'+new Date(ts).toISOString().slice(0,16).replace(/[:T]/g,'-')+'-web',name=id+'.m4a';
+  const id=ivWebId(ts),name=id+'.m4a';roomBind(id);
   IVS[id]={...(IVS[id]||{}),id,status:'working',since:Date.now(),created:ts};LS.set('ob-ivs',IVS);
   try{const r=await fetch(API+'/api/interview/process?id='+encodeURIComponent(id)+'&ts='+ts+'&mime='+encodeURIComponent(blob.type||'audio/webm'),
       {method:'POST',headers:{...obHeaders(),'Content-Type':blob.type||'audio/webm'},body:blob});

@@ -621,6 +621,8 @@ async function ivProcess(req) {
   await Promise.race([liveRelate(id).catch(() => {}), new Promise((ok) => setTimeout(ok, 25000))]);
   // What Jay asked Claude to do in the recording goes to the laptop by itself.
   for (const [i, t] of arr(note.forClaude).slice(0, 5).entries()) await newAsk(String(t), id, i);
+  // Whoever joined by the QR during this conversation gets it in their space.
+  if (who().name === "jay") await roomShareDone(id).catch((e) => console.error("room share", e && e.message));
   return [200, { ...base, ...clean, status: "done" }];
 }
 
@@ -2536,6 +2538,86 @@ async function ivFollowupOk(body) {
 // From a recording's card: the space with one of the people in it, made on the spot if it is
 // the first conversation with them, with this conversation added if the laptop has not filed
 // it yet. The laptop later rebuilds the space from the vault folder, which then holds it too.
+const blankSpace = (name, pid) => ({
+  banner: "Your view of the space with " + name + ". Anything marked Held is hidden from " + name + ".",
+  people: [{ id: "jay", name: "Jay" }, { id: pid, name }], viewer: pid, since: "",
+  projects: [], links: [], convs: [], tasks: [], docs: [],
+  update: { date: "Example", lines: ["What is new in this space shows here once a day, only on days something changed."] },
+});
+
+/* ---------- Join by QR while a conversation is recorded ----------
+ * Jay opens a room when a recording starts; its link (shown as a QR) lasts a day. Whoever scans
+ * types their first name. A name with no space yet gets its own space and invitation at once. A
+ * name that already has a space waits for Jay to let them in, so nobody can walk into someone
+ * else's space by typing their name. When the write-up is done, the conversation goes into the
+ * space of everyone let in; anyone let in later gets it straight away. */
+const rooms = () => store.db().collection("onebutton_rooms");
+const ROOM_TTL = 24 * 3600 * 1000, roomLink = (code) => OB_SITE + "/join.html?r=" + code;
+const pidOfName = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+// The room opens while recording, before the recording has an id; roomBind ties it on when saved.
+async function roomOpen() {
+  const code = crypto.randomBytes(9).toString("base64url");
+  await rooms().doc(code).set({ iv: "", created: Date.now(), people: {} });
+  return [200, { code, link: roomLink(code) }];
+}
+async function roomBind(body) {
+  const room = await roomGet(body.code), iv = String(body.interview || "");
+  if (!room || !ID_RE.test(iv)) return [400, { error: "bad request" }];
+  await room.ref.update({ iv });
+  await roomShareDone(iv);
+  return [200, { ok: true }];
+}
+async function roomGet(code) {
+  if (!/^[\w-]{6,20}$/.test(String(code || ""))) return null;
+  const s = await rooms().doc(String(code)).get();
+  return s.exists ? { ref: s.ref, ...s.data() } : null;
+}
+// The conversation goes into one person's space, if it has been written up yet.
+async function roomShareOne(iv, name) {
+  if (!iv) return false;
+  const d = (await listRef().collection("interviews").doc(iv).get()).data();
+  if (!d || d.status !== "done") return false;
+  const out = await spForPerson({ name, interview: iv, share: true });
+  if (out[0] === 200) await mirrorSpace(out[1].slug).catch(() => {});
+  return out[0] === 200;
+}
+async function roomJoin(body) {
+  const room = await roomGet(body.code);
+  if (!room || Date.now() - room.created > ROOM_TTL) return [404, { error: "This join code has run out. Ask for a new one." }];
+  const name = String(body.name || "").trim().replace(/\s+/g, " ").slice(0, 40), pid = pidOfName(name);
+  if (!pid || pid === "jay" || !SLUG_RE.test("jay-" + pid)) return [400, { error: "Type your first name." }];
+  if (room.people[pid] && room.people[pid].status === "in") return [200, { already: true, name }];
+  if ((await spaceRef("jay-" + pid).get()).exists) {
+    await room.ref.update({ ["people." + pid]: { name, status: "waiting", at: Date.now() } });
+    return [200, { waiting: true, name }];
+  }
+  const slug = "jay-" + pid;
+  await spaceRef(slug).set({ slug, person: pid, name, data: blankSpace(name, pid), updated: Date.now(), hostAdded: Date.now() }, { merge: true });
+  await room.ref.update({ ["people." + pid]: { name, status: "in", at: Date.now() } });
+  await roomShareOne(room.iv, name);
+  return spInvite({ slug });
+}
+async function roomList(body) {
+  const room = await roomGet(body.code);
+  if (!room) return [404, { error: "no such room" }];
+  return [200, { people: Object.entries(room.people || {}).map(([id, p]) => ({ id, ...p })) }];
+}
+async function roomAdmit(body) {
+  const room = await roomGet(body.code), pid = String(body.id || "");
+  if (!room || !room.people[pid]) return [404, { error: "no such person here" }];
+  const name = room.people[pid].name;
+  await room.ref.update({ ["people." + pid + ".status"]: "in" });
+  await roomShareOne(room.iv, name);
+  const s = (await spaceRef("jay-" + pid).get()).data() || {};
+  return s.joined ? [200, { ok: true, joined: true }] : spInvite({ slug: "jay-" + pid });
+}
+// Called when a recording is written up: it goes to everyone let in during the conversation.
+async function roomShareDone(iv) {
+  const q = await rooms().where("iv", "==", iv).limit(1).get();
+  if (q.empty) return;
+  for (const p of Object.values(q.docs[0].data().people || {})) if (p.status === "in") await roomShareOne(iv, p.name).catch(() => {});
+}
+
 async function spForPerson(body) {
   const name = String(body.name || "").trim().slice(0, 60);
   const pid = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -2545,12 +2627,7 @@ async function spForPerson(body) {
   const iv = (await listRef().collection("interviews").doc(String(body.interview)).get()).data();
   if (!iv) return [404, { error: "no such interview" }];
   const ref = spaceRef(slug), s = await ref.get();
-  const data = s.exists ? s.data().data : {
-    banner: "Your view of the space with " + name + ". Anything marked Held is hidden from " + name + ".",
-    people: [{ id: "jay", name: "Jay" }, { id: pid, name }], viewer: pid, since: "",
-    projects: [], links: [], convs: [], tasks: [], docs: [],
-    update: { date: "Example", lines: ["What is new in this space shows here once a day, only on days something changed."] },
-  };
+  const data = s.exists ? s.data().data : blankSpace(name, pid);
   const title = iv.title || iv.name;
   // An imported transcript (not a phone recording) has no vault file for the laptop to rebuild the
   // space from, so it goes into the part of the space the rebuild never touches.
@@ -5370,6 +5447,19 @@ exports.oneButton = onRequest(
     }
     const sp = req.path.match(/\/space\/(\w+)$/);
     const send = (out) => { if (Array.isArray(out)) res.status(out[0]).json(out[1]); else res.json(out); };
+    // Join by QR: anyone with the room's code may join; opening, listing and letting in need Jay's key.
+    const rm = req.path.match(/\/room\/(open|bind|join|list|admit)$/);
+    if (rm) {
+      try {
+        if (rm[1] === "join") {
+          const ip = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.ip || "";
+          if (!(await checkRateLimit(30, "obroom_" + ip))) { res.status(429).json({ error: "too many tries today" }); return; }
+        } else if (!(await keyOk(req))) { res.status(403).json({ error: "only from your own One Button" }); return; }
+        const fn = { open: roomOpen, bind: roomBind, join: roomJoin, list: roomList, admit: roomAdmit }[rm[1]];
+        send(await PERSON.run(JAY, () => fn(body)));
+      } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
+      return;
+    }
     if (sp && sp[1] === "claim") {
       const ip = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.ip || "";
       if (!(await checkRateLimit(30, "obclaim_" + ip))) { res.status(429).json({ error: "too many tries today" }); return; }

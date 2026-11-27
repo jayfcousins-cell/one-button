@@ -16,6 +16,7 @@
       { "source": "/api/transcribe", "function": "oneButton", "region": "us-central1" },
       { "source": "/api/sync", "function": "oneButton", "region": "us-central1" },
       { "source": "/api/interview/**", "function": "oneButton", "region": "us-central1" },
+      { "source": "/api/room/**", "function": "oneButton", "region": "us-central1" },
       { "source": "/api/space/**", "function": "oneButton", "region": "us-central1" },
       { "source": "/api/ss/**", "function": "oneButton", "region": "us-central1" },
       { "source": "/api/search", "function": "oneButton", "region": "us-central1" },
