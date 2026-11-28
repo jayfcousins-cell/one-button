@@ -1017,7 +1017,19 @@ The short film about it: ${FILM_URL}`;
     showToast('One Button link ready'+(name?' for '+name:''));return 'link ready';
   }catch(e){showToast('Could not make the link: '+e.message);return 'could not make the link';}
 }
+// Screencast (phone app): "start screencast" / "stop screencast" / "record my screen". Films the screen,
+// never the unlock (the phone app pauses while the lock or its code pad shows); video only, so the
+// button keeps recording as usual. Saved to the phone's Movies, One Button.
+const CAST_RE=new RegExp('^'+FILLER+/(start|stop|end|finish)?\s*(?:the\s+|a\s+)?(?:screen\s*cast(?:ing)?|screen\s+record(?:ing)?|record(?:ing)?\s+(?:my|the)\s+screen)(?:\s+(start|stop|now|please))?[.?!\s]*$/.source,'i');
+function obCastSaid(m){const N=window.OBNative;if(!N||!N.startScreencast){showToast('Screencast needs the One Button phone app');return 'no screencast here';}
+  const on=N.screencasting(),stop=/stop|end|finish/i.test((m[1]||'')+(m[2]||''));
+  if(stop||(on&&!m[1])){if(!on){showToast('No screencast running');return 'none';}N.stopScreencast();return 'stopping screencast';}
+  if(on){showToast('Already filming the screen');return 'already';}N.startScreencast();return 'screencast';}
+window.obCast=(st,d)=>{if(st==='on')barNotice('Filming the screen. Unlocking is never filmed. Say stop screencast to finish',null,6000);
+  else if(st==='saved')barNotice("Screencast saved to your phone's Movies, One Button",null,8000);
+  else showToast('Screencast: '+(d||'stopped'));};
 function listenTake(text){const cp=text.match(CLAUDE_PHONE_RE);if(cp){askClaudePhone(cp[1]);return 'claude';}
+  const sc=text.match(CAST_RE);if(sc)return obCastSaid(sc);
   const sh=text.match(SHARE_RE);if(sh){obShareApp(sh[1]?sh[1].trim():'');return 'sharing';}
   const m=text.match(LISTEN_RE)||text.match(LISTEN_RE2);
   if(m){openListen(m[1].trim());return 'listening';}
