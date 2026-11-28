@@ -3414,13 +3414,12 @@ async function roomShow(e){const b=e.target;b.disabled=true;const was=b.textCont
 async function roomPeople(){const box=$('#room-people');if(!box||!ROOM||!ROOM.code)return;
   try{const r=await fetch(API+'/api/room/list',{method:'POST',headers:obHeaders(),body:JSON.stringify({code:ROOM.code})});const d=await r.json();if(!r.ok)return;
     const ps=d.people||[];
-    box.innerHTML=ps.length?'<div class="iv-h">Joined</div>'+ps.map(p=>`<div class="iv-row" style="margin:6px 0"><span style="flex:1">${escapeHtml(p.name)}<span class="iv-tag">${p.status==='in'?'in':'already has a space, waiting for you'}</span></span>${p.status==='in'?'':`<button class="tbtn" data-admit="${escapeHtml(p.id)}">Let in</button>`}</div>`).join(''):'<p class="nmeta">Nobody has joined yet.</p>';
+    box.innerHTML=ps.length?'<div class="iv-h">Joined</div>'+ps.map(p=>`<div class="iv-row" style="margin:6px 0"><span style="flex:1">${escapeHtml(p.name)}<span class="iv-tag">${p.paired?'paired, their One Button':p.status==='in'?'in':'has a space with you already: let in if this is them'}</span></span>${p.status==='in'?'':`<button class="tbtn" data-admit="${escapeHtml(p.id)}">Let in</button>`}</div>`).join(''):'<p class="nmeta">Nobody has joined yet.</p>';
     box.querySelectorAll('[data-admit]').forEach(b=>b.onclick=()=>roomAdmit(b.dataset.admit,b));
   }catch(e){}}
 async function roomAdmit(id,btn){btn.disabled=true;
   try{const r=await fetch(API+'/api/room/admit',{method:'POST',headers:obHeaders(),body:JSON.stringify({code:ROOM.code,id})});const d=await r.json();if(!r.ok)throw 0;
-    if(d.link){const msg='Your shared space with Jay: '+d.link;if(navigator.share)navigator.share({text:msg}).catch(()=>{});else{navigator.clipboard&&navigator.clipboard.writeText(msg);showToast('Invite link copied');}}
-    else showToast('Let in: this conversation goes into their space');
+    showToast('Let in: their page opens your space by itself');
     roomPeople();
   }catch(e){showToast('Could not let them in, try again');btn.disabled=false;}}
 // When the recording is saved, the room is tied to it; everyone let in gets it once it is written up.

@@ -44,17 +44,29 @@
 const code=new URLSearchParams(location.search).get('r')||'';
 const say=document.getElementById('say'),go=document.getElementById('go'),f=document.getElementById('f');
 const tell=(t,done)=>{say.textContent=t;say.className=done?'done':'';};
+const store={get:k=>{try{return JSON.parse(localStorage.getItem(k)||'""');}catch(e){return '';}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}};
+// One Button already on this phone (same site): its own key says who this is, so no name is asked.
+const key=store.get('ob-key');
+const post=(path,body,withKey)=>fetch('/api/room/'+path,{method:'POST',headers:{'Content-Type':'application/json',...(withKey&&key?{'x-ob-key':key}:{})},body:JSON.stringify(body)})
+  .then(r=>r.json().catch(()=>({})).then(d=>{if(!r.ok)throw new Error(d.error||'Something went wrong, try again.');return d;}));
+function open(link,line){f.hidden=true;tell(line,true);
+  const b=document.createElement('button');b.type='button';b.textContent='Open our space';b.onclick=()=>{location.href=link;};say.after(b);}
+function done(d){
+  if(d.host){f.hidden=true;tell('This is your own join code. Show it to the people with you.',true);return;}
+  if(d.paired){open(d.link,'Paired, '+d.name+'. Your One Button is in this conversation: once it is written up it shows in your One Button and in our space.');return;}
+  if(d.link){f.hidden=true;tell('You are in, '+(d.name||'')+'. Opening your space…',true);location.href=d.link;return;}
+  if(d.already){f.hidden=true;tell('You have joined this conversation already.',true);return;}
+  if(d.waiting){f.hidden=true;store.set('ob-room-'+code,{ticket:d.ticket,name:d.name});
+    tell('Thank you, '+d.name+'. Jay has a space with someone of that name already, so Jay taps to let you in. Keep this page open: it moves on by itself.',true);wait(d.ticket);}}
+function wait(ticket){const t=setInterval(()=>post('state',{code,ticket}).then(d=>{if(d.in){clearInterval(t);localStorage.removeItem('ob-room-'+code);
+  tell('Jay let you in. Opening your space…',true);location.href=d.link;}}).catch(()=>{}),3000);}
 if(!code){f.hidden=true;tell('This link is missing its join code. Scan the code on Jay\'s phone again.');}
+else{const held=store.get('ob-room-'+code);
+  if(held&&held.ticket)done({waiting:true,ticket:held.ticket,name:held.name});
+  else if(key){f.hidden=true;tell('Pairing your One Button…');post('join',{code},true).then(done).catch(x=>{f.hidden=false;tell(x.message);});}}
 f.onsubmit=async e=>{e.preventDefault();const name=document.getElementById('name').value.trim();if(!name)return;
   go.disabled=true;go.textContent='Joining…';tell('');
-  try{const r=await fetch('/api/room/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,name})});
-    const d=await r.json().catch(()=>({}));
-    if(!r.ok)throw new Error(d.error||'Something went wrong, try again.');
-    if(d.link){tell('You are in. Opening your space…',true);location.href=d.link;return;}
-    f.hidden=true;
-    if(d.already)tell('You have joined already. Jay can send you your link again.',true);
-    else tell('Thank you, '+d.name+'. Jay already has a space with someone of that name, so Jay will let you in and send you the link.',true);
-  }catch(x){tell(x.message);go.disabled=false;go.textContent='Join';}};
+  try{done(await post('join',{code,name}));}catch(x){tell(x.message);go.disabled=false;go.textContent='Join';}};
 </script>
 </body>
 </html>

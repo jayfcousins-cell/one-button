@@ -2587,15 +2587,39 @@ async function roomShareOne(iv, name) {
   if (out[0] === 200) await mirrorSpace(out[1].slug).catch(() => {});
   return out[0] === 200;
 }
-async function roomJoin(body) {
+const spacePage = (slug) => OB_SITE + "/space.html?s=" + slug;
+// What a person let in opens: their space page if they have joined it, else their own invitation.
+async function roomLinkFor(pid) {
+  const s = (await spaceRef("jay-" + pid).get()).data() || {};
+  if (s.joined) return spacePage("jay-" + pid);
+  const out = await spInvite({ slug: "jay-" + pid });
+  return out[0] === 200 ? out[1].link : spacePage("jay-" + pid);
+}
+// me: the scanner's own One Button (their key on this phone), or null. A known person is paired
+// at once by their key; no name to type, no link to send.
+async function roomJoin(body, me) {
   const room = await roomGet(body.code);
   if (!room || Date.now() - room.created > ROOM_TTL) return [404, { error: "This join code has run out. Ask for a new one." }];
+  if (me && me.name === "jay") return [200, { host: true }];
+  if (me) {
+    const pid = pidOfName(String(me.name)), slug = "jay-" + pid;
+    if (!pid || !SLUG_RE.test(slug)) return [400, { error: "bad person" }];
+    const s = await spaceRef(slug).get();
+    const name = (s.exists && s.data().name) || String(body.name || "").trim().slice(0, 40) || pid.charAt(0).toUpperCase() + pid.slice(1);
+    if (!s.exists) await spaceRef(slug).set({ slug, person: pid, name, data: blankSpace(name, pid), updated: Date.now(), hostAdded: Date.now() }, { merge: true });
+    await room.ref.update({ ["people." + pid]: { name, status: "in", paired: true, at: Date.now() } });
+    await roomShareOne(room.iv, name);
+    return [200, { in: true, paired: true, name, link: spacePage(slug) }];
+  }
   const name = String(body.name || "").trim().replace(/\s+/g, " ").slice(0, 40), pid = pidOfName(name);
   if (!pid || pid === "jay" || !SLUG_RE.test("jay-" + pid)) return [400, { error: "Type your first name." }];
-  if (room.people[pid] && room.people[pid].status === "in") return [200, { already: true, name }];
+  if (room.people[pid] && room.people[pid].status === "in" && !room.people[pid].ticket) return [200, { already: true, name }];
+  // A name that already has a space: Jay confirms it is them. Their page waits with a ticket and
+  // moves on by itself the moment Jay lets them in.
   if ((await spaceRef("jay-" + pid).get()).exists) {
-    await room.ref.update({ ["people." + pid]: { name, status: "waiting", at: Date.now() } });
-    return [200, { waiting: true, name }];
+    const old = room.people[pid], ticket = (old && old.ticket) || crypto.randomBytes(12).toString("base64url");
+    if (!old) await room.ref.update({ ["people." + pid]: { name, status: "waiting", ticket, at: Date.now() } });
+    return [200, { waiting: true, name, ticket }];
   }
   const slug = "jay-" + pid;
   await spaceRef(slug).set({ slug, person: pid, name, data: blankSpace(name, pid), updated: Date.now(), hostAdded: Date.now() }, { merge: true });
@@ -2603,10 +2627,17 @@ async function roomJoin(body) {
   await roomShareOne(room.iv, name);
   return spInvite({ slug });
 }
+async function roomState(body) {
+  const room = await roomGet(body.code), t = String(body.ticket || "");
+  const hit = room && t && Object.entries(room.people || {}).find(([, p]) => p.ticket === t);
+  if (!hit) return [404, { error: "not found" }];
+  if (hit[1].status !== "in") return [200, { waiting: true }];
+  return [200, { in: true, name: hit[1].name, link: await roomLinkFor(hit[0]) }];
+}
 async function roomList(body) {
   const room = await roomGet(body.code);
   if (!room) return [404, { error: "no such room" }];
-  return [200, { people: Object.entries(room.people || {}).map(([id, p]) => ({ id, ...p })) }];
+  return [200, { people: Object.entries(room.people || {}).map(([id, p]) => ({ id, name: p.name, status: p.status, paired: !!p.paired })) }];
 }
 async function roomAdmit(body) {
   const room = await roomGet(body.code), pid = String(body.id || "");
@@ -2614,8 +2645,8 @@ async function roomAdmit(body) {
   const name = room.people[pid].name;
   await room.ref.update({ ["people." + pid + ".status"]: "in" });
   await roomShareOne(room.iv, name);
-  const s = (await spaceRef("jay-" + pid).get()).data() || {};
-  return s.joined ? [200, { ok: true, joined: true }] : spInvite({ slug: "jay-" + pid });
+  // Their waiting page picks this up by itself; nothing for Jay to send.
+  return [200, { ok: true }];
 }
 // Called when a recording is written up: it goes to everyone let in during the conversation.
 async function roomShareDone(iv) {
@@ -5454,15 +5485,17 @@ exports.oneButton = onRequest(
     const sp = req.path.match(/\/space\/(\w+)$/);
     const send = (out) => { if (Array.isArray(out)) res.status(out[0]).json(out[1]); else res.json(out); };
     // Join by QR: anyone with the room's code may join; opening, listing and letting in need Jay's key.
-    const rm = req.path.match(/\/room\/(open|bind|join|list|admit)$/);
+    const rm = req.path.match(/\/room\/(open|bind|join|state|list|admit)$/);
     if (rm) {
       try {
-        if (rm[1] === "join") {
+        let me = null;
+        if (rm[1] === "join" || rm[1] === "state") {
           const ip = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.ip || "";
-          if (!(await checkRateLimit(30, "obroom_" + ip))) { res.status(429).json({ error: "too many tries today" }); return; }
+          if (!(await checkRateLimit(rm[1] === "join" ? 30 : 3000, "obroom_" + rm[1] + "_" + ip))) { res.status(429).json({ error: "too many tries today" }); return; }
+          if (rm[1] === "join") me = await whoIs(req).catch(() => null);
         } else if (!(await keyOk(req))) { res.status(403).json({ error: "only from your own One Button" }); return; }
-        const fn = { open: roomOpen, bind: roomBind, join: roomJoin, list: roomList, admit: roomAdmit }[rm[1]];
-        send(await PERSON.run(JAY, () => fn(body)));
+        const fn = { open: roomOpen, bind: roomBind, join: roomJoin, state: roomState, list: roomList, admit: roomAdmit }[rm[1]];
+        send(await PERSON.run(JAY, () => fn(body, me)));
       } catch (e) { res.status(500).json({ error: String((e && e.message) || e) }); }
       return;
     }
