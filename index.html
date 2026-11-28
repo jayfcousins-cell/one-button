@@ -379,6 +379,15 @@
   .nflow span,.fl-step{font-size:12px;line-height:1.35;padding:2px 6px;border-radius:3px}
   .fl-wait{background:rgba(201,138,27,.18);color:inherit}.fl-awaited{background:rgba(44,74,110,.15);color:inherit;font-weight:600}
   .flow{display:flex;flex-direction:column;gap:2px;margin:4px 0 8px}.fl-step{font-size:14px;padding:6px 8px}.fl-me{border:1px solid currentColor;font-weight:600}.fl-arrow{font-size:12px;opacity:.7;padding-left:8px}
+#ready{position:fixed;inset:0;z-index:60;background:var(--cream);color:var(--ink);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 20px) 20px calc(env(safe-area-inset-bottom,0px) + 16px);overflow:auto}
+#ready .rd-in{flex:1;max-width:640px;width:100%;margin:0 auto}
+#ready .rd-meta{font-size:13px;color:var(--muted);letter-spacing:.02em}
+#ready .rd-title{font-size:28px;line-height:1.15;margin:6px 0 12px;font-weight:800;letter-spacing:-.02em}
+#ready .rd-sum{font-size:17px;line-height:1.55;margin:0 0 10px}
+#ready .rd-pts{margin:6px 0 0;padding-left:20px;line-height:1.5}
+#ready .rd-acts{display:flex;flex-wrap:wrap;gap:8px;max-width:640px;width:100%;margin:16px auto 0}
+#ready .rd-acts button{min-height:48px;flex:1 1 30%}
+#ready.show .rd-title{font-size:40px}#ready.show .rd-sum{font-size:24px}#ready.show .rd-pts{font-size:21px}
 </style>
 <script>if(window.OBNative)document.documentElement.classList.add("backend");</script>
 <script src="/skins/skin.js" data-page="main"></script>
@@ -2988,11 +2997,11 @@ async function ivRefresh(){
       if(mine.status==='working'&&iv.status!=='done'&&iv.status!=='error')continue;
       IVS[iv.id]={...mine,...iv,people:peopleOf(iv.people||mine.people)};}
     try{shareTasks();}catch(e){}
-    // A conversation just written up that connects with earlier ones: said once, on the front page
-    // and the lock screen, and one tap opens its card with the moments.
-    {const told=LS.get('ob-rel-told',[]),fresh=(d.interviews||[]).filter(v=>v.status==='done'&&(v.related||[]).length&&!told.includes(v.id)&&Date.now()-(v.processed||v.created||0)<12*3600e3);
+    // Every conversation just written up is said once, on the lock screen and the front page, and
+    // one tap opens it ready to share, show or send.
+    {const told=LS.get('ob-rel-told',[]),fresh=(d.interviews||[]).filter(v=>v.status==='done'&&!told.includes(v.id)&&Date.now()-(v.processed||v.created||0)<12*3600e3);
       if(fresh.length){const v=fresh[0];LS.set('ob-rel-told',[...told,...fresh.map(x=>x.id)].slice(-200));try{navigator.vibrate&&navigator.vibrate([60,60,60]);}catch{}
-        barNotice(`"${v.title||'Your conversation'}" is written up and connects with ${v.related.length} earlier conversation${v.related.length>1?'s':''}${fresh.length>1?' (and '+(fresh.length-1)+' more)':''}. Tap to see`,()=>{if(lock.classList.contains('on'))hideLock();openIv(v.id+'.m4a',false);},0);}}
+        barNotice(`"${v.title||'Your conversation'}" is written up${(v.related||[]).length?', and links to '+v.related.length+' earlier moment'+(v.related.length>1?'s':''):''}${fresh.length>1?' (and '+(fresh.length-1)+' more)':''}. Tap to share or show it`,()=>openReady(v.id),0);}}
     const was=new Set(ASKS.filter(a=>a.status==='done').map(a=>a.id));
     // The laptop checking in for the very first time: said once, so setting it up feels done. Waking up later stays quiet.
     if(d.helperSeen){const never=!HELPER_SEEN;HELPER_SEEN=d.helperSeen;LS.set('ob-helper-seen',HELPER_SEEN);
@@ -3151,6 +3160,33 @@ function renderIv(){
   b.querySelectorAll('[data-shareans]').forEach(x=>x.onclick=()=>{const a=ASKS.find(q=>q.id===x.dataset.shareans); if(a) ivShareText(a.answer);});
 }
 
+/* Ready: a conversation just written up, on one screen. Share puts it into the spaces of the
+ * people in it; Show is the same page in large type to hold up or put on a screen; Send opens a
+ * chat with someone with the summary already typed in; Hear it plays the recording. */
+function openReady(id){const s=IVS[id];if(!s){showToast('Still writing it up');return;}
+  if(lock.classList.contains('on'))hideLock();
+  let el=$('#ready');if(!el){el=document.createElement('div');el.id='ready';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');document.body.appendChild(el);}
+  const who=peopleOf(s.people||[]).filter(p=>!/^jay$/i.test(p)),file=(ivFiles().find(f=>ivId(f.name)===id)||{}).name;
+  const text=[s.title||'Our conversation',s.summary||'',...(s.points||[]).slice(0,5).map(p=>'- '+p)].filter(Boolean).join('\n');
+  const draw=(show,sending)=>{el.className=show?'show':'';
+    el.innerHTML=`<div class="rd-in"><div class="rd-meta">${show?'':'Written up just now'}${who.length?(show?'':' . ')+'with '+escapeHtml(shAnd(who)):''}</div>
+      <h2 class="rd-title">${escapeHtml(s.title||'Your conversation')}</h2>
+      <p class="rd-sum">${escapeHtml(s.summary||'')}</p>
+      ${(s.points||[]).length?`<ul class="rd-pts">${s.points.slice(0,show?8:4).map(p=>`<li>${escapeHtml(p)}</li>`).join('')}</ul>`:''}
+      ${(s.actions||[]).length&&!show?`<div class="rd-meta" style="margin-top:14px">Next steps</div><ul class="rd-pts">${s.actions.slice(0,4).map(a=>`<li>${escapeHtml(a.text)}</li>`).join('')}</ul>`:''}
+      ${sending?`<div class="rd-meta" style="margin-top:14px">Send the summary to</div><div class="cat-row">${who.map(p=>`<button class="chip" data-rdto="${escapeHtml(p)}">${escapeHtml(p)}</button>`).join('')}<input id="rd-other" class="nd-when" placeholder="Someone else" aria-label="Someone else" style="flex:1;min-width:120px;min-height:44px"></div>`:''}
+      </div><div class="rd-acts">${show?`<button class="save" data-rd="back">Done showing</button>`
+        :`<button class="save" data-rd="share">Share</button><button class="tbtn" data-rd="show">Show</button><button class="tbtn" data-rd="send">Send</button>${file&&NATIVE&&NATIVE.readInterview?'<button class="tbtn" data-rd="hear">Hear it</button>':''}<button class="tbtn" data-rd="open">Everything</button><button class="tbtn" data-rd="close">Close</button>`}</div>`;
+    const on=(k,f)=>{const b=el.querySelector(`[data-rd="${k}"]`);if(b)b.onclick=f;};
+    const close=()=>{el.remove();};
+    on('close',close);on('back',()=>draw(false));on('show',()=>draw(true));on('send',()=>draw(false,true));
+    on('share',()=>{close();shareOpen(id,file);});
+    on('open',()=>{close();openIv(file||id+'.m4a',false);});
+    on('hear',e=>playIv(file,e.target));
+    const to=n=>{close();sendDraft(text,n);};
+    el.querySelectorAll('[data-rdto]').forEach(b=>b.onclick=()=>to(b.dataset.rdto));
+    const o=$('#rd-other');if(o){o.onkeydown=e=>{if(e.key==='Enter'&&o.value.trim())to(o.value.trim());};o.focus();}};
+  draw(false);}
 function ivShareText(t){
   if(NATIVE&&NATIVE.shareText) NATIVE.shareText(t);
   else if(navigator.share) navigator.share({text:t}).catch(()=>{});
@@ -4352,7 +4388,8 @@ window.obIvDone=(name,code,text)=>{
   const id=ivId(name); let d={}; try{d=JSON.parse(text);}catch{}
   IVS[id]=code===200?{...(IVS[id]||{}),...d}:{...(IVS[id]||{}),status:'error',error:d.error||'Could not reach the server.'};
   LS.set('ob-ivs',IVS); renderInterviews(); if(ivOpen===name)renderIv();
-  if(code===200) showToast('Interview note ready');
+  if(code===200){const t=LS.get('ob-rel-told',[]);if(!t.includes(id))LS.set('ob-rel-told',[...t,id].slice(-200));try{navigator.vibrate&&navigator.vibrate([60,60,60]);}catch{}
+    barNotice(`"${IVS[id].title||'Your conversation'}" is written up. Tap to share or show it`,()=>openReady(id),0);}
 };
 // On the phone, the app asks for fingerprint or PIN and hides this view once unlocked.
 // Straight into the full app (projects, lists, settings) from the lock screen.
