@@ -2923,7 +2923,8 @@ let intOn=false, intStart=0, intT=null, intWeb=null;
 function intTick(){const s=Math.floor((Date.now()-intStart)/1000);
   lkStatus.textContent=('listening '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+(s>=LONG_S?', a conversation':'')+', tap to stop');}
 function intUI(on){intOn=on;lock.classList.toggle('rec',on);$('#lk-qr').hidden=!on;clearInterval(intT);
-  if(on){intTick();intT=setInterval(intTick,1000);}}
+  if(on){intTick();intT=setInterval(intTick,1000);}
+  recQR(on,intStart,()=>{if(NATIVE.stopInterview)NATIVE.stopInterview();});}
 // The phone app reports its recorder state here: 'on' | 'saved' | 'error'.
 window.obInterview=(state,startedAt,info)=>{
   // A recording running is always on screen, with its Stop, wherever the app was opened.
@@ -3440,10 +3441,11 @@ async function webConversation(){const go=$('#iv-recgo'),say=$('#iv-recsay');
   const mime=pickMime(),mr=mime?new MediaRecorder(stream,{mimeType:mime}):new MediaRecorder(stream),chunks=[],began=Date.now();
   let lock=null;try{lock=await navigator.wakeLock.request('screen');}catch(e){}
   mr.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
-  mr.onstop=()=>{liveStop();stream.getTracks().forEach(x=>x.stop());try{lock&&lock.release();}catch(e){}clearInterval(WEBREC&&WEBREC.tick);WEBREC=null;go.textContent='Record a conversation';$('#iv-qrgo').style.display='none';
+  mr.onstop=()=>{recQR(false);liveStop();stream.getTracks().forEach(x=>x.stop());try{lock&&lock.release();}catch(e){}clearInterval(WEBREC&&WEBREC.tick);WEBREC=null;go.textContent='Record a conversation';$('#iv-qrgo').style.display='none';
     const blob=new Blob(chunks,{type:mr.mimeType||mime||'audio/mp4'});say.textContent='Sending it to be written up…';
     ivUploadWeb(blob,began).then(ok=>{say.textContent=ok?'':'Not sent yet: tap the yellow bar to try again.';renderInterviews();});};
   mr.start(1000);go.textContent='Stop and write it up';liveStart(stream);ROOM=null;$('#iv-qrgo').style.display='';
+  recQR(true,began,()=>{try{mr.stop();}catch(e){}});
   WEBREC={stop:()=>{try{mr.stop();}catch(e){}},tick:setInterval(()=>{const s=Math.round((Date.now()-began)/1000);say.textContent='Recording '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+'. Keep this screen open.';},1000)};}
 document.addEventListener('click',e=>{if(e.target&&e.target.id==='iv-recgo')webConversation();});
 /* Join by QR: while a conversation records, the people in it scan this and type their first name
@@ -3451,9 +3453,16 @@ document.addEventListener('click',e=>{if(e.target&&e.target.id==='iv-recgo')webC
    here for Jay to let them in. */
 const ivWebId=ts=>'interview-'+new Date(ts).toISOString().slice(0,16).replace(/[:T]/g,'-')+'-web';
 let ROOM=null;
+{const st=document.createElement('style');st.textContent='.recdot{width:16px;height:16px;border-radius:50%;background:#e0242b;box-shadow:0 0 0 0 rgba(224,36,43,.6);animation:recdot 1.6s ease-out infinite}@keyframes recdot{0%{box-shadow:0 0 0 0 rgba(224,36,43,.6)}100%{box-shadow:0 0 0 14px rgba(224,36,43,0)}}@media (prefers-reduced-motion:reduce){.recdot{animation:none}}';document.head.appendChild(st);}
 function qrLib(){return window.QRCode?Promise.resolve():new Promise((ok,no)=>{const sc=document.createElement('script');
   sc.src='https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';sc.onload=ok;sc.onerror=no;document.head.appendChild(sc);});}
-async function roomShow(e){const b=e.target;b.disabled=true;const was=b.textContent;b.textContent='Making the code…';
+/* While a conversation records, this IS the screen (28 Nov 2026): a breathing red dot with the time
+   (it is being recorded) and the QR (the invitation in). The screen stays on until it stops. */
+let RECQR=null;
+function recQR(on,began,stop){if(!on){if(RECQR){clearInterval(RECQR.t);RECQR=null;}const o=$('#room-qr');if(o&&o.dataset.rec)$('#room-close').click();return;}
+  if(RECQR&&$('#room-qr'))return;RECQR={began:began||Date.now(),stop,t:0};
+  roomShow({target:document.createElement('button')},true);}
+async function roomShow(e,rec){const b=e.target;b.disabled=true;const was=b.textContent;b.textContent='Making the code…';
   try{if(!ROOM){const r=await fetch(API+'/api/room/open',{method:'POST',headers:obHeaders(),body:'{}'});
       const d=await r.json();if(!r.ok||!d.link)throw 0;ROOM={code:d.code,link:d.link};}
     await qrLib();
@@ -3461,17 +3470,25 @@ async function roomShow(e){const b=e.target;b.disabled=true;const was=b.textCont
   b.disabled=false;b.textContent=was;
   const o=document.createElement('div');o.id='room-qr';
   o.style.cssText='position:fixed;inset:0;z-index:9999;background:var(--cream);color:var(--ink);overflow:auto;padding:max(24px,env(safe-area-inset-top)) 16px 32px;text-align:center';
-  o.innerHTML=`<p style="font:800 24px/1.2 'Inter Tight',sans-serif;margin:8px 0 4px">Scan to join this conversation</p>
+  if(rec)o.dataset.rec='1';
+  o.innerHTML=`${rec?`<p style="display:flex;align-items:center;justify-content:center;gap:10px;font:800 20px/1.2 'Inter Tight',sans-serif;margin:4px 0 14px"><span class="recdot" aria-hidden="true"></span><span id="rec-time">Recording</span></p>`:''}
+    <p style="font:800 24px/1.2 'Inter Tight',sans-serif;margin:8px 0 4px">Scan to join this conversation</p>
     <p class="nmeta" style="margin:0 0 16px">You get your own shared space with Jay: the recording, the write-up and what comes from it.</p>
     <div id="room-code" style="display:inline-block;padding:12px;background:#fff;border:1px solid var(--line)"></div>
     <p class="nmeta" style="word-break:break-all;margin:12px 0">${escapeHtml(ROOM.link)}</p>
     <div id="room-people" style="text-align:left;max-width:420px;margin:0 auto 16px"></div>
-    <button class="save" id="room-close">Close</button>`;
+    ${rec?`<button class="save" id="rec-stop" style="width:100%;max-width:420px;min-height:52px">Stop and save</button><p><button class="link" id="room-close">Hide this screen (still recording)</button></p>`:'<button class="save" id="room-close">Close</button>'}`;
   document.body.appendChild(o);
   new QRCode(o.querySelector('#room-code'),{text:ROOM.link,width:Math.min(300,innerWidth-80),height:Math.min(300,innerWidth-80),correctLevel:QRCode.CorrectLevel.M});
-  let lock=null;try{lock=await navigator.wakeLock.request('screen');}catch(e){}
+  // Screen stays on: the phone app holds it natively; a browser holds a wake lock, taken again on return.
+  let lock=null;const awake=async()=>{try{if(window.OBNative&&OBNative.keepAwake)OBNative.keepAwake(true);else lock=await navigator.wakeLock.request('screen');}catch(e){}};
+  const back=()=>{if(!document.hidden)awake();};awake();document.addEventListener('visibilitychange',back);
   const t=setInterval(roomPeople,4000);roomPeople();
-  o.querySelector('#room-close').onclick=()=>{clearInterval(t);try{lock&&lock.release();}catch(e){}o.remove();};}
+  if(rec&&RECQR){const tick=()=>{const s=Math.floor((Date.now()-RECQR.began)/1000),el=$('#rec-time');if(el)el.textContent='Recording '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
+    tick();RECQR.t=setInterval(()=>{if(RECQR)tick();},1000);
+    o.querySelector('#rec-stop').onclick=()=>{const st=RECQR&&RECQR.stop;o.querySelector('#rec-stop').disabled=true;o.querySelector('#rec-stop').textContent='Saving…';try{st&&st();}catch(e){}};}
+  o.querySelector('#room-close').onclick=()=>{clearInterval(t);document.removeEventListener('visibilitychange',back);
+    try{if(window.OBNative&&OBNative.keepAwake)OBNative.keepAwake(false);lock&&lock.release();}catch(e){}o.remove();};}
 async function roomPeople(){const box=$('#room-people');if(!box||!ROOM||!ROOM.code)return;
   try{const r=await fetch(API+'/api/room/list',{method:'POST',headers:obHeaders(),body:JSON.stringify({code:ROOM.code})});const d=await r.json();if(!r.ok)return;
     const ps=d.people||[];
