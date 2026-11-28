@@ -557,12 +557,12 @@
     <div id="cc-list"></div>
     <p class="note">Then say "ask Claude on my phone" and your question. The answer comes back to the yellow bar.</p>
     <div style="height:26px"></div>
-    <label class="set-h">Claude on your Mac</label>
+    <label class="set-h">Claude on your laptop</label>
     <p class="note" id="mac-state"></p>
-    <p class="note">The One Button helper on your Mac picks up what you ask Claude, builds changes and files conversations into your vault. It checks in every 20 seconds while the Mac is awake and online.</p>
-    <p class="note">1. Tap Set up my Mac and open the link on the Mac within two days.</p>
-    <p class="note">2. Keep the helper running and the Mac awake. The light here turns green when it checks in.</p>
-    <div class="iv-row"><button class="tbtn" id="mac-link">Set up my Mac</button><button class="tbtn" id="mac-check">Check again</button></div>
+    <p class="note">The One Button helper on your laptop picks up what you ask Claude, builds changes and files conversations into your vault. It checks in every 20 seconds while the laptop is awake and online.</p>
+    <p class="note">1. Tap Set up my laptop and open the link on the laptop within two days.</p>
+    <p class="note">2. Keep the helper running and the laptop awake. The light here turns green when it checks in.</p>
+    <div class="iv-row"><button class="tbtn" id="mac-link">Set up my laptop</button><button class="tbtn" id="mac-check">Check again</button></div>
     <p class="note hidden" id="mac-note"></p>
     <div style="height:26px"></div>
     <label class="set-h">My daily rhythm</label>
@@ -2964,9 +2964,9 @@ async function ivRefresh(){
       if(fresh.length){const v=fresh[0];LS.set('ob-rel-told',[...told,...fresh.map(x=>x.id)].slice(-200));try{navigator.vibrate&&navigator.vibrate([60,60,60]);}catch{}
         barNotice(`"${v.title||'Your conversation'}" is written up and connects with ${v.related.length} earlier conversation${v.related.length>1?'s':''}${fresh.length>1?' (and '+(fresh.length-1)+' more)':''}. Tap to see`,()=>{if(lock.classList.contains('on'))hideLock();openIv(v.id+'.m4a',false);},0);}}
     const was=new Set(ASKS.filter(a=>a.status==='done').map(a=>a.id));
-    // The Mac checking in after being off or never set up: said once, so setting it up feels done.
-    if(d.helperSeen){const wasOn=macOn();HELPER_SEEN=d.helperSeen;LS.set('ob-helper-seen',HELPER_SEEN);
-      if(!wasOn&&macOn())showToast('Your Mac is connected. Claude can pick things up now');}
+    // The laptop checking in for the very first time: said once, so setting it up feels done. Waking up later stays quiet.
+    if(d.helperSeen){const never=!HELPER_SEEN;HELPER_SEEN=d.helperSeen;LS.set('ob-helper-seen',HELPER_SEEN);
+      if(never&&macOn())showToast('Your laptop is connected. Claude can pick things up now');}
     renderMac();
     // When Claude reaches a step that needs Jay, the phone buzzes and says so.
     const before=Object.fromEntries(ASKS.map(a=>[a.id,askStage(a)])),doneBefore=Object.fromEntries(ASKS.map(a=>[a.id,a.status==='done']));
@@ -3474,7 +3474,7 @@ function renderClaude(){
   const n=fresh.length?fresh.length:pend.length, done=a.status==='done';
   const tag=done?`Claude answered${n>1?' . '+n+' new':''}`:`Claude is working${n>1?' on '+n:''}`;
   const body=done?`<div class="cl-ans">${escapeHtml(a.answer||'')}</div>${a.tasks?`<div class="iv-tag">${a.tasks} task${a.tasks>1?'s':''} waiting for you to place</div>`:''}`
-    :`<div class="cl-ans">${escapeHtml(a.text||'')}</div><div class="iv-tag">${macOn()?'your Mac picks it up within 5 minutes':escapeHtml(STAGE_LABEL.waiting)}</div>${macOn()?'':'<div class="iv-row"><button class="tbtn" data-clphone>Ask Claude on my phone instead</button></div>'}`;
+    :`<div class="cl-ans">${escapeHtml(a.text||'')}</div><div class="iv-tag">${macOn()?'your laptop picks it up within 5 minutes':escapeHtml(STAGE_LABEL.waiting)}</div>${macOn()?'':'<div class="iv-row"><button class="tbtn" data-clphone>Ask Claude on my phone instead</button></div>'}`;
   box.innerHTML=`<div class="cl-strip" role="button" tabindex="0"><span class="cl-dot${done?' done':''}"></span><div class="cl-text"><div class="iv-tag">${tag}</div>${body}</div>${done?'<button class="cl-x" aria-label="Dismiss">&times;</button>':''}</div>`;
   const strip=box.firstChild;
   strip.onclick=e=>{if(e.target.closest('.cl-x')){CL_OPEN=false;seeAsks([a.id]);return;}
@@ -3499,12 +3499,12 @@ function askStage(a){if(a.ship==='live')return 'live';if(a.ship==='declined')ret
 // means the helper was never set up, so say that rather than wait forever.
 const macOn=()=>!!HELPER_SEEN&&Date.now()-HELPER_SEEN<5*60e3;
 Object.defineProperty(STAGE_LABEL,'waiting',{get(){
-  if(!HELPER_SEEN)return 'Your Mac has never connected: set it up in Settings, Claude on your Mac';
-  return macOn()?'Waiting for the Mac':'Mac not checked in since '+new Date(HELPER_SEEN).toTimeString().slice(0,5)+': wake it or check it is online, and this starts within a minute';}});
+  if(!HELPER_SEEN)return 'Your laptop has never connected: set it up in Settings, Claude on your laptop';
+  return macOn()?'Waiting for the laptop':'Laptop not checked in since '+new Date(HELPER_SEEN).toTimeString().slice(0,5)+': wake it or check it is online, and this starts within a minute';}});
 // Settings: a green or red light for the Mac and when it last checked in.
 function renderMac(){const el=$('#mac-state');if(!el)return;
   el.innerHTML=`<span style="display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:${macOn()?'#2a2':'#c22'}"></span>`
-    +escapeHtml(!HELPER_SEEN?'Your Mac has never connected.':macOn()?'Your Mac is connected. Last checked in at '+new Date(HELPER_SEEN).toTimeString().slice(0,5)+'.':'Your Mac last checked in '+new Date(HELPER_SEEN).toLocaleString([], {weekday:'short',hour:'2-digit',minute:'2-digit'})+'.');}
+    +escapeHtml(!HELPER_SEEN?'Your laptop has never connected.':macOn()?'Your laptop is connected. Last checked in at '+new Date(HELPER_SEEN).toTimeString().slice(0,5)+'.':'Your laptop last checked in '+new Date(HELPER_SEEN).toLocaleString([], {weekday:'short',hour:'2-digit',minute:'2-digit'})+'.');}
 window.OB_BUILDS=true; // set once the build code below has loaded; the lock screen waits for it
 const askActive=a=>a.kind==='app'&&!['live','declined','done'].includes(askStage(a));
 function stepper(a){const s=askStage(a),i=STEPS.indexOf({checking:'building',publishing:'building','going-live':'live',waiting:'planning',picked:'planning'}[s]||s);
@@ -4406,11 +4406,11 @@ function boot(){
   renderMac();
   $('#mac-link').onclick=async()=>{const b=$('#mac-link'),n=$('#mac-note');b.disabled=true;n.classList.remove('hidden');n.textContent='Making the link…';
     try{const r=await fetch(API+'/api/person/link',{method:'POST',headers:obHeaders(),body:JSON.stringify({device:'browser'})});const d=await r.json();if(!r.ok)throw new Error(d.error||r.status);
-      n.textContent='Open this on your Mac within two days. It works once. This phone tells you when the Mac connects: '+d.link;
+      n.textContent='Open this on your laptop within two days. It works once. This phone tells you when the laptop connects: '+d.link;
       try{await navigator.clipboard.writeText(d.link);n.textContent+=' (copied)';}catch(e){}
-      if(navigator.share)navigator.share({title:'Set up One Button on my Mac',text:d.link}).catch(()=>{});}
+      if(navigator.share)navigator.share({title:'Set up One Button on my laptop',text:d.link}).catch(()=>{});}
     catch(e){n.textContent='Could not make the link: '+e.message;}b.disabled=false;};
-  $('#mac-check').onclick=async()=>{await ivRefresh();renderMac();showToast(macOn()?'Your Mac is connected':'No word from your Mac yet');};
+  $('#mac-check').onclick=async()=>{await ivRefresh();renderMac();showToast(macOn()?'Your laptop is connected':'No word from your laptop yet');};
   // A person's link carries their key once; it is kept on this phone and dropped from the address.
   // On an iPhone in Safari the key stays in the address: "Add to Home Screen" copies the address, and
   // the home-screen app keeps its own storage, so that is how the key reaches it. Everywhere else
