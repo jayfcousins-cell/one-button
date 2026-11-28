@@ -1048,7 +1048,19 @@ window.obListenComment=(text,w)=>{const at=w&&w.at?Math.floor(w.at/60)+':'+Strin
   const where=`${w&&w.idea?w.idea:((w&&w.session)||'listening')}${w&&w.conv?', '+(w.space?w.space+': ':'')+w.conv+(at?' at '+at:''):''}`;
   const note={id:Date.now(),text:text+' (comment on '+where+')',cat:'check',done:false,ts:Date.now(),subs:[],due:'',place:''};
   notes.unshift(note);save();renderNotes();showToast('Comment kept: '+text.slice(0,60));};
+// "Message Simon...", "I need to text Mona...", "WhatsApp Kevin...": never a task. The chat opens
+// with the words typed in. Only if no person can be heard does it fall through to the usual sorting.
+const MSG_RE=new RegExp('^'+FILLER+/(?:(?:i\s+)?(?:need|want|have|got)\s+to\s+|(?:i'll|let me|gonna)\s+)?(?:message|text|whatsapp|telegram|signal|dm|ping|email|send|tell(?!\s+me\b)|let\s+\w+\s+know)\b/.source,'i');
+const MSG_SYS=`Pull out a message the speaker wants to send. Reply with JSON only on one line: {"contact":"the person's name as said","channel":"auto|whatsapp|telegram|signal|sms|email","message":"the words to send, cleaned of ums and repeats, written to that person in the speaker's own voice"}. Channel is auto unless an app is named. If there is no person to send to, reply {"contact":""}. No em dashes.`;
+async function msgSaid(text){if(!MSG_RE.test(text))return false;
+  orb.classList.add('busy');
+  try{const o=parseJSON(await ask([{role:'system',content:MSG_SYS},{role:'user',content:text}]));
+    if(!o||!String(o.contact||'').trim())return false;
+    mainLive||(statusEl.textContent='tap to speak');result.classList.add('show');rActs.innerHTML='';
+    handle({kind:'action',action:'message',contact:String(o.contact).trim(),message:o.message||'',channel:o.channel||'auto'},text);return true;}
+  catch{return false;}finally{orb.classList.remove('busy');}}
 async function route(text){
+  if(await msgSaid(text))return;
   {const l=listenTake(text);if(l){mainLive||(statusEl.textContent=l==='listening'?'gathering the key ideas…':l==='sharing'?'making your One Button link…':l==='claude'?'handing it to Claude…':'tap to speak');return;}}
   if(viewSaid(text)){mainLive||(statusEl.textContent='tap to speak');return;}
   {const s=await spendSaid(text);if(s){mainLive||(statusEl.textContent=s);return;}}
@@ -2860,6 +2872,7 @@ async function lockText(t){
         if(m){lock.classList.remove('busy');
           const svc=/whatsapp/i.test(m[2]||'')?'whatsapp':/signal/i.test(m[2]||'')?'signal':/telegram/i.test(m[2]||'')?'telegram':/phone/i.test(m[2]||'')?'phone':'';
           startCall(m[1],svc);return;}}
+      if(MSG_RE.test(t)){lock.classList.remove('busy');hideLock();route(t);return;}
       {const said=await toClaude(t);if(said){lock.classList.remove('busy');lkSay(said);return;}}
       // Recipes need room to read: they open in the app.
       if(RECIPE_RE.test(t)||ACT_RE.test(t)){lock.classList.remove('busy');hideLock();route(t);return;}
