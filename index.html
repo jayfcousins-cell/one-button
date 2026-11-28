@@ -924,7 +924,7 @@ Return ONLY raw JSON, no markdown:
  "url":"for open with add true: the app's web address, with {q} where search words go if it has a search page",
  "answer":"spoken answer, 1-2 sentences"
 }
-Rules: "remind me", "I noticed", "X is broken", "buy Y", "check Z" are captures. "tell/message/ping/text/whatsapp/dm someone" -> action message. "call/phone/ring someone" -> action call. "book/schedule/add ... to calendar" -> action calendar. "play/put on some music", "play Nina Simone", "navigate/directions/take me to X", "open YouTube", "get me a ride home" -> open, with the artist, genre, song or place in query. "add Spotify to my apps for music" -> open with add true. "set an alarm at 5", "wake me at 6" -> capture, category do, text starting "Alarm" (e.g. "Alarm at 5"), due the next time that comes round. "we have six eggs and some rice", "there's half a bag of flour in the cupboard" -> capture, category have, each thing as its own entry in "items"; "we need", "we're out of", "buy" stay buy. Use channel "auto" unless the user names one. The utterance is a raw voice transcript: in text, message and title drop "um"s, false starts and repeats, fix punctuation and plainly misheard words (above all names of the user's people, places and projects), and never change what they meant. Keep text tight. Write the JSON on one line and leave out every field that would be empty: a short answer comes back twice as fast. Today is ${new Date().toISOString()}.`;
+Rules: "remind me", "I noticed", "X is broken", "buy Y", "check Z" are captures. "tell/message/ping/text/whatsapp/telegram/signal/email/dm someone", "send X a message", "let X know" -> action message, with the words to send in message. "call/phone/ring someone" -> action call. "book/schedule/add ... to calendar" -> action calendar. "play/put on some music", "play Nina Simone", "navigate/directions/take me to X", "open YouTube", "get me a ride home" -> open, with the artist, genre, song or place in query. "add Spotify to my apps for music" -> open with add true. "set an alarm at 5", "wake me at 6" -> capture, category do, text starting "Alarm" (e.g. "Alarm at 5"), due the next time that comes round. "we have six eggs and some rice", "there's half a bag of flour in the cupboard" -> capture, category have, each thing as its own entry in "items"; "we need", "we're out of", "buy" stay buy. Use channel "auto" unless the user names one. The utterance is a raw voice transcript: in text, message and title drop "um"s, false starts and repeats, fix punctuation and plainly misheard words (above all names of the user's people, places and projects), and never change what they meant. Keep text tight. Write the JSON on one line and leave out every field that would be empty: a short answer comes back twice as fast. Today is ${new Date().toISOString()}.`;
 // The user's apps, added to the brain's briefing each time so a new one is known straight away.
 const appsHint=()=>apps.length?`\nThe user's apps: ${apps.map(a=>a.name+' ('+a.job+')').join(', ')}. Put the name in "app" when one is said; otherwise leave it empty and set "job".`:'';
 
@@ -963,7 +963,7 @@ const FLOW_RE=new RegExp('^'+FILLER+/(?:view|show|open|see)(?: me)?(?: my| the)?
 // "Show team times", "find our next meeting time": the team calendar.
 const TEAM_RE=new RegExp('^'+FILLER+/(?:(?:view|show|open|see)(?: me)?(?: my| the| our)? (?:team times?|team calendar|group calendar|team availability)|find (?:a |the |our )?(?:next |best )*meeting time|find (?:the |our )?(?:next |best )+time)\b/.source,'i');
 // Words that are plainly for the main brain, not a task: questions, apps, people, the calendar.
-const ACT_RE=new RegExp('^'+FILLER+/(?:play|put on|open|take me|navigate|directions|get me a ride|tell|message|text|whatsapp|ping|dm|book|schedule|what|what's|whats|how|who|when|where|why|is|are|do|does|can|could|should|which)\b/.source,'i');
+const ACT_RE=new RegExp('^'+FILLER+/(?:play|put on|open|take me|navigate|directions|get me a ride|tell|message|text|whatsapp|telegram|signal|send|email|ping|dm|book|schedule|what|what's|whats|how|who|when|where|why|is|are|do|does|can|could|should|which)\b/.source,'i');
 async function spendSaid(t){if(!SPEND_RE.test(t))return '';
   try{const r=await fetch(API+'/api/spend',{method:'POST',headers:obHeaders(),body:JSON.stringify({text:t})});const d=await r.json().catch(()=>({}));
     if(!r.ok)return d.text||'Could not record it';PHOTOS=null;return d.text||'Recorded';}
@@ -1053,9 +1053,10 @@ async function route(text){
 function findContact(name){
   if(!name)return null;
   const n=name.toLowerCase().trim();
-  return contacts.find(c=>c.name.toLowerCase()===n)
+  return contacts.find(c=>c.name.toLowerCase()===n||(c.aka||'').toLowerCase()===n)
       || contacts.find(c=>c.name.toLowerCase().includes(n)||n.includes(c.name.toLowerCase()));
 }
+let PENDING_MSG=null; // a message waiting for its person to be picked from the phone's contacts
 function cleanNum(x){return (x||'').replace(/[^\d+]/g,'');}
 function channelsFor(c){
   const out=[];
@@ -1077,6 +1078,7 @@ function preferredChannel(c){
 function bestChannel(c,wanted){
   const avail=channelsFor(c);
   if(wanted && wanted!=='auto' && avail.includes(wanted)) return wanted;
+  if(wanted==='telegram' && c.phone) return 'telegram'; // no handle saved: their number finds them
   const p=preferredChannel(c); if(p) return p;
   for(const d of ['whatsapp','telegram','signal','sms','email']) if(avail.includes(d)) return d;
   return null;
@@ -1087,7 +1089,7 @@ function channelLink(c,ch,msg){
   if(ch==='whatsapp') return {url:`https://wa.me/${num.replace('+','')}?text=${m}`, prefill:true, label:'WhatsApp'};
   if(ch==='sms')      return {url:`sms:${num}?body=${m}`, prefill:true, label:'SMS'};
   if(ch==='email')    return {url:`mailto:${c.email}?body=${m}`, prefill:true, label:'Email'};
-  if(ch==='telegram'){const h=(c.tg||'').replace('@','');return {url:`https://t.me/${h}`, prefill:false, label:'Telegram'};}
+  if(ch==='telegram'){const h=(c.tg||'').replace('@','');return {url:h?`https://t.me/${h}?text=${m}`:`https://t.me/${num}?text=${m}`, prefill:true, label:'Telegram'};}
   if(ch==='signal')   return {url:`https://signal.me/#p/${num}`, prefill:false, label:'Signal'};
   return null;
 }
@@ -1187,21 +1189,32 @@ function handle(out,original){
     const said=/whatsapp/i.test(out.channel||'')?'whatsapp':/signal/i.test(out.channel||'')?'signal':/telegram/i.test(out.channel||'')?'telegram':/phone|ring|dial/i.test(out.channel||'')?'phone':'';
     startCall(out.contact,said);return;
   }
+  // Someone not saved yet: the phone's contacts open, and the message goes to whoever is picked.
   if(!c){
-    rLabel.textContent=out.action||'reach';
+    rLabel.textContent='message';
+    if(out.contact&&NATIVE&&NATIVE.pickContact){
+      PENDING_MSG={out,original,at:Date.now()};
+      rBody.textContent=`Pick ${out.contact} in your contacts and the message goes to them${out.message?': "'+out.message+'"':''}`;
+      addAct('Pick from contacts','go',()=>{try{NATIVE.pickContact();}catch{}});
+      try{NATIVE.pickContact();}catch{} return;
+    }
     rBody.textContent=`I don't have "${out.contact||'that person'}" yet. Add them in settings with their channels, then try again.`;
+    if(out.message){copyText(out.message);rBody.textContent+=' The message is copied, ready to paste.';}
     addAct('Add contact','go',()=>openSheet('#sheet-settings')); return;
   }
   rLabel.textContent='message';
   const ch=bestChannel(c,out.channel);
   if(!ch){ rBody.textContent=`No channel saved for ${c.name}. Add a phone or Telegram handle.`; addAct('Edit contacts','go',()=>openSheet('#sheet-settings')); return; }
   const primary=channelLink(c,ch,out.message);
-  rBody.textContent=`${primary.label} ${c.name}${usualTag(c,ch)}${out.message?': "'+out.message+'"':''}`;
-  addAct(primary.label,'go',()=>{ learn(c,ch); if(!primary.prefill && out.message){copyText(out.message);showToast('Message copied. Paste it in '+primary.label+'.');} location.href=primary.url; });
+  rBody.textContent=`Opening ${primary.label} to ${c.name}${usualTag(c,ch)}${out.message?', the message typed in: "'+out.message+'"':''}`;
+  const goSend=(l,chan)=>{ learn(c,chan); if(!l.prefill && out.message){copyText(out.message);showToast('Message copied. Paste it in '+l.label+'.');} location.href=l.url; };
+  addAct(primary.label,'go',()=>goSend(primary,ch));
+  // Straight into the chat with the words already in, no extra tap; the card stays for another app.
+  setTimeout(()=>goSend(primary,ch),600);
   const seen={[ch]:1};
   for(const alt of channelsFor(c)){ if(seen[alt])continue; seen[alt]=1;
     const l=channelLink(c,alt,out.message); if(!l)continue;
-    addAct(l.label,'alt',()=>{ learn(c,alt); if(!l.prefill && out.message){copyText(out.message);showToast('Message copied. Paste it in '+l.label+'.');} location.href=l.url; });
+    addAct(l.label,'alt',()=>goSend(l,alt));
   }
   // Star this channel as their usual from here, without a trip to settings.
   if(c.pref!==ch) addAct('★ Make '+primary.label+' their usual','alt',()=>{ c.pref=ch; LS.set('ob-contacts',contacts); showToast(primary.label+' is now '+c.name+"'s usual"); handle(out,original); });
@@ -2331,7 +2344,12 @@ $('#c-add').onclick=()=>{
 };
 // Picked on the phone through the app's own contact picker: one person, name and number.
 window.obContactPicked=(name,phone)=>{name=String(name||'').trim();if(!name)return;const c=contacts.find(x=>x.name.toLowerCase()===name.toLowerCase());
-  if(c){if(phone&&!c.phone)c.phone=String(phone);}else contacts.push({name,phone:String(phone||''),tg:'',email:''});LS.set('ob-contacts',contacts);renderContacts();showToast(name+' added');};
+  if(c){if(phone&&!c.phone)c.phone=String(phone);}else contacts.push({name,phone:String(phone||''),tg:'',email:''});LS.set('ob-contacts',contacts);renderContacts();
+  const pm=PENDING_MSG;PENDING_MSG=null;
+  if(pm&&Date.now()-pm.at<300000){const nc=contacts.find(x=>x.name.toLowerCase()===name.toLowerCase());
+    if(nc&&pm.out.contact&&!nc.name.toLowerCase().includes(pm.out.contact.toLowerCase()))nc.aka=pm.out.contact; // "Mo" finds "Mohamed" next time
+    LS.set('ob-contacts',contacts);result.classList.add('show');rActs.innerHTML='';handle({...pm.out,contact:name},pm.original);return;}
+  showToast(name+' added');};
 $('#c-import').onclick=async()=>{
   if(NATIVE&&NATIVE.pickContact){try{NATIVE.pickContact();}catch{showToast('Could not open contacts');}return;}
   if(!(navigator.contacts && navigator.contacts.select)){ showToast('Phone import works in the app (build 18 or later) or in Android Chrome'); return; }
@@ -4229,6 +4247,24 @@ function triList(box,q,said){
   box.querySelectorAll('[data-trd]').forEach(b=>b.onclick=()=>{const n=q[+b.dataset.trd].n;tick(n);noteWhere(n.id,'done',fixNow());n.triaged=true;save();renderNotes();renderTri('Done');});
   // To tasks: out of Triage and onto the main list, to be ticked off there like anything else.
   box.querySelectorAll('[data-trm]').forEach(b=>b.onclick=()=>{const n=q[+b.dataset.trm].n;Object.assign(n,{triaged:true,hold:false,updated:Date.now()});save();renderNotes();renderTri('On your list');});}
+// A draft goes out the same way as "message Simon ...": their chat opens with the words typed in.
+function sendDraft(text,who){closeSheets();result.classList.add('show');rActs.innerHTML='';
+  handle({kind:'action',action:'message',contact:who||'',message:String(text||'').replace(/^Draft:\s*/i,''),channel:'auto'},text);}
+// After sharing, the loop closes on one card: where the conversation went, what is ready to send,
+// what the AI took on, what it links to, and how to hear it back.
+function folDone(box,d,people){const open=(d.shared||[]).map((slug,i)=>SPACES.find(s=>s.slug===slug)||{slug,name:people[i]||slug.replace(/^jay-/,'')});
+  const li=t=>`<p class="note">${t}</p>`,drafts=d.drafts||[];
+  box.innerHTML=`<div class="tri-card"><div class="nmeta">Done . ${escapeHtml(d.title||'A conversation')}</div><div class="tri-text">Here is what happened</div>`
+    +li(`Filed in your shared space${(d.shared||[]).length>1?'s':''} with ${escapeHtml(people.join(' and '))}, so they can listen, read and add to it.`)
+    +(d.tasks?li(`${d.tasks} task${d.tasks>1?'s':''} went into those spaces for the people they belong to.`):'')
+    +drafts.map((x,i)=>li(`<button class="tbtn" data-dd="${i}" style="min-height:44px;float:right">Send${x.who?' to '+escapeHtml(x.who):''}</button><b>Draft ready:</b> ${escapeHtml(x.text.slice(0,160))}${x.text.length>160?'...':''}`)).join('')
+    +(d.questions||d.builds?li(`${[d.questions?d.questions+' question'+(d.questions>1?'s':'')+' to look into':'',d.builds?d.builds+' change'+(d.builds>1?'s':'')+' to One Button':''].filter(Boolean).join(' and ')} went to the AI. Answers and previews come back here.`):'')
+    +(d.related?li(`Linked to ${d.related} moment${d.related>1?'s':''} from earlier conversations that touch the same ideas.`):'')
+    +li(`It joins the daily digest. Say "play the key ideas about ${escapeHtml((d.title||'').split(/[,:]/)[0].toLowerCase())}" to hear it back any time.`)
+    +`</div><div class="cat-row tri-acts">${open.map((s,i)=>`<button class="tbtn" data-ds="${i}">Open the space with ${escapeHtml(s.name)}</button>`).join('')}<button class="save" id="fol-next">Next</button></div>`;
+  box.querySelectorAll('[data-dd]').forEach(b=>b.onclick=()=>{const x=drafts[+b.dataset.dd];sendDraft(x.text,x.who||people[0]);});
+  box.querySelectorAll('[data-ds]').forEach(b=>b.onclick=()=>spOpen(open[+b.dataset.ds]));
+  $('#fol-next').onclick=()=>{TRI_ONE='';renderTri('Shared with '+people.join(' and '));};}
 function renderTri(said){const box=$('#tri-body');if(!box)return;const q=triQueue(),x=TRI_ONE&&q.find(y=>y.id===TRI_ONE);
   if(!x){TRI_ONE='';triList(box,q,said);return;}
   if(!x){box.innerHTML=`<p class="tri-text" aria-live="polite">${said?escapeHtml(said)+'. ':''}All sorted.</p><button class="save" id="tri-close">Close</button>`;
@@ -4244,7 +4280,7 @@ function renderTri(said){const box=$('#tri-body');if(!box)return;const q=triQueu
     acts=`<button class="save" data-t="yes">Yes, give it to Claude</button><button class="tbtn" data-t="no">No</button><button class="tbtn" data-t="later">Later</button>`;}
   else if(x.k==='follow'){const f=x.f;
     body=`<div class="nmeta">Conversation . ${escapeHtml(f.title||'A conversation')}</div><div class="tri-text">Claude followed it up. Check who was really in it, then share.</div>`
-      +(f.items||[]).map(i=>`<p class="note">${i.kind==='draft'?'<b>Draft, not sent:</b> ':i.kind==='answer'?'Answer: ':i.kind==='build'?'<b>Change to One Button:</b> ':i.kind==='question'?'<b>To find out:</b> ':'Task'+(i.who?' for '+escapeHtml(i.who):'')+': '}${escapeHtml(i.text.replace(/^Draft:\s*/i,''))}</p>`).join('')
+      +(f.items||[]).map((i,k)=>`<p class="note">${i.kind==='draft'?`<button class="tbtn" data-fd="${k}" style="min-height:44px;float:right">Send${i.who?' to '+escapeHtml(i.who):''}</button>`:''}${i.kind==='draft'?'<b>Draft, not sent:</b> ':i.kind==='answer'?'Answer: ':i.kind==='build'?'<b>Change to One Button:</b> ':i.kind==='question'?'<b>To find out:</b> ':'Task'+(i.who?' for '+escapeHtml(i.who):'')+': '}${escapeHtml(i.text.replace(/^Draft:\s*/i,''))}</p>`).join('')
       +`<p class="note">Sharing or keeping sends the changes and questions to Claude on the laptop.</p>`
       +`<div class="nmeta">One Button heard (untick anyone who was only mentioned)</div>`+(f.people||[]).map((p,i)=>`<label class="iv-act"><input type="checkbox" data-fp="${i}" checked><span>${escapeHtml(p)}</span></label>`).join('')
       +`<div class="addrow"><input id="fol-new" class="full" placeholder="Someone else who was there (names, commas between)" aria-label="Someone else who was there"></div>`;
@@ -4277,9 +4313,11 @@ function renderTri(said){const box=$('#tri-body');if(!box)return;const q=triQueu
         .concat((($('#fol-new')||{}).value||'').split(',').map(n=>n.trim()).filter(Boolean));
       if(!no&&!people.length){showToast('Tick who was in it first');return;}e.target.disabled=true;
       try{const r=await fetch(API+'/api/interview/followupok',{method:'POST',headers:obHeaders(),body:JSON.stringify({id:x.f.id,people,no})});if(!r.ok)throw 0;
-        FOLLOWS=FOLLOWS.filter(f=>f.id!==x.f.id);renderNotes();spRefresh();next(no?'Kept just yours':'Shared with '+people.join(' and '));}
+        const d=await r.json();FOLLOWS=FOLLOWS.filter(f=>f.id!==x.f.id);renderNotes();spRefresh();
+        if(no){next('Kept just yours');return;}folDone(box,d,people);}
       catch{e.target.disabled=false;showToast('Could not reach the server');}};
-    on('fshare',go(false));on('fkeep',go(true));}
+    on('fshare',go(false));on('fkeep',go(true));
+    box.querySelectorAll('[data-fd]').forEach(b=>b.onclick=()=>{const i=x.f.items[+b.dataset.fd];sendDraft(i.text,i.who||(x.f.people||[])[0]);});}
   if(x.k==='book')on('done',()=>{tick(x.n);noteWhere(x.n.id,'done',fixNow());save();renderNotes();next('Answered');});
   if(x.k==='share')on('shared',()=>{x.l.shared=true;projSave(x.p);next('Marked shared');});
   // Claude's plans and previews, and offers, keep their own buttons; once answered they leave the queue.

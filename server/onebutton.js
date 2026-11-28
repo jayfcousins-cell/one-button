@@ -2480,7 +2480,7 @@ function convFromInterview(iv, n) {
  * to the laptop. Made one conversation at a time when the app asks, so nothing waits on the laptop. */
 const FOLLOW_SYS = `You read a recorded conversation Jay (the host) had, and list what Claude, an AI assistant with a laptop, can do from it. Reply with JSON only:
 {"items": [{"kind": "draft | task | build | question", "text": "...", "who": ""}]}
-- draft: a message, invitation or note someone in it said should be sent or written. Write the draft itself, 40 to 120 words, warm and plain, in Jay's voice, starting "Draft:".
+- draft: a message, invitation or note someone in it said should be sent or written. Write the draft itself, 40 to 120 words, warm and plain, in Jay's voice, starting "Draft:". "who" is the first name of the one person it goes to, or empty for a group.
 - task: a concrete next step a person in it agreed to; "who" is that person's first name as heard ("Jay" for Jay).
 - build: a change to the One Button app itself that was asked for or clearly wanted, in one or two sentences a developer can act on.
 - question: something to look up or find out (a fact, a link, whether something exists), as a question.
@@ -2532,7 +2532,13 @@ async function ivFollowupOk(body) {
     }
   }
   await ref.update({ status: body.no ? "kept" : "shared", sharedTo: shared, done: Date.now() });
-  return [200, { ok: true, asks: n, shared }];
+  // What it all came to, for the card that closes the loop on the phone: drafts ready to send,
+  // how many earlier moments it links to, and what went to the AI.
+  const iv = (await listRef().collection("interviews").doc(f.iv).get().catch(() => null))?.data?.() || {};
+  const drafts = f.items.filter((y) => y.kind === "draft").map((y) => ({ who: y.who || "", text: y.text.replace(/^Draft:\s*/i, "") }));
+  return [200, { ok: true, asks: n, shared, drafts, builds: f.items.filter((y) => y.kind === "build").length,
+    questions: f.items.filter((y) => y.kind === "question").length, tasks: f.items.filter((y) => y.kind === "task").length,
+    related: (iv.related || []).length, title: f.title }];
 }
 
 // From a recording's card: the space with one of the people in it, made on the spot if it is
