@@ -4544,7 +4544,10 @@ function boot(){
   if(!obKey()){const c=document.createElement('div');c.className='lk-ready';c.id='signin-card';c.style.cssText='margin:12px 16px;padding:14px;border:2px solid var(--ink);background:var(--paper,#fff)';
     c.innerHTML=`<div style="font-weight:700;margin-bottom:4px">Sign in to see what Jay shared with you</div><div class="nmeta" style="margin-bottom:8px">Paste the One Button link Jay sent you. On an iPhone, the app on your home screen and Safari keep separate sign-ins, so this is needed once in each.</div><div class="iv-row"><input class="nd-when" id="signin-link" placeholder="Paste your link" aria-label="Your One Button link" style="flex:1"><button class="save" id="signin-go">Sign in</button></div>`;
     document.body.insertBefore(c,document.body.firstChild);
-    $('#signin-go').onclick=()=>{const v=$('#signin-link').value.trim(),cl=v.match(/[?&]claim=([\w-]{24})/);if(cl){location.href='/?claim='+cl[1];return;}const m=v.match(/[?&]key=([\w-]{16,80})/)||v.match(/^([\w-]{16,80})$/);if(!m){showToast('That does not look like your link');return;}LS.set('ob-key',m[1]);location.reload();};}
+    $('#signin-go').onclick=()=>{const v=$('#signin-link').value.trim(),cl=v.match(/[?&]claim=([\w-]{24})/);if(cl){let u;try{u=new URL(v);}catch(e){}
+      // An invite into someone's own copy (their GitHub fork): the phone app opens that copy from now on.
+      if(u&&u.origin!==location.origin&&/\.github\.io$/.test(u.hostname)){try{if(window.OBNative&&OBNative.setSite)OBNative.setSite(u.origin+u.pathname);}catch(e){}location.href=u.href;return;}
+      location.href='/?claim='+cl[1];return;}const m=v.match(/[?&]key=([\w-]{16,80})/)||v.match(/^([\w-]{16,80})$/);if(!m){showToast('That does not look like your link');return;}LS.set('ob-key',m[1]);location.reload();};}
   // A single-use link from Jay's own app: this device gets a key of its own and the link is spent.
   // A single-use link: this device gets a key of its own and the link is spent. An open link (from
   // "Share One Button") asks the newcomer's name first.
